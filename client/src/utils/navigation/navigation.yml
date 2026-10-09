@@ -1663,6 +1663,7 @@ invocations:
     hidden_column_filters: '#invocations-grid [data-description="grid hidden column filter ${key}"]'
     invocations_panel_list: '[data-description="Workflow Invocations"] .scroll-list'
     invocations_panel_list_items: '[data-description="Workflow Invocations"] .scroll-list .g-card[id^="g-card-invocation-"]'
+    invocations_panel_item: '[data-description="Workflow Invocations"] .scroll-list .g-card[id="g-card-invocation-${id}"]'
     status_group_button: '#invocations-grid [data-status-group="${group}"]'
     toggle_row_details: '#invocations-grid [data-description="toggle row details"]'
     expanded_row: '#invocations-grid [data-description="grid expanded row"]'
