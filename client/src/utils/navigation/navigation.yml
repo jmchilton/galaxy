@@ -124,6 +124,8 @@ preferences:
     preferred_storage: '#g-card-manage-preferred-object-store'
     manage_object_stores: '#g-card-manage-object-stores'
     manage_file_sources: '#g-card-manage-file-sources'
+    cards: '.user-preferences-cards > .g-card'
+    card: '#g-card-${id}'
 
   object_store_selection:
     selectors:
@@ -468,6 +470,8 @@ history_panel:
       tag_area_input: '.details .stateless-tags .headless-multiselect input'
       list_items: '.dataset-collection-panel .listing-layout .content-item'
       export_to_another_galaxy_button: '.dataset-collection-panel [data-description="export to another galaxy"]'
+      element_title: '.dataset-collection-panel .content-item[data-hid="${index}"] .content-title'
+      element_peek: '.dataset-collection-panel .content-item[data-hid="${index}"] .not-loading .dataset-peek'
       back_to_history: svg[data-description="back to history"]
 
   object_store_selection:
@@ -1692,6 +1696,7 @@ invocations:
     hidden_column_filters: '#invocations-grid [data-description="grid hidden column filter ${key}"]'
     invocations_panel_list: '[data-description="Workflow Invocations"] .scroll-list'
     invocations_panel_list_items: '[data-description="Workflow Invocations"] .scroll-list .g-card[id^="g-card-invocation-"]'
+    invocations_panel_item: '[data-description="Workflow Invocations"] .scroll-list .g-card[id="g-card-invocation-${id}"]'
     status_group_button: '#invocations-grid [data-status-group="${group}"]'
     toggle_row_details: '#invocations-grid [data-description="toggle row details"]'
     expanded_row: '#invocations-grid [data-description="grid expanded row"]'
@@ -2255,6 +2260,8 @@ upload_activity:
     data_library_add_selected: '[data-test-id="data-library-add-selected"]'
     data_library_add_selected_enabled: '[data-test-id="data-library-add-selected"]:not([aria-disabled])'
     progress_error: '[data-test-id="upload-file-error"]'
+    # row 1 is the newest upload
+    progress_row_error: '.upload-progress-view .file-details-list > div:nth-child(${row}) [data-test-id="upload-file-error"]'
 
 upload_method_inline:
   selectors:
