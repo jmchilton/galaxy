@@ -52,7 +52,7 @@ class TestCollectionBuilders(SeleniumTestCase):
         self.get(f"histories/view?id={target_history_id}")
         center_panel = self.components._.center_panel
         self.wait_for_and_click(center_panel.descendant(self.components.history_panel.multi_operations.show_button))
-        self.history_panel_muli_operation_select_hid(1, history_id=target_history_id)
+        self.history_panel_multi_operation_select_hid(1, history_id=target_history_id)
         self.history_panel_build_list_auto(scope=center_panel.selector)
         self.collection_builder_set_name("viewed history list")
         self.screenshot("collection_builder_wizard_list_viewed_history")
