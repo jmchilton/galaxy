@@ -77,6 +77,7 @@ class UploadMetadata(TypedDict, total=False):
     extension: str
     dbkey: str
     deferred: bool
+    space_to_tab: bool
 
 
 class UploadItem:
@@ -99,6 +100,9 @@ class UploadItem:
         component = self.context._row_dbkey_select(self.index).wait_for_visible()
         self.context.driver_wrapper.select_set_value(component, dbkey)
         return self
+
+    def set_space_to_tab(self, space_to_tab: bool) -> "UploadItem":
+        return self._set_option("space-to-tab", space_to_tab)
 
     def set_deferred(self, deferred: bool) -> "UploadItem":
         return self._set_option("deferred", deferred)
@@ -126,6 +130,8 @@ class UploadItem:
             self.set_dbkey(metadata["dbkey"])
         if "deferred" in metadata:
             self.set_deferred(metadata["deferred"])
+        if "space_to_tab" in metadata:
+            self.set_space_to_tab(metadata["space_to_tab"])
         return self
 
     def set_content(self, content: str) -> "UploadItem":
