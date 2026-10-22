@@ -142,7 +142,10 @@ class TestDataset(SeleniumTestCase):
         datatypes_tab.wait_for_and_click()
         assert datatype_component.wait_for_text() == provided_datatype
 
-        self._click_and_assert_success_alert(edit_dataset_attributes.auto_detect_datatype_button)
+        self.edit_dataset_auto_detect_datatype()
+        edit_dataset_attributes.alert.wait_for_visible()
+
+        assert edit_dataset_attributes.alert.has_class("alert-success")
 
         # reopen and check that datatype is updated
         self.home()
