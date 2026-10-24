@@ -502,6 +502,7 @@ history_panel:
       selector: '.history-options-button-menu > a:contains("${option_label}")'
     options_show_export_history_to_file: 'a[data-description="export to file"]'
     options_extract_workflow: '[data-description="extract workflow"]'
+    options_archive_history: '[data-description="archive history"]'
     page_button: '[data-description="history page button"]'
 
     collection_menu_button: '.collection-menu'
@@ -763,11 +764,17 @@ histories:
     bulk_open_multiview_button: 'button[id="history-list-footer-bulk-open-multiview-button"]'
     sort_button: '[data-title="Sort by ${field} ${direction}"]'
     list_loading: '#history-list-overlay .g-overlay'
+    archived_tab: '#histories-archived-tab'
   history_card:
     selectors:
       _: '.history-card-list #g-card-history-${history_id}'
       tags_toggle: '${_} .stateless-tags .toggle-button'
       tag: '${_} .stateless-tags .tag[data-option="${tag}"]'
+  archive:
+    selectors:
+      _: '.history-archive-wizard'
+      archive_button: '.archive-history-btn'
+      archived_alert: '#history-archived-alert'
   multiview:
     selectors:
       activity: '#activity-multiview'
