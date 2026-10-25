@@ -2837,13 +2837,16 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
             build = self.api_get(f"tools/{quote(tool_id, safe='')}/build?{urlencode(query)}")
         return tool_form_parameters_from_build(build["inputs"])
 
-    def tool_form_fill(self, values: dict[str, Any] | None = None, data: dict[str, int | str] | None = None) -> None:
+    def tool_form_fill(
+        self, values: dict[str, Any] | None = None, data: dict[str, int | str | list[int | str]] | None = None
+    ) -> None:
         """Fill the open tool form by parameter path, such as ``cond|param`` or ``repeat_0|param``.
 
         ``values`` sets non-data parameters, detecting each one's widget. ``data`` selects a dataset or
         collection per parameter, by integer hid, digit-only string hid, or option label such as
-        ``"3: reads.fq"``. Adds the repeat instances the paths need, expands sections, and retries
-        parameters a conditional reveals late.
+        ``"3: reads.fq"``; a list selects several datasets, in the field's Multiple datasets mode when
+        it has one. Adds the repeat instances the paths need, expands sections, and retries parameters
+        a conditional reveals late.
         ``values`` paths the form never shows, such as inactive conditional cases, are skipped.
         """
         ToolFormFiller(self).fill(values, data)

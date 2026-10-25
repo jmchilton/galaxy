@@ -28,6 +28,10 @@ def _exception_indicates_parameter_not_shown(e: Exception) -> bool:
     )
 
 
+def _is_hid(value: int | str) -> bool:
+    return isinstance(value, int) or value.isdecimal()
+
+
 def _button_is_pressed(button: WebElementProtocol) -> bool:
     """True if a toggle button shows as pressed: g-pressed on GButton, active on older servers' BButton."""
     return bool({"g-pressed", "active"} & set((button.get_attribute("class") or "").split()))
@@ -40,7 +44,9 @@ class ToolFormFiller:
         self._navigator = navigator
         self._tool_form = navigator.components.tool_form
 
-    def fill(self, values: dict[str, Any] | None = None, data: dict[str, int | str] | None = None) -> None:
+    def fill(
+        self, values: dict[str, Any] | None = None, data: dict[str, int | str | list[int | str]] | None = None
+    ) -> None:
         """See ``NavigatesGalaxy.tool_form_fill``."""
         values = values or {}
         data = data or {}
@@ -73,18 +79,31 @@ class ToolFormFiller:
 
         for key, value in data.items():
             self._prepare_parameter(key)
-            if isinstance(value, int) or value.isdecimal():
-                self._select_data_by_hid(key, int(value))
+            if isinstance(value, list):
+                self._enter_data_mode(key, self._tool_form.parameter_data_input_multiple)
+                self._clear_multiselect_tags(key)
+                for item in value:
+                    self._select_data(key, item)
             else:
+                if _is_hid(value) and int(value) in self._collection_hids:
+                    self.enter_collection_mode(key)
+                if self._is_multiple(key):
+                    self._clear_multiselect_tags(key)
                 self._select_data(key, value)
+
+    def _is_multiple(self, path: str) -> bool:
+        return not self._tool_form.parameter_form_selection(parameter=path).is_absent
+
+    def _select_data(self, path: str, value: int | str) -> None:
+        """Pick ``value``, an hid or an option label; a multiple select keeps what it already has."""
+        if _is_hid(value):
+            self._select_data_by_hid(path, int(value))
+        else:
+            self._navigator.tool_set_value(path, value, expected_type="data", multiple=self._is_multiple(path))
 
     def _select_data_by_hid(self, path: str, hid: int) -> None:
         label = f"{hid}: "
-        if hid in self._collection_hids:
-            self.enter_collection_mode(path)
-        multiple = not self._tool_form.parameter_form_selection(parameter=path).is_absent
-        if multiple:
-            self._clear_multiselect_tags(path)
+        multiple = self._is_multiple(path)
         select = self._tool_form.parameter_data_select(parameter=path).wait_for_visible()
         trigger = select.find_element(By.CSS_SELECTOR, ".multiselect__select")
         self._navigator.scroll_into_view(trigger)
@@ -101,12 +120,6 @@ class ToolFormFiller:
         selected = [e.text for e in self._tool_form.parameter_data_selected(parameter=path).all()]
         assert any(text.startswith(label) for text in selected), f"{path} shows {selected}, not hid {hid}"
 
-    def _select_data(self, path: str, label: str) -> None:
-        multiple = not self._tool_form.parameter_form_selection(parameter=path).is_absent
-        if multiple:
-            self._clear_multiselect_tags(path)
-        self._navigator.tool_set_value(path, label, expected_type="data", multiple=multiple)
-
     @cached_property
     def _collection_hids(self) -> set[int]:
         return {
@@ -117,15 +130,19 @@ class ToolFormFiller:
 
     def enter_collection_mode(self, path: str) -> None:
         # A dataset field lists collections only in its collection (map over) mode.
-        # Its mode buttons render with the select, which may not be there yet just after tool_open.
+        self._enter_data_mode(path, self._tool_form.parameter_data_input_collection)
+
+    def _enter_data_mode(self, path: str, mode_button) -> None:
+        """Press the data field's ``mode_button``, if it has that mode."""
+        # The mode buttons render with the select, which may not be there yet just after tool_open.
         self._tool_form.parameter_data_select(parameter=path).wait_for_visible()
-        collection_mode = self._tool_form.parameter_data_input_collection(parameter=path)
-        if collection_mode.is_absent:
+        mode = mode_button(parameter=path)
+        if mode.is_absent:
             return
-        button = collection_mode.wait_for_visible()
+        button = mode.wait_for_visible()
         button.click()
         # Wait on the button itself: its tooltip blanks the title the target matches on.
-        self._wait_until(lambda: _button_is_pressed(button), f"collection mode for {path}")
+        self._wait_until(lambda: _button_is_pressed(button), f"data mode for {path}")
 
     def _clear_multiselect_tags(self, path: str) -> None:
         tag_close = self._tool_form.parameter_multiselect_tag_close(parameter=path)
