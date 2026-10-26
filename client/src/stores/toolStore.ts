@@ -487,6 +487,16 @@ export const useToolStore = defineStore("toolStore", () => {
         }
     }
 
+    /** Drop cached tools, panels and searches, e.g. after the toolbox changed; the panel refetches on next mount. */
+    function invalidate() {
+        allToolsLoaded.value = false;
+        missingToolRequests.clear();
+        rawToolsById.value = {};
+        toolTagsById.value = null;
+        toolResults.value = {};
+        toolSections.value = {};
+    }
+
     function saveAllTools(toolsData: Tool[]) {
         // Merge: the bulk list omits hidden tools that `fetchToolForId` may have cached.
         rawToolsById.value = toolsData.reduce(
@@ -549,6 +559,7 @@ export const useToolStore = defineStore("toolStore", () => {
         getTargetById,
         helpDataCached,
         initializePanel,
+        invalidate,
         isPanelPopulated,
         loading,
         getToolForId,
