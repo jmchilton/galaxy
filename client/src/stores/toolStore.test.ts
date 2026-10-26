@@ -104,6 +104,25 @@ describe("toolStore", () => {
         expect(store.helpDataCached["test-tool"]).toMatchObject({ help: "Recovered help" });
     });
 
+    it("refetches tools and searches after invalidate", async () => {
+        const cat1 = { id: "cat1", name: "Concatenate" } as Tool;
+        const bwa = { id: "bwa", name: "Map with BWA" } as Tool;
+        // each fetchTools() searches, then loads every tool
+        vi.mocked(axios.get)
+            .mockResolvedValueOnce({ data: [] })
+            .mockResolvedValueOnce({ data: [cat1] })
+            .mockResolvedValueOnce({ data: ["bwa"] })
+            .mockResolvedValueOnce({ data: [cat1, bwa] });
+        const store = useToolStore();
+
+        await store.fetchTools("bwa");
+        expect(store.getToolsById("bwa")).toEqual({});
+
+        store.invalidate();
+        await store.fetchTools("bwa");
+        expect(store.getToolsById("bwa")).toEqual({ bwa });
+    });
+
     it("does not resolve an uncached query through the prototype chain", () => {
         const store = useToolStore();
         store.saveToolForId("fastqc", { id: "fastqc", name: "FastQC" } as Tool);
