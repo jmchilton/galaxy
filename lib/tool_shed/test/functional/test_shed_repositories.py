@@ -3,6 +3,9 @@ import os
 import tarfile
 import tempfile
 from pathlib import Path
+from urllib.parse import urljoin
+
+import requests
 
 from galaxy.tool_util.parser import get_tool_source
 from galaxy.util.compression_utils import CompressedFile
@@ -966,3 +969,37 @@ class TestRepositoryAdminRole(ShedApiTestCase):
         # Now user2 can update the repo description
         updated = user2_populator.update(repo, UpdateRepositoryRequest(synopsis="updated by admin"))
         assert updated.description == "updated by admin"
+
+    def test_reset_metadata_requires_manager(self):
+        populator = self.populator
+        repository = populator.setup_column_maker_repo(prefix="resetauthz")
+        user2_populator = self._second_user_populator()
+        reset_url = urljoin(self.url, f"api/repositories/{repository.id}/reset_metadata")
+        legacy_url = urljoin(self.url, "api/repositories/reset_metadata_on_repository")
+        all_url = urljoin(self.url, "api/repositories/reset_metadata_on_repositories")
+
+        api_asserts.assert_status_code_is(requests.post(reset_url), 403)
+        api_asserts.assert_status_code_is(requests.post(legacy_url, data={"repository_id": repository.id}), 403)
+        api_asserts.assert_status_code_is(requests.post(all_url, json={}), 403)
+
+        other = self._api_interactor_by_credentials("admintest_user2@galaxyproject.org", "testPassword1")
+        api_asserts.assert_status_code_is(other.post(f"repositories/{repository.id}/reset_metadata"), 403)
+        response = other.post("repositories/reset_metadata_on_repository", data={"repository_id": repository.id})
+        api_asserts.assert_status_code_is(response, 403)
+
+        # Repository admins other than the owner may still reset.
+        populator.add_admin_user(repository, self._SECOND_USER_NAME)
+        assert user2_populator.reset_metadata(repository).status == "ok"
+        assert populator.reset_metadata(repository).status == "ok"
+
+    def test_reset_all_skips_repositories_the_user_cannot_manage(self):
+        populator = self.populator
+        repository = populator.setup_column_maker_repo(prefix="resetallpush")
+        self._second_user_populator()
+        populator.allow_user_to_push(repository, self._SECOND_USER_NAME)
+        other = self._api_interactor_by_credentials("admintest_user2@galaxyproject.org", "testPassword1")
+        api_asserts.assert_status_code_is(other.post(f"repositories/{repository.id}/reset_metadata"), 403)
+
+        response = other.post("repositories/reset_metadata_on_repositories", json={})
+        api_asserts.assert_status_code_is_ok(response)
+        assert not [status for status in response.json()["repository_status"] if repository.name in status]

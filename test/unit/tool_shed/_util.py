@@ -58,6 +58,9 @@ class TestToolShedConfig:
         assert key == "admin_users"
         return "admin@galaxyproject.org"
 
+    def is_admin_user(self, user) -> bool:
+        return user is not None and user.email == self.get("admin_users", None)
+
 
 class TestToolShedApp(ToolShedApp):
     repository_types_registry = RepositoryTypesRegistry()

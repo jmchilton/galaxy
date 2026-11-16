@@ -22,6 +22,7 @@ from sqlalchemy import (
 
 from galaxy import web
 from galaxy.exceptions import (
+    AuthenticationRequired,
     ConfigDoesNotAllowException,
     InsufficientPermissionsException,
     InternalServerError,
@@ -592,6 +593,7 @@ def reset_metadata_on_repository(
 
     if repository_id is not None:
         repository = get_repository_in_tool_shed(app, repository_id)
+        ensure_can_manage(trans, repository, "You do not have permission to reset metadata on this repository.")
         start_time = strftime("%Y-%m-%d %H:%M:%S")
         log.debug(f"{start_time}...resetting metadata on repository {repository.name} (dry_run={dry_run})")
 
@@ -662,6 +664,8 @@ def reset_metadata_on_repositories(
         results["repository_status"].append(status)
         return results
 
+    if trans.user is None:
+        raise AuthenticationRequired("You must be logged in to reset repository metadata.")
     start_time = strftime("%Y-%m-%d %H:%M:%S")
     results = dict(start_time=start_time, repository_status=[], successful_count=0, unsuccessful_count=0)
     encoded_ids_to_skip = request.encoded_ids_to_skip or []
@@ -684,6 +688,8 @@ def reset_metadata_on_repositories(
                 repository.id,
                 encoded_ids_to_skip,
             )
+        elif not can_manage_repo(trans, repository):
+            continue
         elif repository.type == rt_util.TOOL_DEPENDENCY_DEFINITION:
             results = handle_repository(trans, repository, results)
     # Now reset metadata on all remaining repositories.
@@ -695,6 +701,8 @@ def reset_metadata_on_repositories(
                 repository.id,
                 encoded_ids_to_skip,
             )
+        elif not can_manage_repo(trans, repository):
+            continue
         elif repository.type != rt_util.TOOL_DEPENDENCY_DEFINITION:
             results = handle_repository(trans, repository, results)
     stop_time = strftime("%Y-%m-%d %H:%M:%S")
