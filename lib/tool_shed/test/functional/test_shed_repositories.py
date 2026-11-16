@@ -3,7 +3,10 @@ import os
 import tarfile
 import tempfile
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import (
+    quote,
+    urljoin,
+)
 
 import requests
 
@@ -893,6 +896,15 @@ class TestRepositoryAdminRole(ShedApiTestCase):
 
         populator.remove_admin_user(repo, "adminrevoke")
         assert "adminrevoke" not in populator.get_admin_users(repo)
+
+    def test_allow_push_requires_existing_user(self):
+        populator = self.populator
+        repo = populator.setup_column_maker_repo(prefix="pushunknown")
+        before = populator.get_usernames_allowed_to_push(repo)
+        for username in ["nosuchuser_xyzzy", "nosuchuser_xyzzy\nother"]:
+            response = self.api_interactor.post(f"repositories/{repo.id}/allow_push/{quote(username)}")
+            api_asserts.assert_status_code_is(response, 404)
+        assert populator.get_usernames_allowed_to_push(repo) == before
 
     def test_cannot_remove_owner(self):
         populator = self.populator

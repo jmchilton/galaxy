@@ -45,6 +45,7 @@ from sqlalchemy.orm import (
 
 import tool_shed.repository_types.util as rt_util
 from galaxy import util
+from galaxy.exceptions import RequestParameterInvalidException
 from galaxy.model.custom_types import (
     MutableJSONType,
     TrimmedString,
@@ -54,7 +55,11 @@ from galaxy.util import now
 from galaxy.util.bunch import Bunch
 from galaxy.util.dictifiable import Dictifiable
 from galaxy.util.hash_util import new_insecure_hash
-from galaxy.util.user_input import validate_password_str
+from galaxy.util.user_input import (
+    PUBLICNAME_MAX_LEN,
+    VALID_PUBLICNAME_RE,
+    validate_password_str,
+)
 from tool_shed.util import hg_util
 from tool_shed.util.hgweb_config import hgweb_config_manager
 
@@ -577,15 +582,19 @@ class Repository(Base, Dictifiable):
         tip_ctx = repo[repo.changelog.tip()]
         return f"{str(tip_ctx.rev())}:{str(tip_ctx)}"
 
-    def set_allow_push(self, usernames, remove_auth=""):
+    def set_allow_push(self, usernames: list[str] | None, remove_auth: str = "") -> None:
         allow_push = util.listify(self.allow_push())
         if remove_auth:
             allow_push.remove(remove_auth)
         else:
             for username in util.listify(usernames):
+                # Names are written as-is onto the allow_push line of .hg/hgrc,
+                # and plain public names are what keep that line well-formed.
+                if len(username) > PUBLICNAME_MAX_LEN or not VALID_PUBLICNAME_RE.fullmatch(username):
+                    raise RequestParameterInvalidException(f"Invalid username for push access: {username!r}")
                 if username not in allow_push:
                     allow_push.append(username)
-        allow_push = f"{','.join(allow_push)}\n"
+        allow_push_line = f"{','.join(allow_push)}\n"
         # Why doesn't the following work?
         # repo.ui.setconfig('web', 'allow_push', allow_push)
         repo_dir = self.repo_path()
@@ -595,7 +604,7 @@ class Repository(Base, Dictifiable):
         with open(hgrc_file, "w") as fh:
             for line in lines:
                 if line.startswith("allow_push"):
-                    fh.write(f"allow_push = {allow_push}")
+                    fh.write(f"allow_push = {allow_push_line}")
                 else:
                     fh.write(line)
 

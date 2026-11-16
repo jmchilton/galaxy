@@ -33,6 +33,7 @@ from galaxy.webapps.galaxy.api import as_form
 from tool_shed.context import SessionRequestContext
 from tool_shed.managers.repositories import (
     add_admin_user,
+    add_allow_push_user,
     can_manage_repo,
     can_update_repo,
     check_updates,
@@ -489,8 +490,7 @@ class FastAPIRepositories:
         repository = get_repository_in_tool_shed(self.app, encoded_repository_id)
         if not can_manage_repo(trans, repository):
             raise InsufficientPermissionsException("You do not have permission to update this repository.")
-        repository.set_allow_push([username])
-        return trans.app.security_agent.usernames_that_can_push(repository)
+        return add_allow_push_user(self.app, repository, username)
 
     @router.put(
         "/api/repositories/{encoded_repository_id}/revisions/{changeset_revision}/malicious",

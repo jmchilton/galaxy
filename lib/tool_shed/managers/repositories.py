@@ -903,6 +903,16 @@ def usernames_with_admin_role(app: ToolShedApp, repository: Repository) -> list[
     return [ura.user.username for ura in admin_role.users]
 
 
+def add_allow_push_user(app: ToolShedApp, repository: Repository, username: str) -> list[str]:
+    """Grant push access to an existing user by username. Returns updated push list."""
+    stmt = select(User).where(User.username == username, User.deleted == false())
+    user = app.model.session.scalars(stmt).first()
+    if user is None:
+        raise ObjectNotFound(f"No user found with username '{username}'")
+    repository.set_allow_push([username])
+    return app.security_agent.usernames_that_can_push(repository)
+
+
 def add_admin_user(app: ToolShedApp, repository: Repository, username: str) -> list[str]:
     """Grant admin role to a user by username. Returns updated admin list."""
     sa_session = app.model.session
