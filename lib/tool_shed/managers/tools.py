@@ -29,7 +29,6 @@ from tool_shed.context import (
     ProvidesRepositoriesContext,
     SessionRequestContext,
 )
-from tool_shed.util.common_util import generate_clone_url_for
 from tool_shed.webapp.model import RepositoryMetadata
 from tool_shed.webapp.search.tool_search import (
     ToolBoosts,
@@ -149,7 +148,7 @@ def _shed_tool_source_for(
     ctx = get_changectx_for_changeset(repo, repository_metadata.changeset_revision)
     work_dir = tempfile.mkdtemp(prefix="tmp-toolshed-tool_source")
     if repository_clone_url is None:
-        repository_clone_url = generate_clone_url_for(trans, repository_metadata.repository)
+        repository_clone_url = repository_metadata.repository.repo_path(trans.app)
     try:
         cloned_ok, error_message = clone_repository(repository_clone_url, work_dir, str(ctx.rev()))
         if error_message:

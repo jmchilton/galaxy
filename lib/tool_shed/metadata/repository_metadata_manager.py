@@ -820,7 +820,7 @@ class RepositoryMetadataManager(ToolShedMetadataGenerator):
         """Reset all metadata on a single repository in a tool shed.
 
         Args:
-            repository_clone_url: URL to clone from (defaults to self.repository_clone_url)
+            repository_clone_url: location to clone from (defaults to the repository's own directory)
             dry_run: If True, don't persist any changes to DB
             verbose: If True, return detailed per-changeset info in result
 
@@ -847,15 +847,14 @@ class RepositoryMetadataManager(ToolShedMetadataGenerator):
 
         # Clone repository once, then update for each changeset revision.
         work_dir = tempfile.mkdtemp(prefix="tmp-toolshed-ramorits")
-        assert self.repository_clone_url
-        repository_clone_url = repository_clone_url or self.repository_clone_url
+        repository_clone_url = repository_clone_url or self.repository.repo_path(self.app)
         log.debug("Cloning repository for metadata reset")
         cloned_ok, error_message = hg_util.clone_repository(repository_clone_url, work_dir)
         if not cloned_ok:
+            # Nothing was regenerated, so the existing metadata must be left alone.
             log.error(f"Failed to clone repository: {error_message}")
             basic_util.remove_dir(work_dir)
-            self._clean_repository_metadata(changeset_revisions)
-            return ResetMetadataResult(changeset_details=changeset_details if verbose else None)
+            raise Exception("Failed to clone the repository, metadata was not changed.")
 
         try:
             for changeset in self.repository.get_changesets_for_setting_metadata(self.app):
