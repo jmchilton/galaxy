@@ -82,7 +82,7 @@ def validate_publicname_str(publicname: str | None) -> str:
         return "Public name cannot be empty"
     if len(publicname) > PUBLICNAME_MAX_LEN:
         return f"Public name cannot be more than {PUBLICNAME_MAX_LEN} characters in length."
-    if not (VALID_PUBLICNAME_RE.match(publicname)):
+    if not (VALID_PUBLICNAME_RE.fullmatch(publicname)):
         return "Public name must contain only lower-case letters, numbers, '.', '_' and '-'."
     return ""
 

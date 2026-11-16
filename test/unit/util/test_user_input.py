@@ -16,6 +16,11 @@ def test_validate_username():
     assert validate_publicname_str("test user") != ""
 
 
+@pytest.mark.parametrize("username", ["testuser\n", "testuser\r\n", "\ntestuser"])
+def test_validate_username_rejects_line_breaks(username):
+    assert validate_publicname_str(username) != ""
+
+
 @pytest.mark.parametrize(
     "display_name",
     [
