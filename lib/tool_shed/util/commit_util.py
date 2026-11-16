@@ -44,11 +44,14 @@ def check_archive(repository: "Repository", archive):
     errors = []
     undesirable_files = []
     undesirable_dirs = []
+    seen_files: set[str] = set()
+    seen_dirs: set[str] = set()
     for member in archive.getmembers():
-        # Allow regular files and directories only
-        if not (member.isdir() or member.isfile() or member.islnk()):
+        # Archives are extracted straight into the repository, so only members
+        # that create their own new file or directory are accepted.
+        if not (member.isdir() or member.isfile()):
             errors.append(
-                "Uploaded archives can only include regular directories and files (no symbolic links, devices, etc)."
+                "Uploaded archives can only include regular directories and files (no symbolic or hard links, devices, etc)."
             )
             invalid.append(member)
             continue
@@ -56,6 +59,12 @@ def check_archive(repository: "Repository", archive):
             errors.append("Uploaded archives cannot contain files that would extract outside of the archive.")
             invalid.append(member)
             continue
+        normalized_name = os.path.normpath(member.name)
+        if normalized_name in seen_files or (member.isfile() and normalized_name in seen_dirs):
+            errors.append("Uploaded archives cannot contain the same path more than once.")
+            invalid.append(member)
+            continue
+        (seen_dirs if member.isdir() else seen_files).add(normalized_name)
         if os.path.basename(member.name) in UNDESIRABLE_FILES:
             undesirable_files.append(member)
             continue
