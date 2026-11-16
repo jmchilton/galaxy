@@ -74,7 +74,7 @@ class ValidationContext:
         if not work_dir:
             work_dir = tempfile.mkdtemp()
             cleanup = True
-        tool_data_tables = ToolDataTableManager(work_dir)
+        tool_data_tables = getattr(app, "validation_tool_data_table_manager_class", ToolDataTableManager)(work_dir)
         try:
             with ValidationContext(
                 app_name=app.name,

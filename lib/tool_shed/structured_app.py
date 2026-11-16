@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING
 
 from galaxy.structured_app import BasicSharedApp
+from tool_shed.tools.data_tables import ToolShedToolDataTableManager
 
 if TYPE_CHECKING:
     from tool_shed.managers.model_cache import ModelCache
@@ -16,3 +17,5 @@ class ToolShedApp(BasicSharedApp):
     hgweb_config_manager: "HgWebConfigManager"
     security_agent: "CommunityRBACAgent"
     model_cache: "ModelCache"
+    # Tool validation during metadata generation loads the same table types the Tool Shed does.
+    validation_tool_data_table_manager_class = ToolShedToolDataTableManager

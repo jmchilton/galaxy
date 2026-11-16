@@ -24,6 +24,7 @@ from tool_shed.test.base.populators import (
     repo_tars,
     TEST_DATA_REPO_FILES,
 )
+from tool_shed.tools.data_tables import ToolShedToolDataTableManager
 from tool_shed.util.hgweb_config import hgweb_config_manager
 from tool_shed.util.repository_util import create_repository
 from tool_shed.webapp.model import (
@@ -53,6 +54,10 @@ class TestToolShedConfig:
         files_path = os.path.join(temp_directory, "files")
         safe_makedirs(files_path)
         self.file_path = files_path
+        self.tool_data_path = os.path.join(temp_directory, "tool-data")
+        safe_makedirs(self.tool_data_path)
+        self.shed_tool_data_path = self.tool_data_path
+        self.shed_tool_data_table_config = os.path.join(temp_directory, "shed_tool_data_table_conf.xml")
 
     def get(self, key, default):
         assert key == "admin_users"
@@ -83,6 +88,11 @@ class TestToolShedApp(ToolShedApp):
         self.security = IdEncodingHelper(id_secret=self.config.id_secret)
         self.model_cache = ModelCache(os.path.join(temp_directory, "model_cache"))
         self.security_agent = self.model.security_agent
+        self._tool_data_tables = ToolShedToolDataTableManager(self.config.tool_data_path)
+
+    @property
+    def tool_data_tables(self) -> ToolShedToolDataTableManager:
+        return self._tool_data_tables
 
 
 def user_fixture(app: ToolShedApp, username: str, password: str = "testpassword", email: str | None = None) -> User:

@@ -55,6 +55,14 @@ TOOL_DATA_TABLE_CONF = """<tables>
 </tables>
 """
 
+REFGENIE_TABLE_CONF = """<tables>
+    <table name="indexes" type="refgenie" asset="fasta">
+        <file path="tool-data/refgenie.yml" />
+        <field name="value" template="true">${__REFGENIE_UUID__}</field>
+    </table>
+</tables>
+"""
+
 
 def _upload_files(populator: ToolShedPopulator, repository: Repository, files: dict[str, str]) -> None:
     with tempfile.TemporaryDirectory() as directory:
@@ -445,6 +453,22 @@ class TestShedRepositoriesApi(ShedApiTestCase):
         reset_response = populator.reset_metadata(repository)
         assert _metadata_rows(populator, repository) == rows
         assert reset_response.status == "ok"
+
+    def test_upload_refuses_non_tabular_data_tables(self):
+        populator = self.populator
+        repository = populator.new_repository(populator.new_category().id)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+            (root / "indexed_tool.xml").write_text(INDEXED_TOOL_XML.format(version="1.0"))
+            (root / "tool_data_table_conf.xml.sample").write_text(REFGENIE_TABLE_CONF)
+            archive = Path(directory) / "repo.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                tar.add(root, arcname="repo")
+            response = populator.upload_revision_raw(repository, archive)
+        assert response.status_code != 200
+        assert "Unknown data table type 'refgenie'" in response.text
+        populator.assert_has_n_installable_revisions(repository, 0)
 
     def test_repository_search(self):
         populator = self.populator
