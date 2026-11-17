@@ -488,6 +488,12 @@ def update_validated_repository(
     message = None
     flush_needed = False
 
+    for key in ("remote_repository_url", "homepage_url"):
+        # Clients re-send every field, so a value stored before links were
+        # checked must not block unrelated changes.
+        if kwds.get(key) != getattr(repository, key) and (message := validate_repository_url(kwds.get(key), key)):
+            return None, message
+
     # Allowlist properties that can be changed via this method
     for key in ("type", "description", "long_description", "remote_repository_url", "homepage_url"):
         # If that key is available, not None and different than what's in the model
@@ -543,6 +549,13 @@ def update_validated_repository(
     else:
         message = None
     return repository, message
+
+
+def validate_repository_url(url: str | None, field: str) -> str:
+    """Repository links are rendered as hrefs, so only web URLs are accepted."""
+    if url and not util.is_url(url.lower(), allow_list=("http://", "https://")):
+        return f"The repository {field} must be an http or https URL."
+    return ""
 
 
 def validate_repository_name(app: "ToolShedApp", name, user):

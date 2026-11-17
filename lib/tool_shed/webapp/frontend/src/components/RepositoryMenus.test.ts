@@ -117,4 +117,26 @@ describe("RepositoryExplore", () => {
             "Log in to browse contents",
         ])
     })
+
+    it("leaves out external links that are not web URLs", () => {
+        const wrapper = mount(RepositoryExplore, {
+            props: {
+                repository: {
+                    ...repository,
+                    homepage_url: "javascript:void(0)",
+                    remote_repository_url: "data:text/plain,hi",
+                },
+                dense: true,
+            },
+            ...withRouter(),
+        })
+
+        const labels = wrapper.findAll(".repository-explore-buttons .g-button").map((b) => b.attributes("aria-label"))
+        expect(labels).toEqual([
+            "Details",
+            "Metadata Inspector",
+            "Log in to view changelog",
+            "Log in to browse contents",
+        ])
+    })
 })

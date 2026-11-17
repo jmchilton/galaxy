@@ -71,6 +71,7 @@ from tool_shed.util.repository_util import (
     get_repositories_by_category,
     get_repository_in_tool_shed,
     validate_repository_name,
+    validate_repository_url,
 )
 from tool_shed.util.shed_util_common import (
     count_repositories_in_category,
@@ -718,6 +719,9 @@ def create_repository(trans: ProvidesUserContext, request: CreateRepositoryReque
     name = request.name
     if invalid_message := validate_repository_name(app, name, user):
         raise RequestParameterInvalidException(invalid_message)
+    for field in ("remote_repository_url", "homepage_url"):
+        if invalid_message := validate_repository_url(getattr(request, field), field):
+            raise RequestParameterInvalidException(invalid_message)
 
     repo, _ = low_level_create_repository(
         app=app,

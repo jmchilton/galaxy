@@ -12,6 +12,7 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome"
 import { GButton, GButtonGroup, GDropdownItem, GDropdownItemButton } from "@galaxyproject/galaxy-ui"
 import { computed } from "vue"
 import ActionMenu from "@/components/ActionMenu.vue"
+import { webUrl } from "@/links"
 import { goToRepository, goToMetadataInspector } from "@/router"
 import { useAuthStore } from "@/stores"
 import { withRedirect } from "@/util"
@@ -57,6 +58,8 @@ const hgwebLinks = computed(() =>
               },
     ),
 )
+const homepage = computed(() => webUrl(props.repository.homepage_url))
+const remoteRepository = computed(() => webUrl(props.repository.remote_repository_url))
 </script>
 <template>
     <ActionMenu v-if="!dense" :icon="faCompass" label="Explore repository">
@@ -103,23 +106,16 @@ const hgwebLinks = computed(() =>
         >
             <FontAwesomeIcon :icon="link.icon" />
         </GButton>
-        <GButton
-            v-if="repository.homepage_url"
-            icon-only
-            transparent
-            title="Homepage"
-            aria-label="Homepage"
-            :href="repository.homepage_url"
-        >
+        <GButton v-if="homepage" icon-only transparent title="Homepage" aria-label="Homepage" :href="homepage">
             <FontAwesomeIcon :icon="faHouse" />
         </GButton>
         <GButton
-            v-if="repository.remote_repository_url"
+            v-if="remoteRepository"
             icon-only
             transparent
             title="Development Repository"
             aria-label="Development Repository"
-            :href="repository.remote_repository_url"
+            :href="remoteRepository"
         >
             <FontAwesomeIcon :icon="faCodeBranch" />
         </GButton>

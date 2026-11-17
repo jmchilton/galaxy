@@ -4,6 +4,7 @@ import { GButton } from "@galaxyproject/galaxy-ui"
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome"
 import { faCopy } from "@fortawesome/free-solid-svg-icons"
 import { computed } from "vue"
+import { webUrl } from "@/links"
 import { copyAndNotify } from "@/util"
 import { components } from "@/schema"
 
@@ -24,8 +25,8 @@ function copyLink(link: string | undefined) {
 
 const props = defineProps<RepositoryLinkProps>()
 const link = computed(() => `/view/${props.repository.owner}/${props.repository.name}/${props.currentRevision}`)
-const homepage = computed(() => props.repository.homepage_url)
-const dev_url = computed(() => props.repository.remote_repository_url)
+const homepage = computed(() => webUrl(props.repository.homepage_url))
+const dev_url = computed(() => webUrl(props.repository.remote_repository_url))
 </script>
 <template>
     <ul class="repository-links">
