@@ -17,6 +17,7 @@ from tool_shed.util.commit_util import (
     ChangeResponseT,
     check_archive,
     handle_directory_changes,
+    members_through_links,
 )
 
 if TYPE_CHECKING:
@@ -62,6 +63,17 @@ def upload_tar(
             clone_repository(repo_dir, full_path)
         else:
             full_path = os.path.abspath(repo_dir)
+        linked_members = members_through_links(full_path, check_results.valid)
+        if linked_members:
+            tar.close()
+            try:
+                uploaded_file.close()
+            except AttributeError:
+                pass
+            message = "Uploaded archives cannot write through symbolic links or '..' steps in the repository. Invalid paths were: {}".format(
+                ", ".join([i.name for i in linked_members])
+            )
+            return False, message, [], "", undesirable_dirs_removed, undesirable_files_removed
         undesirable_files_removed = len(check_results.undesirable_files)
         undesirable_dirs_removed = len(check_results.undesirable_dirs)
         filenames_in_archive = [ti.name for ti in check_results.valid]

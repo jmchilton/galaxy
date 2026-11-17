@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import tarfile
 from collections import namedtuple
 from typing import (
     TYPE_CHECKING,
@@ -36,6 +37,8 @@ UNDESIRABLE_FILES = [
     "tool_test_output.html",
     "tool_test_output.json",
 ]
+# Case-insensitive filesystems would map other spellings onto these.
+UNDESIRABLE_FILE_NAMES = {name.lower() for name in UNDESIRABLE_FILES}
 
 
 def check_archive(repository: "Repository", archive):
@@ -65,14 +68,15 @@ def check_archive(repository: "Repository", archive):
             invalid.append(member)
             continue
         (seen_dirs if member.isdir() else seen_files).add(normalized_name)
-        if os.path.basename(member.name) in UNDESIRABLE_FILES:
+        if os.path.basename(member.name).lower() in UNDESIRABLE_FILE_NAMES:
             undesirable_files.append(member)
             continue
         head = tail = member.name
         found_undesirable_dir = False
         while tail:
             head, tail = os.path.split(head)
-            if tail in UNDESIRABLE_DIRS:
+            # Case-insensitive filesystems would map other spellings onto these.
+            if tail.lower() in UNDESIRABLE_DIRS:
                 undesirable_dirs.append(member)
                 found_undesirable_dir = True
                 break
@@ -101,6 +105,31 @@ def check_archive(repository: "Repository", archive):
         "ArchiveCheckResults", ["valid", "invalid", "undesirable_files", "undesirable_dirs", "errors"]
     )
     return ArchiveCheckResults(valid, invalid, undesirable_files, undesirable_dirs, errors)
+
+
+def members_through_links(full_path: str, members: list[tarfile.TarInfo]) -> list[tarfile.TarInfo]:
+    """Return the members whose destination in ``full_path`` passes through a symbolic link.
+
+    Links can reach a repository's working directory through hg pushes, and
+    uploaded files belong in the working copy itself rather than wherever a
+    link points, so such members are refused, as are members under ``.hg``.
+    Names are walked as extraction resolves them, so a ``..`` step is refused
+    rather than normalized away, since it may follow a link.
+    """
+    root = os.path.realpath(full_path)
+    unsafe = []
+    for member in members:
+        parts = [part for part in member.name.split("/") if part not in ("", ".")]
+        if not parts or parts[0].lower() == ".hg" or ".." in parts:
+            unsafe.append(member)
+            continue
+        current = root
+        for part in parts:
+            current = os.path.join(current, part)
+            if os.path.islink(current):
+                unsafe.append(member)
+                break
+    return unsafe
 
 
 def check_file_contents_for_email_alerts(app: "ToolShedApp"):
