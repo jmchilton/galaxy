@@ -3,7 +3,10 @@ import pytest
 from galaxy.exceptions import RequestParameterInvalidException
 from tool_shed.context import ProvidesRepositoriesContext
 from tool_shed.managers.repositories import create_repository
-from tool_shed.util.repository_util import update_validated_repository
+from tool_shed.util.repository_util import (
+    update_validated_repository,
+    validate_repository_name,
+)
 from tool_shed.webapp.model import Repository
 from tool_shed_client.schema import CreateRepositoryRequest
 from ._util import random_name
@@ -51,6 +54,13 @@ def test_create_and_update_accept_http_links(provides_repositories: ProvidesRepo
     assert result is repository
     assert repository.homepage_url == "HTTPS://example.org/other"
     assert repository.remote_repository_url == ""
+
+
+@pytest.mark.parametrize("name", ["newname\n", "newname\r\n", "\nnewname"])
+def test_repository_names_must_match_entirely(provides_repositories: ProvidesRepositoriesContext, name: str):
+    assert validate_repository_name(provides_repositories.app, name, provides_repositories.user)
+    with pytest.raises(RequestParameterInvalidException):
+        create_repository(provides_repositories, CreateRepositoryRequest(name=name, synopsis="a tool", category_ids=[]))
 
 
 def test_update_resending_a_stored_link_still_applies(

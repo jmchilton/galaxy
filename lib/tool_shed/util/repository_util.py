@@ -578,7 +578,7 @@ def validate_repository_name(app: "ToolShedApp", name, user):
         return "Repository names must be at least 2 characters in length."
     if len(name) > 80:
         return "Repository names cannot be more than 80 characters in length."
-    if not (VALID_REPOSITORYNAME_RE.match(name)):
+    if not (VALID_REPOSITORYNAME_RE.fullmatch(name)):
         return "Repository names must contain only lower-case letters, numbers and underscore."
     return ""
 

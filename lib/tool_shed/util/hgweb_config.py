@@ -13,6 +13,13 @@ new_hgweb_config_template = """
 """
 
 
+def _check_entry_text(*values: str) -> None:
+    # hgweb.config is line-based, so every key and value has to stay on one line.
+    for value in values:
+        if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+            raise ValueError("hgweb.config entries cannot contain control characters.")
+
+
 class HgWebConfigManager:
     def __init__(self) -> None:
         self.hgweb_config_dir: str
@@ -22,6 +29,7 @@ class HgWebConfigManager:
 
     def add_entry(self, lhs: str, rhs: str) -> None:
         """Add an entry in the hgweb.config file for a new repository."""
+        _check_entry_text(lhs, rhs)
         self.lock.acquire(True)
         try:
             # Since we're changing the config, make sure the latest is loaded into memory.
@@ -41,6 +49,7 @@ class HgWebConfigManager:
 
     def change_entry(self, old_lhs: str, new_lhs: str, new_rhs: str) -> None:
         """Change an entry in the hgweb.config file for a repository - this only happens when the owner changes the name of the repository."""
+        _check_entry_text(new_lhs, new_rhs)
         self.lock.acquire(True)
         try:
             in_memory_config = self.read_config(force_read=True)
