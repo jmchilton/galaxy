@@ -213,6 +213,12 @@ class FastAPILegacyInstall:
     ) -> Response:
         repository = get_repository_in_tool_shed(self.app, repository_id)
         media_type = self._image_media_type(image_file)
+        headers = {"X-Content-Type-Options": "nosniff"}
+        if media_type == "image/svg+xml":
+            # SVG is a document format as well as an image, so it is offered as a
+            # download rather than opened directly. img tags ignore the
+            # disposition, so README images still render.
+            headers["Content-Disposition"] = "attachment"
         if changeset_revision:
             data = get_file_data_from_manifest(
                 image_file, repository.hg_repo, changeset_revision, max_size=MAX_REVISION_IMAGE_SIZE
@@ -220,7 +226,7 @@ class FastAPILegacyInstall:
             if data is None:
                 raise ObjectNotFound("Image file not found.")
             # The bytes of a file at a given changeset never change.
-            return Response(content=data, media_type=media_type, headers=IMMUTABLE_CACHE_HEADERS)
+            return Response(content=data, media_type=media_type, headers={**IMMUTABLE_CACHE_HEADERS, **headers})
         repo_files_dir = repository.repo_path(self.app)
         path_to_file = get_absolute_path_to_file_in_repository(repo_files_dir, image_file)
         if not path_to_file or not os.path.exists(path_to_file):
@@ -230,7 +236,7 @@ class FastAPILegacyInstall:
         repo_dir_resolved = os.path.realpath(repo_files_dir)
         if resolved != repo_dir_resolved and not resolved.startswith(repo_dir_resolved + os.sep):
             raise ObjectNotFound("Image file not found.")
-        return FileResponse(path=resolved, media_type=media_type)
+        return FileResponse(path=resolved, media_type=media_type, headers=headers)
 
     def _image_media_type(self, image_file: str) -> str:
         # Determine MIME type - try datatypes registry first, fall back to stdlib

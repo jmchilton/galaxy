@@ -19,7 +19,11 @@ Endpoints tested:
   GET  /repository/status_for_installed_repository (301 → /api/repositories/updates/)
 """
 
+import io
 import json
+import tarfile
+import tempfile
+from pathlib import Path
 
 import requests
 
@@ -591,6 +595,36 @@ class TestGalaxyInstallApis(ShedApiTestCase):
         assert len(response.content) > 0, "Expected non-empty image content"
         content_type = response.headers.get("content-type", "")
         assert "image/png" in content_type, f"Expected image/png content-type, got {content_type}"
+        assert "content-disposition" not in response.headers
+
+    def test_display_image_serves_svg_as_attachment(self):
+        """SVG images are served as downloads, which img tags still display inline."""
+        populator = self.populator
+        category_id = populator.new_category(prefix="svgimagetest").id
+        repository = populator.new_repository(category_id, prefix="svgimagetest")
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>'
+        with tempfile.TemporaryDirectory() as tmp:
+            tar_path = Path(tmp) / "badge.tar"
+            # Metadata needs a tool, so the image rides along with the htseq_count repository.
+            with (
+                tarfile.open(tar_path, "w") as tar,
+                tarfile.open(str(TEST_DATA_REPO_FILES.joinpath("htseq_count/htseq_count.tar"))) as tool_tar,
+            ):
+                for member in tool_tar.getmembers():
+                    tar.addfile(member, tool_tar.extractfile(member) if member.isfile() else None)
+                info = tarfile.TarInfo("images/badge.svg")
+                info.size = len(svg)
+                tar.addfile(info, io.BytesIO(svg))
+            populator.upload_revision(repository, tar_path)
+        revision = list(populator.get_metadata(repository, downloadable_only=False).root.values())[0]
+        url = f"{self.url}/repository/static/images/{repository.id}/images%2Fbadge.svg"
+        for params in [{}, {"changeset_revision": revision.changeset_revision}]:
+            response = requests.get(url, params=params)
+            api_asserts.assert_status_code_is_ok(response)
+            assert response.content == svg
+            assert response.headers["content-type"] == "image/svg+xml"
+            assert response.headers["content-disposition"].startswith("attachment")
+            assert response.headers["x-content-type-options"] == "nosniff"
 
     def test_display_image_nonexistent_file(self):
         """Requesting a nonexistent image should return empty/error."""
