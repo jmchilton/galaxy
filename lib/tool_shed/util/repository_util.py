@@ -520,7 +520,8 @@ def update_validated_repository(
         if repository.times_downloaded != 0:
             message = "Repository names cannot be changed if the repository has been cloned."
         else:
-            message = validate_repository_name(trans.app, kwds["name"], trans.user)
+            # Names are unique per owner, and the caller may be a collaborator.
+            message = validate_repository_name(trans.app, kwds["name"], repository.user)
         if message:
             return None, message
 

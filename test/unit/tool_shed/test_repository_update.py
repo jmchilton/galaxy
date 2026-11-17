@@ -7,9 +7,18 @@ from tool_shed.util.repository_util import (
     update_validated_repository,
     validate_repository_name,
 )
-from tool_shed.webapp.model import Repository
+from tool_shed.webapp.model import (
+    Repository,
+    User,
+)
 from tool_shed_client.schema import CreateRepositoryRequest
-from ._util import random_name
+from ._util import (
+    provides_repositories_fixture,
+    random_name,
+    repository_fixture,
+    TestToolShedApp,
+    user_fixture,
+)
 
 NON_HTTP_URLS = [
     "javascript:void(0)",
@@ -61,6 +70,24 @@ def test_repository_names_must_match_entirely(provides_repositories: ProvidesRep
     assert validate_repository_name(provides_repositories.app, name, provides_repositories.user)
     with pytest.raises(RequestParameterInvalidException):
         create_repository(provides_repositories, CreateRepositoryRequest(name=name, synopsis="a tool", category_ids=[]))
+
+
+def test_rename_checks_names_in_the_owners_namespace(
+    shed_app: TestToolShedApp, provides_repositories: ProvidesRepositoriesContext, new_user: User
+):
+    existing = repository_fixture(shed_app, new_user, random_name())
+    renamed = repository_fixture(shed_app, new_user, random_name())
+    original_name = renamed.name
+    collaborator = provides_repositories_fixture(shed_app, user_fixture(shed_app, random_name()))
+    hgweb = shed_app.hgweb_config_manager
+    existing_entry = hgweb.get_entry(f"repos/{new_user.username}/{existing.name}")
+
+    result, message = update_validated_repository(collaborator, renamed, name=existing.name)
+
+    assert result is None
+    assert message and "already" in message
+    assert renamed.name == original_name
+    assert hgweb.get_entry(f"repos/{new_user.username}/{existing.name}") == existing_entry
 
 
 def test_update_resending_a_stored_link_still_applies(
