@@ -76,6 +76,41 @@ def commit_changeset(repo_path: "StrPath", full_path_to_changeset: "StrPath", us
         raise Exception(error_message)
 
 
+def discard_working_changes(repo_path: "StrPath", added_paths: list[str]) -> None:
+    """Return the working directory to its parent revision after an abandoned commit.
+
+    Tracked files are reverted, and files from ``added_paths`` that are left
+    untracked by the revert are deleted, along with directories left empty.
+    """
+    try:
+        subprocess.check_output(["hg", "revert", "--all", "--no-backup"], stderr=subprocess.STDOUT, cwd=repo_path)
+        # hg add takes ignored files when they are named, so they are left behind as ignored.
+        untracked = subprocess.check_output(
+            ["hg", "status", "--unknown", "--ignored", "--no-status", "--print0"],
+            stderr=subprocess.STDOUT,
+            cwd=repo_path,
+        )
+    except Exception as e:
+        error_message = f"Error discarding changes in repository: {unicodify(e)}"
+        if isinstance(e, subprocess.CalledProcessError):
+            error_message += f"\nOutput was:\n{unicodify(e.output)}"
+        raise Exception(error_message)
+    added = {os.path.normpath(path) for path in added_paths}
+    for name in unicodify(untracked).split("\0"):
+        if name and os.path.normpath(name) in added:
+            os.remove(os.path.join(repo_path, name))
+    # Directories the archive created are left empty; hg does not track them.
+    directories = set()
+    for path in added:
+        while path and path != os.curdir:
+            directories.add(path)
+            path = os.path.dirname(path)
+    for directory in sorted(directories, key=lambda d: d.count(os.sep), reverse=True):
+        full_directory = os.path.join(repo_path, directory)
+        if os.path.isdir(full_directory) and not os.path.islink(full_directory) and not os.listdir(full_directory):
+            os.rmdir(full_directory)
+
+
 def get_hgrc_path(repo_path):
     return os.path.join(repo_path, ".hg", "hgrc")
 

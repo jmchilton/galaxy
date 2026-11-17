@@ -1,4 +1,5 @@
 import io
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -14,6 +15,14 @@ from ._util import (
     upload,
     upload_directories_to_repository,
 )
+
+BAD_TABLE_CONF = b"""<tables>
+    <table name="sample_indexes" type="not_a_table_type">
+        <columns>value, path</columns>
+        <file path="tool-data/sample.loc" />
+    </table>
+</tables>
+"""
 
 
 def _add_file(tar: tarfile.TarFile, name: str, content: bytes) -> None:
@@ -157,6 +166,46 @@ def test_upload_refuses_to_write_under_hg_in_any_case(
     assert (repo_path / "column_maker" / "extra.txt").read_text() == "extra\n"
 
 
+def test_refused_upload_leaves_no_pending_changes(
+    provides_repositories: ProvidesRepositoriesContext, new_repository: Repository, tmp_path: Path
+):
+    repo_path = _uploaded_repository(provides_repositories, new_repository)
+    tool_config = repo_path / "column_maker" / "column_maker.xml"
+    before = tool_config.read_text()
+    tip = new_repository.tip()
+
+    def build(tar):
+        _add_file(tar, "column_maker/column_maker.xml", b"<tool/>")
+        _add_file(tar, "column_maker/extra.txt", b"extra\n")
+        _add_file(tar, "column_maker/tool_data_table_conf.xml.sample", BAD_TABLE_CONF)
+
+    with pytest.raises(InternalServerError):
+        upload(provides_repositories, new_repository, _write_tar(tmp_path / "bad.tar", build))
+    assert new_repository.tip() == tip
+    assert tool_config.read_text() == before
+    assert not (repo_path / "column_maker" / "extra.txt").exists()
+    assert not (repo_path / "column_maker" / "tool_data_table_conf.xml.sample").exists()
+    status = subprocess.check_output(["hg", "status"], cwd=repo_path, text=True)
+    assert status == ""
+
+
+def test_refused_first_upload_leaves_an_empty_repository(
+    provides_repositories: ProvidesRepositoriesContext, new_repository: Repository, tmp_path: Path
+):
+    repo_path = Path(new_repository.repo_path(provides_repositories.app))
+
+    def build(tar):
+        _add_file(tar, "extra.txt", b"extra\n")
+        _add_file(tar, "tool_data_table_conf.xml.sample", BAD_TABLE_CONF)
+
+    with pytest.raises(InternalServerError):
+        upload(provides_repositories, new_repository, _write_tar(tmp_path / "bad.tar", build))
+    assert new_repository.is_new()
+    assert not (repo_path / "extra.txt").exists()
+    status = subprocess.check_output(["hg", "status"], cwd=repo_path, text=True)
+    assert status == ""
+
+
 @pytest.mark.parametrize("name", ["docs/../notes.txt", "docs/../more/notes.txt", "fresh/../docs/notes.txt"])
 def test_upload_refuses_parent_steps_through_symlinks(
     provides_repositories: ProvidesRepositoriesContext, new_repository: Repository, tmp_path: Path, name: str
@@ -189,3 +238,21 @@ def test_upload_drops_hgrc_files_in_any_case(
     upload(provides_repositories, new_repository, _write_tar(tmp_path / "hgrc.tar", build))
     assert "HGRC" not in [p.name for p in (repo_path / "column_maker").iterdir()]
     assert (repo_path / "column_maker" / "extra.txt").read_text() == "extra\n"
+
+
+def test_refused_upload_removes_files_hg_ignores(
+    provides_repositories: ProvidesRepositoriesContext, new_repository: Repository, tmp_path: Path
+):
+    repo_path = _uploaded_repository(provides_repositories, new_repository)
+
+    def build(tar):
+        _add_file(tar, ".hgignore", b"syntax: glob\n*.txt\n")
+        _add_file(tar, "column_maker/extra/notes.txt", b"extra\n")
+        _add_file(tar, "column_maker/tool_data_table_conf.xml.sample", BAD_TABLE_CONF)
+
+    with pytest.raises(InternalServerError):
+        upload(provides_repositories, new_repository, _write_tar(tmp_path / "ignored.tar", build))
+    assert not (repo_path / ".hgignore").exists()
+    assert not (repo_path / "column_maker" / "extra").exists()
+    status = subprocess.check_output(["hg", "status", "--all"], cwd=repo_path, text=True)
+    assert [line for line in status.splitlines() if not line.startswith("C ")] == []

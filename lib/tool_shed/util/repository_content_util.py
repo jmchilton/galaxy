@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import tempfile
@@ -12,7 +13,10 @@ from tool_shed.dependencies.attribute_handlers import (
     RepositoryDependencyAttributeHandler,
     ToolDependencyAttributeHandler,
 )
-from tool_shed.util import xml_util
+from tool_shed.util import (
+    hg_util,
+    xml_util,
+)
 from tool_shed.util.commit_util import (
     ChangeResponseT,
     check_archive,
@@ -23,6 +27,8 @@ from tool_shed.util.commit_util import (
 if TYPE_CHECKING:
     from tool_shed.context import ProvidesRepositoriesContext
     from tool_shed.webapp.model import Repository
+
+log = logging.getLogger(__name__)
 
 
 def upload_tar(
@@ -77,46 +83,58 @@ def upload_tar(
         undesirable_files_removed = len(check_results.undesirable_files)
         undesirable_dirs_removed = len(check_results.undesirable_dirs)
         filenames_in_archive = [ti.name for ti in check_results.valid]
-        # Extract the uploaded tar to the load_point within the repository hierarchy.
-        tar.extractall(path=full_path, members=check_results.valid)
-        tar.close()
+        # A refused upload must not leave changes behind for the next commit to pick up.
+        committed = False
         try:
-            uploaded_file.close()
-        except AttributeError:
-            pass
-        for filename in filenames_in_archive:
-            uploaded_file_name = os.path.join(full_path, filename)
-            if os.path.split(uploaded_file_name)[-1] == rt_util.REPOSITORY_DEPENDENCY_DEFINITION_FILENAME:
-                # Inspect the contents of the file to see if toolshed or changeset_revision attributes
-                # are missing and if so, set them appropriately.
-                altered, root_elem, error_message = rdah.handle_tag_attributes(uploaded_file_name)
-                if error_message:
-                    return False, error_message, [], "", 0, 0
-                elif altered:
-                    assert root_elem is not None
-                    tmp_filename = xml_util.create_and_write_tmp_file(root_elem)
-                    shutil.move(tmp_filename, uploaded_file_name)
-            elif os.path.split(uploaded_file_name)[-1] == rt_util.TOOL_DEPENDENCY_DEFINITION_FILENAME:
-                # Inspect the contents of the file to see if toolshed or changeset_revision
-                # attributes are missing and if so, set them appropriately.
-                altered, root_elem, error_message = tdah.handle_tag_attributes(uploaded_file_name)
-                if error_message:
-                    return False, error_message, [], "", 0, 0
-                if altered:
-                    assert root_elem is not None
-                    tmp_filename = xml_util.create_and_write_tmp_file(root_elem)
-                    shutil.move(tmp_filename, uploaded_file_name)
-        return handle_directory_changes(
-            app,
-            host,
-            username,
-            repository,
-            full_path,
-            filenames_in_archive,
-            remove_repo_files_not_in_tar,
-            new_repo_alert,
-            commit_message,
-            undesirable_dirs_removed,
-            undesirable_files_removed,
-            repo_path=full_path,
-        )
+            # Extract the uploaded tar to the load_point within the repository hierarchy.
+            tar.extractall(path=full_path, members=check_results.valid)
+            tar.close()
+            try:
+                uploaded_file.close()
+            except AttributeError:
+                pass
+            for filename in filenames_in_archive:
+                uploaded_file_name = os.path.join(full_path, filename)
+                if os.path.split(uploaded_file_name)[-1] == rt_util.REPOSITORY_DEPENDENCY_DEFINITION_FILENAME:
+                    # Inspect the contents of the file to see if toolshed or changeset_revision attributes
+                    # are missing and if so, set them appropriately.
+                    altered, root_elem, error_message = rdah.handle_tag_attributes(uploaded_file_name)
+                    if error_message:
+                        return False, error_message, [], "", 0, 0
+                    elif altered:
+                        assert root_elem is not None
+                        tmp_filename = xml_util.create_and_write_tmp_file(root_elem)
+                        shutil.move(tmp_filename, uploaded_file_name)
+                elif os.path.split(uploaded_file_name)[-1] == rt_util.TOOL_DEPENDENCY_DEFINITION_FILENAME:
+                    # Inspect the contents of the file to see if toolshed or changeset_revision
+                    # attributes are missing and if so, set them appropriately.
+                    altered, root_elem, error_message = tdah.handle_tag_attributes(uploaded_file_name)
+                    if error_message:
+                        return False, error_message, [], "", 0, 0
+                    if altered:
+                        assert root_elem is not None
+                        tmp_filename = xml_util.create_and_write_tmp_file(root_elem)
+                        shutil.move(tmp_filename, uploaded_file_name)
+            response = handle_directory_changes(
+                app,
+                host,
+                username,
+                repository,
+                full_path,
+                filenames_in_archive,
+                remove_repo_files_not_in_tar,
+                new_repo_alert,
+                commit_message,
+                undesirable_dirs_removed,
+                undesirable_files_removed,
+                repo_path=full_path,
+            )
+            committed = response[0] is True
+            return response
+        finally:
+            if not committed:
+                try:
+                    hg_util.discard_working_changes(full_path, filenames_in_archive)
+                except Exception:
+                    # Keep the refusal or original error as what the caller sees.
+                    log.exception("Failed to discard working changes in %s", full_path)
