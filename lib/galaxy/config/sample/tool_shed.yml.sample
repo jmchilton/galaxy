@@ -25,7 +25,9 @@ tool_shed:
 
   # The base URL of the Tool Shed server used for generating clone URLs
   # and repository hostnames. If set, this value will be used instead of
-  # deriving the URL from the incoming request.
+  # deriving the URL from the incoming request. When it is not set,
+  # these URLs follow the Host header of each request, so production
+  # servers should set it to their public base URL.
   # Example: https://toolshed.g2.bx.psu.edu
   #tool_shed_url: null
 

@@ -36,6 +36,15 @@ from . import config
 log = logging.getLogger(__name__)
 
 
+def warn_if_tool_shed_url_unset(config) -> None:
+    # Same test of config_hg_for_dev as hg_util uses when writing repository hgrc files.
+    if not config.tool_shed_url and not config.config_hg_for_dev:
+        log.warning(
+            "tool_shed_url is not set, so repository and tool URLs are derived from the Host header "
+            "of each request. Production Tool Sheds should set tool_shed_url to their public base URL."
+        )
+
+
 class UniverseApplication(ToolShedApp, SentryClientMixin, HaltableContainer):
     """Encapsulates the state of a Universe application"""
 
@@ -51,6 +60,7 @@ class UniverseApplication(ToolShedApp, SentryClientMixin, HaltableContainer):
         self.config = config.Configuration(**kwd)
         self.config.check()
         configure_logging(self.config)
+        warn_if_tool_shed_url_unset(self.config)
         self.application_stack = application_stack_instance()
         # Initialize the  Galaxy datatypes registry.
         self.datatypes_registry = galaxy.datatypes.registry.Registry()
