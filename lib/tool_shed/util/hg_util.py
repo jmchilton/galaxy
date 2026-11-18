@@ -1,8 +1,11 @@
+import fcntl
 import logging
 import os
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from time import gmtime
 from typing import TYPE_CHECKING
@@ -109,6 +112,28 @@ def discard_working_changes(repo_path: "StrPath", added_paths: list[str]) -> Non
         full_directory = os.path.join(repo_path, directory)
         if os.path.isdir(full_directory) and not os.path.islink(full_directory) and not os.listdir(full_directory):
             os.rmdir(full_directory)
+
+
+def upload_lock_path(repo_path: "StrPath") -> str:
+    # Inside .hg so hg never lists it as an untracked file, and named so it
+    # cannot be confused with hg's own wlock and lock files.
+    return os.path.join(repo_path, ".hg", "toolshed-upload.lock")
+
+
+@contextmanager
+def repository_upload_lock(repo_path: "StrPath") -> Iterator[None]:
+    """Hold an exclusive lock on a repository's working directory for one upload.
+
+    An upload extracts into the working directory, commits and cleans up across
+    several hg commands, and may run in any web worker, so hg's own per-command
+    locks do not keep two uploads to the same repository apart.
+    """
+    # flock is dropped by the kernel when the holder exits, so a worker that dies
+    # mid-upload cannot leave the repository locked. The file is never removed:
+    # unlinking it would let two processes lock different inodes of the same path.
+    with open(upload_lock_path(repo_path), "a") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        yield
 
 
 def get_hgrc_path(repo_path):
