@@ -1,0 +1,11 @@
+<tool id="spec_sanitize_off_single_quoted" name="Text in single quotes, sanitizer off" version="1.0" profile="24.0">
+    <description>turns the sanitizer off for the tool and writes a text value</description>
+    <command><![CDATA[echo '$word' > '$out']]></command>
+    <options sanitize="false"/>
+    <inputs>
+        <param name="word" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

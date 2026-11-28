@@ -1,0 +1,15 @@
+<tool id="spec_compiler_settings" name="Cheetah compiler settings" version="1.0" profile="24.0">
+    <description>changes Cheetah's compiler settings in the template</description>
+    <command><![CDATA[
+#compiler-settings
+useAutocalling = False
+#end compiler-settings
+sort '$input' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -1,0 +1,13 @@
+<tool id="spec_command_position_select" name="Program chosen from a select" version="1.0" profile="24.0">
+    <description>runs a program the user picks from fixed options</description>
+    <command><![CDATA[$program > '$out']]></command>
+    <inputs>
+        <param name="program" type="select">
+            <option value="date">date</option>
+            <option value="hostname">hostname</option>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

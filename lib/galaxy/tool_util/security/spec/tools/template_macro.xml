@@ -1,0 +1,16 @@
+<tool id="spec_template_macro" name="Template macro" version="1.0" profile="24.0">
+    <description>includes a template macro of the tool</description>
+    <macros>
+        <template name="pre"><![CDATA[echo pre &&]]></template>
+    </macros>
+    <command><![CDATA[#include source=$pre#
+echo x > '$out']]></command>
+    <inputs>
+        <param name="word" type="text">
+            <sanitizer sanitize="false"/>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -1,0 +1,13 @@
+<tool id="spec_api_key_environment" name="API key in the environment" version="1.0" profile="24.0">
+    <description>puts the user's Galaxy API key into the job's environment</description>
+    <command><![CDATA[sort '$input' > '$out']]></command>
+    <environment_variables>
+        <environment_variable name="GALAXY_API_KEY" inject="api_key"/>
+    </environment_variables>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

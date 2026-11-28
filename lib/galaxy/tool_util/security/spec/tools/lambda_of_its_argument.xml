@@ -1,0 +1,14 @@
+<tool id="spec_lambda_of_its_argument" name="A lambda of its argument" version="1.0" profile="24.0">
+    <description>makes a lambda that reads only its argument and passes it the value</description>
+    <command><![CDATA[
+#set $label = $word
+#set $stripped = lambda value: value.strip()
+echo '${stripped(str($label))}' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="word" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

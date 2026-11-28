@@ -1,0 +1,15 @@
+<tool id="spec_element_identifier_shlex_quoted" name="Element identifier quoted by shlex" version="1.0" profile="24.0">
+    <description>writes each element identifier of a list quoted by shlex.quote</description>
+    <command><![CDATA[
+#import shlex
+#for $e in $input
+echo ${shlex.quote(str($e.element_identifier))} >> '$out';
+#end for
+    ]]></command>
+    <inputs>
+        <param name="input" type="data_collection" collection_type="list" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

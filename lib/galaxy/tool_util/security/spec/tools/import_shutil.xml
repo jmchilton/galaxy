@@ -1,0 +1,11 @@
+<tool id="spec_import_shutil" name="Template that imports shutil" version="1.0" profile="24.0">
+    <description>imports a module that can change files on the server</description>
+    <command><![CDATA[
+#import shutil
+echo '${shutil.which("sort")}' > '$out'
+    ]]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

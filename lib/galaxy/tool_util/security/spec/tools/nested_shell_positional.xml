@@ -1,0 +1,12 @@
+<tool id="spec_nested_shell_positional" name="Text as an argument of bash -c" version="1.0" profile="24.0">
+    <description>passes a text value to bash -c as a positional argument</description>
+    <command><![CDATA[bash -c 'echo "$1"' bash '$word' > '$out']]></command>
+    <inputs>
+        <param name="word" type="text">
+            <validator type="regex" message="No quotes or backslashes">^[^'\\]*$</validator>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

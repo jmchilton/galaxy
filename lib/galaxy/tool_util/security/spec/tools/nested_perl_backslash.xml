@@ -1,0 +1,12 @@
+<tool id="spec_nested_perl_backslash" name="Letters and backslashes in a perl string" version="1.0" profile="24.0">
+    <description>writes a text value that a validator limits to letters and backslashes into a perl -e string</description>
+    <command><![CDATA[perl -e 'print "${word.value}"' > '$out']]></command>
+    <inputs>
+        <param name="word" type="text">
+            <validator type="regex" message="Letters and backslashes only">^[A-Za-z\\]*$</validator>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

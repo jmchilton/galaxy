@@ -1,0 +1,16 @@
+<tool id="spec_configfile_python_fstring" name="Text in a Python f-string" version="1.0" profile="24.0">
+    <description>writes a text value without quotes or parentheses into an f-string of a Python configfile</description>
+    <command><![CDATA[python3 '$script' > '$out']]></command>
+    <configfiles>
+        <configfile name="script"><![CDATA[print(f"${word.value}")
+]]></configfile>
+    </configfiles>
+    <inputs>
+        <param name="word" type="text">
+            <validator type="regex" message="No quotes, parentheses or backslashes">^[^()'"\\]*$</validator>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

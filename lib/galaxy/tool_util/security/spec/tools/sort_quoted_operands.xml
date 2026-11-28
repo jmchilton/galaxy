@@ -1,0 +1,11 @@
+<tool id="spec_sort_quoted_operands" name="Quoted text operand" version="1.0" profile="24.0">
+    <description>passes a text value to sort quoted, after the end of its options</description>
+    <command><![CDATA[cp '$input' reads.txt && sort -- '$files' > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="files" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

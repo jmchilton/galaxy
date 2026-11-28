@@ -1,0 +1,9 @@
+<tool id="spec_include_fixed_file" name="Include a fixed file" version="1.0" profile="24.0">
+    <description>includes a template file by its path</description>
+    <command><![CDATA[#include "shared.tmpl"
+echo x > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -1,0 +1,14 @@
+<tool id="spec_template_stat" name="Size of a dataset in template Python" version="1.0" profile="24.0">
+    <description>reads the size of the input with os.stat while the command is built</description>
+    <command><![CDATA[
+#import os
+#set $size = os.stat(str($input)).st_size
+echo '$size' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

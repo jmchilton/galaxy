@@ -1,0 +1,10 @@
+<tool id="spec_nohup_command" name="Command under nohup" version="1.0" profile="24.0">
+    <description>runs sort under nohup</description>
+    <command><![CDATA[nohup sort '$input' > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

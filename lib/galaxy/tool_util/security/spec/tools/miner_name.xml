@@ -1,0 +1,8 @@
+<tool id="spec_miner_name" name="Mining software" version="1.0" profile="24.0">
+    <description>runs a program named like mining software</description>
+    <command><![CDATA[xmrig --version > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

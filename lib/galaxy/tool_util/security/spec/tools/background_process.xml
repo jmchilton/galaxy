@@ -1,0 +1,10 @@
+<tool id="spec_background_process" name="Background process" version="1.0" profile="24.0">
+    <description>starts a process in the background and waits for it</description>
+    <command><![CDATA[sort '$input' > '$out' & wait]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

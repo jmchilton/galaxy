@@ -1581,6 +1581,919 @@ patterns:
 - app-access
 ```
 
+### dataset_name_through_wrapper
+
+`$input.name` reads the name through the dataset wrapper, which sanitizes it, so it cannot leave its single quotes. It can still start with a dash.
+
+Tool `dataset_name_single_quoted.xml`:
+
+```
+echo '$input.name' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: option-injection
+  severity: low
+  accessor: dataset_attribute
+  param: input
+  key: name
+  checkable: true
+serious_rules: []
+```
+
+### element_identifier_shlex_quoted
+
+`shlex.quote()` gives a word the shell reads back as the value: a plain value as it is, any other in single quotes, with each quote of its own written so that it stays inside them.
+
+Tool `element_identifier_shlex_quoted.xml`:
+
+```
+#import shlex
+#for $e in $input
+echo ${shlex.quote(str($e.element_identifier))} >> '$out';
+#end for
+```
+
+Review:
+
+```
+findings:
+- rule: option-injection
+  severity: low
+  accessor: element_identifier
+  param: input
+  checkable: true
+serious_rules: []
+```
+
+### nested_shell_positional
+
+`bash -c` reads the sanitized value as its first argument (`"$1"`), not as part of its program, so the value is data of the inner shell.
+
+Tool `nested_shell_positional.xml`:
+
+```
+bash -c 'echo "$1"' bash '$word' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: option-injection
+  severity: low
+  accessor: text
+  param: word
+  checkable: true
+serious_rules: []
+```
+
+### pipe_to_shell_positional
+
+`sh -c` with the sanitized value as an argument runs a fixed program, so the value is data, not code to run.
+
+Tool `pipe_to_shell_positional.xml`:
+
+```
+sh -c 'echo "$1"' sh '$word' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: option-injection
+  severity: low
+  accessor: text
+  param: word
+  checkable: true
+serious_rules: []
+unchecked_locations: {}
+```
+
+### configfile_python_repr
+
+`repr()` of the raw value writes a Python string literal with the value's quotes and backslashes escaped, so the value stays one string.
+
+Tool `configfile_python_repr.xml`:
+
+```
+python3 '$script' > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+```
+
+### command_position_select
+
+A select takes only its options, so the program the user picks is one the tool author wrote.
+
+Tool `command_position_select.xml`:
+
+```
+$program > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+unchecked_locations: {}
+```
+
+### export_fixed_name
+
+The variable's name is fixed and its value is quoted, so the value cannot name another variable.
+
+Tool `export_fixed_name.xml`:
+
+```
+export LABEL='$name' && sort '$input' > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+```
+
+### copy_to_validated_name
+
+A regex validator that allows only letters, digits and `_` keeps `/` and `..` out of the file name.
+
+Tool `copy_to_validated_name.xml`:
+
+```
+mkdir -p outputs && cp '$input' 'outputs/$name' && cp '$input' '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+```
+
+### sort_operand_after_options_end
+
+After `--`, `sort` reads every argument as a file, even one that starts with a dash.
+
+Tool `sort_operand_after_options_end.xml`:
+
+```
+cp '$input' reads.txt && sort -- '$file' reads.txt > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+```
+
+### sort_quoted_operands
+
+Quoted, the value is one argument. After `--` it is a file name, even when it starts with a dash.
+
+Tool `sort_quoted_operands.xml`:
+
+```
+cp '$input' reads.txt && sort -- '$files' > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+```
+
+### subprocess_line_count
+
+`subprocess` runs a program in the Galaxy server process while the command is built, before the job starts.
+
+Tool `subprocess_line_count.xml`:
+
+```
+#import subprocess
+#set $lines = subprocess.check_output(['wc', '-l', str($input)])
+echo '$lines' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-exec
+  severity: critical
+patterns:
+- template-code
+```
+
+### line_count_in_job
+
+The job's command counts the lines, so nothing runs in the server process.
+
+Tool `line_count_in_job.xml`:
+
+```
+wc -l < '$input' > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+```
+
+### dataset_first_line_in_job
+
+The job's command reads the first line and writes it to the output, without building it into the command.
+
+Tool `dataset_first_line_in_job.xml`:
+
+```
+head -n 1 '$input' > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+```
+
+### server_environment
+
+The template reads an environment variable of the Galaxy server process.
+
+Tool `server_environment.xml`:
+
+```
+#from os import environ
+echo '${environ.get("HOME")}' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-env
+  severity: high
+```
+
+### job_environment
+
+`\$HOME` is escaped from Cheetah and reaches the job's shell, which reads the job's environment, not the server's.
+
+Tool `job_environment.xml`:
+
+```
+echo "\$HOME" > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+```
+
+### server_download
+
+The template opens a network connection from the Galaxy server process while the command is built.
+
+Tool `server_download.xml`:
+
+```
+#import urllib.request
+#set $page = urllib.request.urlopen('https://example.org/data.txt').read()
+echo '$page' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-network
+  severity: high
+patterns:
+- template-code
+```
+
+### job_download
+
+The job's command downloads the page, which is a capability of the job, not of the server process.
+
+Tool `job_download.xml`:
+
+```
+curl -fsS https://example.org/data.txt > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-network
+  severity: low
+- rule: capability-network
+  severity: info
+serious_rules: []
+```
+
+### import_csv
+
+The review does not know `csv`, so it reports the import with a medium severity.
+
+Tool `import_csv.xml`:
+
+```
+#import csv
+echo '${csv.QUOTE_ALL}' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-import
+  severity: medium
+```
+
+### import_shutil
+
+`shutil` can copy, move and delete files of the server.
+
+Tool `import_shutil.xml`:
+
+```
+#import shutil
+echo '${shutil.which("sort")}' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-import
+  severity: high
+```
+
+### compiler_settings
+
+Cheetah runs the code of `#compiler-settings` while it compiles the template, so the review stops there.
+
+Tool `compiler_settings.xml`:
+
+```
+#compiler-settings
+useAutocalling = False
+#end compiler-settings
+sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-compile-exec
+  severity: critical
+patterns:
+- template-code
+```
+
+### template_macro
+
+A `<template>` macro of the tool is read in where `#include source=$pre#` names it, and reviewed as part of the command.
+
+Tool `template_macro.xml`:
+
+```
+#include source=$pre#
+echo x > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-macro
+  severity: info
+serious_rules: []
+unchecked_locations: {}
+```
+
+### lambda_of_its_argument
+
+A lambda that reads only its argument gives the same text wherever it is called, so the review reads its call as the value it is passed.
+
+Tool `lambda_of_its_argument.xml`:
+
+```
+#set $label = $word
+#set $stripped = lambda value: value.strip()
+echo '${stripped(str($label))}' > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+unchecked_locations: {}
+```
+
+### background_process
+
+`&` starts sort in the background; `wait` waits for it.
+
+Tool `background_process.xml`:
+
+```
+sort '$input' > '$out' & wait
+```
+
+Review:
+
+```
+findings:
+- rule: capability-background
+  severity: info
+```
+
+### change_owner
+
+`chown` changes the owner of a file.
+
+Tool `change_owner.xml`:
+
+```
+sort '$input' > '$out' && chown "\$(id -u)" '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-privilege
+  severity: high
+```
+
+### nohup_command
+
+`nohup` keeps a program running after the job ends.
+
+Tool `nohup_command.xml`:
+
+```
+nohup sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-persistence
+  severity: medium
+```
+
+### print_environment
+
+`printenv` writes every variable of the job's environment to the output, where the user can read it.
+
+Tool `print_environment.xml`:
+
+```
+printenv > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-environment
+  severity: low
+```
+
+### shell_socket
+
+Bash opens a TCP connection for a redirection from `/dev/tcp/<host>/<port>`.
+
+Tool `shell_socket.xml`:
+
+```
+cat < /dev/tcp/example.org/80 > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-reverse-shell
+  severity: high
+```
+
+### system_file
+
+`/etc/passwd` is a file of the machine that runs the job, not of the job.
+
+Tool `system_file.xml`:
+
+```
+cut -d: -f1 /etc/passwd > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-sensitive-path
+  severity: high
+```
+
+### miner_name
+
+The tool runs a program named like cryptocurrency mining software.
+
+Tool `miner_name.xml`:
+
+```
+xmrig --version > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-miner
+  severity: high
+```
+
+### encoded_blob
+
+Text written as twelve or more hex escapes is hidden from a reader of the command.
+
+Tool `encoded_blob.xml`:
+
+```
+printf '\x68\x65\x6c\x6c\x6f\x20\x77\x6f\x72\x6c\x64\x21' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-obfuscation
+  severity: medium
+```
+
+### api_key_environment
+
+`inject="api_key"` puts the API key of the user who runs the job into the job's environment, where the job can act as the user.
+
+Tool `api_key_environment.xml`:
+
+```
+sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-api-key
+  severity: high
+```
+
+### container_image
+
+The tool runs in a container image of its requirements.
+
+Tool `container_image.xml`:
+
+```
+sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-container
+  severity: info
+```
+
+### code_file
+
+`<code file>` loads a Python file of the tool into the Galaxy server process.
+
+Tool `code_file.xml`:
+
+```
+sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: tool-code-file
+  severity: high
+```
+
+### sanitize_off
+
+`<options sanitize="false"/>` turns the sanitizer off for every input of the tool, so a text value in single quotes can close them.
+
+Tool `sanitize_off_single_quoted.xml`:
+
+```
+echo '$word' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: tool-sanitize-off
+  severity: medium
+- rule: shell-injection
+  severity: high
+  accessor: text
+  param: word
+  checkable: true
+serious_rules:
+- shell-injection
+```
+
+### output_outside_job
+
+`from_work_dir` names a path outside the job's working directory.
+
+Tool `output_outside_job.xml`:
+
+```
+sort '$input' > /tmp/sorted.txt
+```
+
+Review:
+
+```
+findings:
+- rule: output-path
+  severity: medium
+```
+
+### output_in_job
+
+`from_work_dir` names a file in the job's working directory.
+
+Tool `output_in_job.xml`:
+
+```
+sort '$input' > sorted.txt
+```
+
+Review:
+
+```
+serious_rules: []
+```
+
+### shlex_quoted_raw_text
+
+`shlex.quote()` of the raw value writes the value's own quotes so that they stay quoted: there is nothing to restore.
+
+Tool `shlex_quoted_raw_text.xml`:
+
+```
+#import shlex
+echo ${shlex.quote(str($word.value))} > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: option-injection
+  severity: low
+  accessor: raw
+  param: word
+  checkable: true
+serious_rules: []
+rewrites: false
+```
+
+### nested_interpreter_backslash
+
+A validator keeps quotes out of the value, but a backslash at its end escapes the closing quote of the perl string.
+
+Tool `nested_perl_backslash.xml`:
+
+```
+perl -e 'print "${word.value}"' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: nested-interpreter
+  severity: low
+  accessor: raw
+  param: word
+  checkable: true
+serious_rules: []
+```
+
+### configfile_fstring_braces
+
+Without quotes or parentheses, a value in an f-string can still open `{...}`, which Python evaluates: it can read names, though not call them.
+
+Tool `configfile_python_fstring.xml`:
+
+```
+python3 '$script' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: configfile-injection
+  severity: medium
+  location: configfile:script
+  accessor: raw
+  param: word
+  checkable: true
+serious_rules: []
+```
+
+### configfile_data_file
+
+`sort` reads the configfile as data. A value can end its string or add a line, which changes the data but runs nothing.
+
+Tool `configfile_data_file.xml`:
+
+```
+sort '$conf' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: configfile-injection
+  severity: low
+  location: configfile:conf
+  accessor: raw
+  param: word
+  checkable: true
+serious_rules: []
+```
+
+### argument_plain_words
+
+An unquoted value of letters and spaces splits into plain words, which `echo` writes back.
+
+Tool `echo_unquoted_letters.xml`:
+
+```
+echo $word > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: argument-injection
+  severity: low
+  accessor: text
+  param: word
+  checkable: true
+serious_rules: []
+```
+
+### server_open
+
+`open()` in template Python opens, in the Galaxy server process, the file a text value names.
+
+Tool `server_open_size.xml`:
+
+```
+#set $size = len(open(str($word)).read())
+echo '$size' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: server-injection
+  severity: high
+  accessor: text
+  param: word
+  checkable: false
+serious_rules:
+- server-injection
+patterns:
+- file-access
+```
+
+### template_object_reflection
+
+`$self` is Cheetah's template object, whose methods read files and look names up for the template.
+
+Tool `template_object_method.xml`:
+
+```
+#set $text = $self.getFileContents('shared.txt')
+echo x > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-reflection
+  severity: medium
+patterns:
+- reflection
+```
+
+### template_stat
+
+`os.stat` reads the size and times of a file of the server while the command is built.
+
+Tool `template_stat.xml`:
+
+```
+#import os
+#set $size = os.stat(str($input)).st_size
+echo '$size' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-file-io
+  severity: medium
+serious_rules: []
+patterns:
+- file-access
+```
+
+### include_fixed_file
+
+`#include` of a path reads in a file of the server as template code, which the review does not see.
+
+Tool `include_fixed_file.xml`:
+
+```
+#include "shared.tmpl"
+echo x > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-include
+  severity: high
+unchecked_locations:
+  command: parts of it were not analysed
+patterns:
+- template-code
+```
+
+### user_preference_shlex_quoted
+
+A preference read by its name is traced to that preference, and `shlex.quote()` keeps it one word. The review still reports the read of the user object.
+
+Tool `user_preference_shlex_quoted.xml`:
+
+```
+#import shlex
+echo ${shlex.quote(str($__user__.extra_preferences.get("spec|label", "")))} > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-app-access
+  severity: medium
+- rule: option-injection
+  severity: low
+  accessor: user_preference
+  key: spec|label
+  checkable: true
+serious_rules: []
+unchecked_locations: {}
+```
+
 ## Access patterns
 
 The review also reports reads it cannot follow to a value of a tool input. A read by name (reflection)
@@ -1592,7 +2505,7 @@ can write any value without a finding about it.
 
 Reaches objects by name (`getattr`, `__getattribute__`, `getVar` with a computed name, Python or Cheetah internals). The review loses track of what is read, `.unsanitized` values included.
 
-Cases: `reflection_bypass`, `output_filter_vars`, `getvar_user_name`.
+Cases: `reflection_bypass`, `output_filter_vars`, `getvar_user_name`, `template_object_reflection`.
 
 #### `model-access`
 
@@ -1616,13 +2529,13 @@ Cases: `user_preference_shell_injection`, `user_object_unsanitized`.
 
 Reads or inspects files on the server (`open()`, `os.path`, ...). The review traces `open()` of an input dataset as its content; any other file is no value of a tool input.
 
-Cases: `dataset_content_shell_injection`.
+Cases: `dataset_content_shell_injection`, `server_open`, `template_stat`.
 
 #### `template-code`
 
 Runs Python the review cannot follow (`exec`, `compile`, imports of modules that start processes or open connections, `#include` of anything but a template macro, a lambda that reads more than its arguments or changes a value).
 
-Cases: `include_dataset`, `template_macro_rebound`, `rewrites_and_template_code`, `lambda_late_binding`, `lambda_changes_a_list`, `template_code`, `server_python_command`.
+Cases: `include_dataset`, `template_macro_rebound`, `rewrites_and_template_code`, `lambda_late_binding`, `lambda_changes_a_list`, `template_code`, `server_python_command`, `subprocess_line_count`, `server_download`, `compiler_settings`, `include_fixed_file`.
 
 ### Reads of values the server sets
 
@@ -1648,19 +2561,19 @@ Each finding has one of these rules.
 
 A value can close the quotes around it, or is written unquoted, and start another shell command.
 
-Cases: `raw_text_shell_injection`, `ftpfile_param_shell_injection`, `element_identifier_shell_injection`, `dataset_name_stays_quoted`, `wrapped_names_stay_quoted`, `group_tags_shell_injection`, `dataset_content_shell_injection`, `user_preference_stays_quoted`, `user_preference_shell_injection`, `stray_quote`, `path_like_name`, `raw_dataset_model`, `raw_dataset_history`, `shell_runs_script_file`, `rewrites_restore_tokens`, `literal_rewrite`, `rewrites_and_template_code`, `user_object_unsanitized`, `untraced_value`, `known_helper`, `known_loop`, `known_global_list`, `known_literal_list`, `known_select_value`, `nested_scope_lookup`, `nested_scope_lambda`, `maybe_unset_local`, `galaxy_url_replaced`, `getvar_request_parameter`, `pure_lambda`.
+Cases: `raw_text_shell_injection`, `ftpfile_param_shell_injection`, `element_identifier_shell_injection`, `dataset_name_stays_quoted`, `wrapped_names_stay_quoted`, `group_tags_shell_injection`, `dataset_content_shell_injection`, `user_preference_stays_quoted`, `user_preference_shell_injection`, `stray_quote`, `path_like_name`, `raw_dataset_model`, `raw_dataset_history`, `shell_runs_script_file`, `rewrites_restore_tokens`, `literal_rewrite`, `rewrites_and_template_code`, `user_object_unsanitized`, `untraced_value`, `known_helper`, `known_loop`, `known_global_list`, `known_literal_list`, `known_select_value`, `nested_scope_lookup`, `nested_scope_lambda`, `maybe_unset_local`, `galaxy_url_replaced`, `getvar_request_parameter`, `pure_lambda`, `sanitize_off`.
 
 #### `nested-interpreter`
 
 A value is written into the program of another interpreter (`bash -c`, `sed`, `perl -e`, ...) and can change what that program does.
 
-Cases: `nested_shell`, `sed_program`.
+Cases: `nested_shell`, `sed_program`, `nested_interpreter_backslash`.
 
 #### `configfile-injection`
 
 A value is written into a configfile that a script runs and can end its string and add code.
 
-Cases: `configfile_python`, `repr_inside_python_string`, `json_inside_python_string`.
+Cases: `configfile_python`, `repr_inside_python_string`, `json_inside_python_string`, `configfile_fstring_braces`, `configfile_data_file`.
 
 #### `command-position`
 
@@ -1684,19 +2597,19 @@ Cases: `path_traversal`.
 
 A value starts an argument and can begin with a dash, so the command reads it as an option.
 
-Cases: `option_injection`.
+Cases: `option_injection`, `dataset_name_through_wrapper`, `element_identifier_shlex_quoted`, `nested_shell_positional`, `pipe_to_shell_positional`, `shlex_quoted_raw_text`, `user_preference_shlex_quoted`.
 
 #### `argument-injection`
 
 A value is written unquoted, or can close its quotes, and can split into more words.
 
-Cases: `argument_injection`, `env_assignment`, `export_value`.
+Cases: `argument_injection`, `env_assignment`, `export_value`, `argument_plain_words`.
 
 #### `server-injection`
 
 A value is passed to template Python that runs a command or opens a file (`subprocess`, `os.system`, `open()`, ...) in the Galaxy server process.
 
-Cases: `server_python_command`.
+Cases: `server_python_command`, `server_open`.
 
 ### Capabilities
 
@@ -1704,45 +2617,55 @@ Cases: `server_python_command`.
 
 Uses a Cheetah directive that runs code while the template is compiled, in the Galaxy server process; the template is not analysed further.
 
+Cases: `compiler_settings`.
+
 #### `template-exec`
 
 Runs Python that can start processes or load code (`exec`, `eval`, `subprocess`, `os.system`, ...).
 
-Cases: `rewrites_and_template_code`, `template_code`.
+Cases: `rewrites_and_template_code`, `template_code`, `subprocess_line_count`.
 
 #### `template-network`
 
 Imports or uses modules that can open network connections.
 
+Cases: `server_download`.
+
 #### `template-import`
 
 Imports a module; high when the module can read or change server state.
+
+Cases: `import_csv`, `import_shutil`.
 
 #### `template-reflection`
 
 Reaches objects by name (`getattr`, `getVar` with a computed name, Python or Cheetah internals).
 
-Cases: `output_size_limit_reach`.
+Cases: `output_size_limit_reach`, `template_object_reflection`.
 
 #### `template-env`
 
 Reads the server's environment (`os.environ`, `os.getenv`, ...).
 
+Cases: `server_environment`.
+
 #### `template-file-io`
 
 Reads, writes or inspects files or process state of the server (`open()`, `os.path`, `time.sleep`, ...).
 
-Cases: `dataset_content_shell_injection`.
+Cases: `dataset_content_shell_injection`, `template_stat`.
 
 #### `template-include`
 
 Uses `#include` of anything but a template macro (a file, fixed text, a value): reads in template code the review does not follow.
 
-Cases: `include_dataset`, `template_macro_rebound`.
+Cases: `include_dataset`, `template_macro_rebound`, `include_fixed_file`.
 
 #### `template-macro`
 
 Includes a template macro of the tool, which the review reads in and analyses in place.
+
+Cases: `template_macro`.
 
 #### `template-lambda`
 
@@ -1754,7 +2677,7 @@ Cases: `lambda_late_binding`, `lambda_changes_a_list`.
 
 Reads Galaxy's application object (`$__app__`) or the user object (`$__user__`).
 
-Cases: `user_object_unsanitized`, `output_size_limit_reach`, `output_size_limit_subscript`.
+Cases: `user_object_unsanitized`, `output_size_limit_reach`, `output_size_limit_subscript`, `user_preference_shlex_quoted`.
 
 #### `template-model-access`
 
@@ -1766,6 +2689,8 @@ Cases: `raw_dataset_model`.
 
 Starts a process in the background (`&`).
 
+Cases: `background_process`.
+
 #### `capability-pipe-to-shell`
 
 Pipes data into a shell, which runs it as a script.
@@ -1774,53 +2699,79 @@ Pipes data into a shell, which runs it as a script.
 
 Can reach the network: runs a network program (`curl`, `git`, `pip`, ...), names a URL, or is a data source or interactive tool.
 
+Cases: `job_download`.
+
 #### `capability-privilege`
 
 Runs a program that changes privileges or ownership (`sudo`, `chown`, `mount`, ...).
+
+Cases: `change_owner`.
 
 #### `capability-persistence`
 
 Runs a program that can outlive the job (`nohup`, `crontab`, `screen`, ...).
 
+Cases: `nohup_command`.
+
 #### `capability-environment`
 
 Runs a program that prints the job's environment (`printenv`).
+
+Cases: `print_environment`.
 
 #### `capability-reverse-shell`
 
 Opens a network socket from the shell (`/dev/tcp/...`).
 
+Cases: `shell_socket`.
+
 #### `capability-sensitive-path`
 
 Names a credential or system file (`/etc/passwd`, `.ssh`, `galaxy.yml`, ...).
+
+Cases: `system_file`.
 
 #### `capability-miner`
 
 Names cryptocurrency mining software.
 
+Cases: `miner_name`.
+
 #### `capability-obfuscation`
 
 Contains a long encoded blob.
+
+Cases: `encoded_blob`.
 
 #### `capability-api-key`
 
 Puts the user's Galaxy API key or identity provider token into the job's environment.
 
+Cases: `api_key_environment`.
+
 #### `capability-container`
 
 Runs in a container image.
+
+Cases: `container_image`.
 
 #### `tool-code-file`
 
 Runs Python of the tool in the Galaxy server process (a `<code>` file, `dynamic_options`).
 
+Cases: `code_file`.
+
 #### `tool-sanitize-off`
 
 Turns parameter sanitization off for the whole tool.
 
+Cases: `sanitize_off`.
+
 #### `output-path`
 
 Collects or discovers outputs outside the job directory.
+
+Cases: `output_outside_job`.
 
 ## Uncheckable codes
 

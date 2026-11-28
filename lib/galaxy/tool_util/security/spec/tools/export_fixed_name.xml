@@ -1,0 +1,11 @@
+<tool id="spec_export_fixed_name" name="Text as the value of a fixed variable" version="1.0" profile="24.0">
+    <description>exports a fixed variable name with a quoted text value</description>
+    <command><![CDATA[export LABEL='$name' && sort '$input' > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="name" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

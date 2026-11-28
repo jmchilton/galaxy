@@ -1,0 +1,8 @@
+<tool id="spec_system_file" name="System file" version="1.0" profile="24.0">
+    <description>reads the account names of the machine that runs the job</description>
+    <command><![CDATA[cut -d: -f1 /etc/passwd > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

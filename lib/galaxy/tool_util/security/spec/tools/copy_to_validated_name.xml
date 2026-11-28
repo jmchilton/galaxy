@@ -1,0 +1,13 @@
+<tool id="spec_copy_to_validated_name" name="Copy to a validated file name" version="1.0" profile="24.0">
+    <description>copies the input to a file named by a text value that a validator limits to letters, digits and _</description>
+    <command><![CDATA[mkdir -p outputs && cp '$input' 'outputs/$name' && cp '$input' '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="name" type="text">
+            <validator type="regex" message="Letters, digits and _ only">^[A-Za-z0-9_]+$</validator>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

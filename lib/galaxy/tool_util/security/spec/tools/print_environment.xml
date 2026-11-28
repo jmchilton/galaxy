@@ -1,0 +1,8 @@
+<tool id="spec_print_environment" name="Job environment" version="1.0" profile="24.0">
+    <description>writes the job's environment to its output</description>
+    <command><![CDATA[printenv > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

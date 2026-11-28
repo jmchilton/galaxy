@@ -1,0 +1,13 @@
+<tool id="spec_container_image" name="Container image" version="1.0" profile="24.0">
+    <description>runs in a container image</description>
+    <requirements>
+        <container type="docker">busybox:1.36</container>
+    </requirements>
+    <command><![CDATA[sort '$input' > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

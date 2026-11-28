@@ -1,0 +1,8 @@
+<tool id="spec_encoded_blob" name="Encoded text" version="1.0" profile="24.0">
+    <description>writes text spelled as hex escapes</description>
+    <command><![CDATA[printf '\x68\x65\x6c\x6c\x6f\x20\x77\x6f\x72\x6c\x64\x21' > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

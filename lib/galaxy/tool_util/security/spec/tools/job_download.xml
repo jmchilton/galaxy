@@ -1,0 +1,8 @@
+<tool id="spec_job_download" name="Download in the job" version="1.0" profile="24.0">
+    <description>downloads a page with curl in the job's command</description>
+    <command><![CDATA[curl -fsS https://example.org/data.txt > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

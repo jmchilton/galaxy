@@ -1,0 +1,11 @@
+<tool id="spec_code_file" name="Code file" version="1.0" profile="24.0">
+    <description>loads a Python file of the tool into the server</description>
+    <code file="spec_code_file.py"/>
+    <command><![CDATA[sort '$input' > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

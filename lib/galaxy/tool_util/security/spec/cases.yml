@@ -639,3 +639,389 @@ output_size_limit_subscript:
     findings:
       - {rule: template-app-access, severity: high}
     patterns: [app-access]
+
+# The cases below show the findings that no case above shows, and the clean halves of the fixes the findings
+# docs (finding_docs.yml) pair with a flagged case.
+
+dataset_name_through_wrapper:
+  doc: >-
+    `$input.name` reads the name through the dataset wrapper, which sanitizes it, so it cannot leave its single
+    quotes. It can still start with a dash.
+  tool: dataset_name_single_quoted.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: option-injection, severity: low, accessor: dataset_attribute, param: input, key: name, checkable: true}
+
+element_identifier_shlex_quoted:
+  doc: >-
+    `shlex.quote()` gives a word the shell reads back as the value: a plain value as it is, any other in single
+    quotes, with each quote of its own written so that it stays inside them.
+  tool: element_identifier_shlex_quoted.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: option-injection, severity: low, accessor: element_identifier, param: input, checkable: true}
+
+nested_shell_positional:
+  doc: >-
+    `bash -c` reads the sanitized value as its first argument (`"$1"`), not as part of its program, so the
+    value is data of the inner shell.
+  tool: nested_shell_positional.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: option-injection, severity: low, accessor: text, param: word, checkable: true}
+
+pipe_to_shell_positional:
+  doc: >-
+    `sh -c` with the sanitized value as an argument runs a fixed program, so the value is data, not code to
+    run.
+  tool: pipe_to_shell_positional.xml
+  review:
+    serious_rules: []
+    unchecked_locations: {}
+    findings:
+      - {rule: option-injection, severity: low, accessor: text, param: word, checkable: true}
+
+configfile_python_repr:
+  doc: >-
+    `repr()` of the raw value writes a Python string literal with the value's quotes and backslashes escaped,
+    so the value stays one string.
+  tool: configfile_python_repr.xml
+  review:
+    serious_rules: []
+
+command_position_select:
+  doc: >-
+    A select takes only its options, so the program the user picks is one the tool author wrote.
+  tool: command_position_select.xml
+  review:
+    serious_rules: []
+    unchecked_locations: {}
+
+export_fixed_name:
+  doc: The variable's name is fixed and its value is quoted, so the value cannot name another variable.
+  tool: export_fixed_name.xml
+  review:
+    serious_rules: []
+
+copy_to_validated_name:
+  doc: >-
+    A regex validator that allows only letters, digits and `_` keeps `/` and `..` out of the file name.
+  tool: copy_to_validated_name.xml
+  review:
+    serious_rules: []
+
+sort_operand_after_options_end:
+  doc: After `--`, `sort` reads every argument as a file, even one that starts with a dash.
+  tool: sort_operand_after_options_end.xml
+  review:
+    serious_rules: []
+
+sort_quoted_operands:
+  doc: Quoted, the value is one argument. After `--` it is a file name, even when it starts with a dash.
+  tool: sort_quoted_operands.xml
+  review:
+    serious_rules: []
+
+subprocess_line_count:
+  doc: >-
+    `subprocess` runs a program in the Galaxy server process while the command is built, before the job
+    starts.
+  tool: subprocess_line_count.xml
+  review:
+    patterns: [template-code]
+    findings:
+      - {rule: template-exec, severity: critical}
+
+line_count_in_job:
+  doc: The job's command counts the lines, so nothing runs in the server process.
+  tool: line_count_in_job.xml
+  review:
+    serious_rules: []
+
+dataset_first_line_in_job:
+  doc: The job's command reads the first line and writes it to the output, without building it into the command.
+  tool: dataset_first_line_in_job.xml
+  review:
+    serious_rules: []
+
+server_environment:
+  doc: The template reads an environment variable of the Galaxy server process.
+  tool: server_environment.xml
+  review:
+    findings:
+      - {rule: template-env, severity: high}
+
+job_environment:
+  doc: >-
+    `\$HOME` is escaped from Cheetah and reaches the job's shell, which reads the job's environment, not the
+    server's.
+  tool: job_environment.xml
+  review:
+    serious_rules: []
+
+server_download:
+  doc: The template opens a network connection from the Galaxy server process while the command is built.
+  tool: server_download.xml
+  review:
+    patterns: [template-code]
+    findings:
+      - {rule: template-network, severity: high}
+
+job_download:
+  doc: The job's command downloads the page, which is a capability of the job, not of the server process.
+  tool: job_download.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: capability-network, severity: low}
+      - {rule: capability-network, severity: info}
+
+import_csv:
+  doc: The review does not know `csv`, so it reports the import with a medium severity.
+  tool: import_csv.xml
+  review:
+    findings:
+      - {rule: template-import, severity: medium}
+
+import_shutil:
+  doc: '`shutil` can copy, move and delete files of the server.'
+  tool: import_shutil.xml
+  review:
+    findings:
+      - {rule: template-import, severity: high}
+
+compiler_settings:
+  doc: >-
+    Cheetah runs the code of `#compiler-settings` while it compiles the template, so the review stops there.
+  tool: compiler_settings.xml
+  review:
+    patterns: [template-code]
+    findings:
+      - {rule: template-compile-exec, severity: critical}
+
+template_macro:
+  doc: >-
+    A `<template>` macro of the tool is read in where `#include source=$pre#` names it, and reviewed as part of
+    the command.
+  tool: template_macro.xml
+  review:
+    serious_rules: []
+    unchecked_locations: {}
+    findings:
+      - {rule: template-macro, severity: info}
+
+lambda_of_its_argument:
+  doc: >-
+    A lambda that reads only its argument gives the same text wherever it is called, so the review reads its
+    call as the value it is passed.
+  tool: lambda_of_its_argument.xml
+  review:
+    serious_rules: []
+    unchecked_locations: {}
+
+background_process:
+  doc: '`&` starts sort in the background; `wait` waits for it.'
+  tool: background_process.xml
+  review:
+    findings:
+      - {rule: capability-background, severity: info}
+
+change_owner:
+  doc: '`chown` changes the owner of a file.'
+  tool: change_owner.xml
+  review:
+    findings:
+      - {rule: capability-privilege, severity: high}
+
+nohup_command:
+  doc: '`nohup` keeps a program running after the job ends.'
+  tool: nohup_command.xml
+  review:
+    findings:
+      - {rule: capability-persistence, severity: medium}
+
+print_environment:
+  doc: '`printenv` writes every variable of the job''s environment to the output, where the user can read it.'
+  tool: print_environment.xml
+  review:
+    findings:
+      - {rule: capability-environment, severity: low}
+
+shell_socket:
+  doc: Bash opens a TCP connection for a redirection from `/dev/tcp/<host>/<port>`.
+  tool: shell_socket.xml
+  review:
+    findings:
+      - {rule: capability-reverse-shell, severity: high}
+
+system_file:
+  doc: '`/etc/passwd` is a file of the machine that runs the job, not of the job.'
+  tool: system_file.xml
+  review:
+    findings:
+      - {rule: capability-sensitive-path, severity: high}
+
+miner_name:
+  doc: The tool runs a program named like cryptocurrency mining software.
+  tool: miner_name.xml
+  review:
+    findings:
+      - {rule: capability-miner, severity: high}
+
+encoded_blob:
+  doc: Text written as twelve or more hex escapes is hidden from a reader of the command.
+  tool: encoded_blob.xml
+  review:
+    findings:
+      - {rule: capability-obfuscation, severity: medium}
+
+api_key_environment:
+  doc: >-
+    `inject="api_key"` puts the API key of the user who runs the job into the job's environment, where the job
+    can act as the user.
+  tool: api_key_environment.xml
+  review:
+    findings:
+      - {rule: capability-api-key, severity: high}
+
+container_image:
+  doc: The tool runs in a container image of its requirements.
+  tool: container_image.xml
+  review:
+    findings:
+      - {rule: capability-container, severity: info}
+
+code_file:
+  doc: '`<code file>` loads a Python file of the tool into the Galaxy server process.'
+  tool: code_file.xml
+  review:
+    findings:
+      - {rule: tool-code-file, severity: high}
+
+sanitize_off:
+  doc: >-
+    `<options sanitize="false"/>` turns the sanitizer off for every input of the tool, so a text value in single
+    quotes can close them.
+  tool: sanitize_off_single_quoted.xml
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: tool-sanitize-off, severity: medium}
+      - {rule: shell-injection, severity: high, accessor: text, param: word, checkable: true}
+
+output_outside_job:
+  doc: '`from_work_dir` names a path outside the job''s working directory.'
+  tool: output_outside_job.xml
+  review:
+    findings:
+      - {rule: output-path, severity: medium}
+
+output_in_job:
+  doc: '`from_work_dir` names a file in the job''s working directory.'
+  tool: output_in_job.xml
+  review:
+    serious_rules: []
+
+shlex_quoted_raw_text:
+  doc: >-
+    `shlex.quote()` of the raw value writes the value's own quotes so that they stay quoted: there is nothing to
+    restore.
+  tool: shlex_quoted_raw_text.xml
+  review:
+    serious_rules: []
+    rewrites: false
+    findings:
+      - {rule: option-injection, severity: low, accessor: raw, param: word, checkable: true}
+
+nested_interpreter_backslash:
+  doc: >-
+    A validator keeps quotes out of the value, but a backslash at its end escapes the closing quote of the perl
+    string.
+  tool: nested_perl_backslash.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: nested-interpreter, severity: low, accessor: raw, param: word, checkable: true}
+
+configfile_fstring_braces:
+  doc: >-
+    Without quotes or parentheses, a value in an f-string can still open `{...}`, which Python evaluates: it
+    can read names, though not call them.
+  tool: configfile_python_fstring.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: configfile-injection, severity: medium, location: "configfile:script", accessor: raw, param: word,
+         checkable: true}
+
+configfile_data_file:
+  doc: >-
+    `sort` reads the configfile as data. A value can end its string or add a line, which changes the data but
+    runs nothing.
+  tool: configfile_data_file.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: configfile-injection, severity: low, location: "configfile:conf", accessor: raw, param: word,
+         checkable: true}
+
+argument_plain_words:
+  doc: An unquoted value of letters and spaces splits into plain words, which `echo` writes back.
+  tool: echo_unquoted_letters.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: argument-injection, severity: low, accessor: text, param: word, checkable: true}
+
+server_open:
+  doc: >-
+    `open()` in template Python opens, in the Galaxy server process, the file a text value names.
+  tool: server_open_size.xml
+  review:
+    patterns: [file-access]
+    serious_rules: [server-injection]
+    findings:
+      - {rule: server-injection, severity: high, accessor: text, param: word, checkable: false}
+
+template_object_reflection:
+  doc: >-
+    `$self` is Cheetah's template object, whose methods read files and look names up for the template.
+  tool: template_object_method.xml
+  review:
+    patterns: [reflection]
+    findings:
+      - {rule: template-reflection, severity: medium}
+
+template_stat:
+  doc: '`os.stat` reads the size and times of a file of the server while the command is built.'
+  tool: template_stat.xml
+  review:
+    patterns: [file-access]
+    serious_rules: []
+    findings:
+      - {rule: template-file-io, severity: medium}
+
+include_fixed_file:
+  doc: >-
+    `#include` of a path reads in a file of the server as template code, which the review does not see.
+  tool: include_fixed_file.xml
+  review:
+    patterns: [template-code]
+    unchecked_locations: {command: parts of it were not analysed}
+    findings:
+      - {rule: template-include, severity: high}
+
+user_preference_shlex_quoted:
+  doc: >-
+    A preference read by its name is traced to that preference, and `shlex.quote()` keeps it one word. The
+    review still reports the read of the user object.
+  tool: user_preference_shlex_quoted.xml
+  review:
+    serious_rules: []
+    unchecked_locations: {}
+    findings:
+      - {rule: template-app-access, severity: medium}
+      - {rule: option-injection, severity: low, accessor: user_preference, key: "spec|label", checkable: true}

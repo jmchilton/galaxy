@@ -1,0 +1,11 @@
+<tool id="spec_template_object_method" name="Method of the template object" version="1.0" profile="24.0">
+    <description>calls a method of Cheetah's template object</description>
+    <command><![CDATA[
+#set $text = $self.getFileContents('shared.txt')
+echo x > '$out'
+    ]]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -1,0 +1,11 @@
+<tool id="spec_user_preference_shlex_quoted" name="User preference quoted by shlex" version="1.0" profile="24.0">
+    <description>writes a preference the user set, read by its name and quoted by shlex.quote</description>
+    <command><![CDATA[
+#import shlex
+echo ${shlex.quote(str($__user__.extra_preferences.get("spec|label", "")))} > '$out'
+    ]]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

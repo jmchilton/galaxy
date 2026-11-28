@@ -1,0 +1,10 @@
+<tool id="spec_output_in_job" name="Output in the job directory" version="1.0" profile="24.0">
+    <description>collects its output from the job's working directory</description>
+    <command><![CDATA[sort '$input' > sorted.txt]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt" from_work_dir="sorted.txt"/>
+    </outputs>
+</tool>

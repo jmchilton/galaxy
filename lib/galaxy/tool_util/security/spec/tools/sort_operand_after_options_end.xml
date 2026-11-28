@@ -1,0 +1,11 @@
+<tool id="spec_sort_operand_after_options_end" name="Text operand after --" version="1.0" profile="24.0">
+    <description>passes a quoted text value to sort after the end of its options</description>
+    <command><![CDATA[cp '$input' reads.txt && sort -- '$file' reads.txt > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="file" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
