@@ -63,13 +63,13 @@ class FindingExpectation(_Model):
 
 
 class KnownGap(_Model):
-    """A shape in the scope of ``rule`` that the review is silent about today.
+    """A shape in the scope of ``rule`` (every rule when None) that the review gives no result for today.
 
     ``expect`` is what the review should give for it: a finding of a rule, or an uncheckable code that may
     not exist yet.
     """
 
-    rule: Rule
+    rule: Rule | None = None
     expect: str
     why: str
 
@@ -141,7 +141,7 @@ def review_problems(case: SpecCase) -> list[str]:
             problems.append(f"uncheckable codes are {[c.value for c in codes]}")
     if (gap := expected.known_gap) is not None:
         given = {f.rule for f in report.findings} | set(classify(report).codes)
-        if closed := sorted(given & {gap.rule, gap.expect}):
+        if closed := sorted(given & {gap.rule, gap.expect} - {None}):
             problems.append(
                 f"the known gap is closed, the review gives {', '.join(closed)}: replace known_gap with what it reports"
             )

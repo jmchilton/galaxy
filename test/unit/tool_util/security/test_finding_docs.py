@@ -230,6 +230,12 @@ def test_unsure_section_is_current():
         )
 
 
+def test_the_section_lists_every_known_gap():
+    section = unsure_markdown(UNSURE, DOCS, CASES)
+    gaps = [case_id for case_id, case in CASES.items() if case.review.known_gap is not None]
+    assert gaps and all(f"**Known gap: `{case_id}`.**" in section for case_id in gaps)
+
+
 def test_replace_unsure_section_keeps_the_rest():
     text = f"before\n{UNSURE_BEGIN}\nold\n{UNSURE_END}\nafter\n"
     assert replace_unsure_section(text, "new") == "before\nnew\nafter\n"

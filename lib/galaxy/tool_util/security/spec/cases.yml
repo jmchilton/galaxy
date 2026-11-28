@@ -245,6 +245,11 @@ mutator_passed_on:
   review:
     codes: []
     unchecked_locations: {command: parts of it were not analysed}
+    known_gap:
+      expect: uncheckable-not-analysed
+      why: >-
+        A template the review did not analyse is unsure for every rule, but only the `NOTE unchecked` line says
+        so. No uncheckable code does.
 
 raw_dataset_model:
   doc: >-

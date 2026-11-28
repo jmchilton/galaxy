@@ -186,6 +186,7 @@ class Notes(_Model):
 
 
 class UnsureDocs(_Model):
+    definition: str
     intro: str
     terms: list[Term]
     reasons_intro: str
@@ -196,6 +197,9 @@ class UnsureDocs(_Model):
     followed_intro: str
     # Cases with template code whose review lists no location as unchecked.
     followed: list[str]
+    gaps_intro: str
+    outside_claims_intro: str
+    outside_claims: list[str]
     outcomes_intro: str
     designs: Designs
     # By Answer: Reviewed.kind(), and REVIEW_FAILED for a review that did not run.
@@ -537,7 +541,7 @@ def unsure_problems(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict
 
 def unsure_markdown(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict[str, SpecCase]) -> str:
     """The section of ``tool_security_review.md`` with the account, between its markers."""
-    lines = [UNSURE_BEGIN, "", "## When the review is unsure", "", unsure.intro, ""]
+    lines = [UNSURE_BEGIN, "", "## When the review is unsure", "", unsure.definition, "", unsure.intro, ""]
     lines += ["### Terms", ""]
     lines += [f"- **{term.term}.** {term.text}" for term in unsure.terms] + [""]
     lines += ["### Why a location is unchecked", "", unsure.reasons_intro, ""]
@@ -559,6 +563,15 @@ def unsure_markdown(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict
         lines += [f"- **`{code}`.** {DESCRIPTIONS[code]} {shown} {fix}", ""]
     lines += ["### Template code the review follows", "", unsure.followed_intro, ""]
     lines += [f"- `{case_id}`: {cases[case_id].doc}" for case_id in unsure.followed] + [""]
+    lines += ["### Known gaps", "", unsure.gaps_intro, ""]
+    for case_id, case in cases.items():
+        if (gap := case.review.known_gap) is not None:
+            scope = f"`{gap.rule}`" if gap.rule else "every rule"
+            lines += [f"**Known gap: `{case_id}`.** {case.doc}", ""]
+            lines += [f"Scope: {scope}. It should give `{gap.expect}`. {gap.why}", ""]
+            lines += _tool(case.tool) + _review(case.tool)
+    lines += ["### Outside the review's claims", "", unsure.outside_claims_intro, ""]
+    lines += [f"- {harm}" for harm in unsure.outside_claims] + [""]
     lines += ["### What happens to an unsure tool or job", "", unsure.outcomes_intro, ""]
     columns = unsure.designs.columns()
     lines.append("| | " + " | ".join(getattr(unsure.designs, column) for column in columns) + " |")

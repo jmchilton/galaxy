@@ -3,13 +3,22 @@
 # and renders the section; regenerate it with
 #   python -m galaxy.tool_util.security.spec.finding_docs --unsure doc/source/admin/tool_security_review.md
 
+definition: >-
+  For every rule the review reports, path traversal included, each place a user value reaches gets exactly one
+  of three results. A finding says the value can cause the rule's harm there. Clean is a claim: the review can
+  show that the value cannot cause that harm there. Unsure means the review cannot show it, and it says so with
+  an uncheckable code. Silence is not a fourth result. A known gap, a shape inside a rule's scope that the
+  review does not handle yet, has to come out as unsure until it is fixed, never as clean. Each known gap is
+  listed below with the spec case that pins it. The review is silent only about harms outside its claims, and
+  those are listed at the end of this section.
+
 intro: >-
-  For each place where a template writes a value a user controls, the review gives one of three answers. A
-  finding the review can check names the characters that do harm there, so the characters of a job's values
-  decide whether it applies. An unchecked location is a template where no character test decides: only a check
-  that every value the template reads is plain can vet a job there. An uncheckable code says that not even that
-  check helps, because the review cannot decide the tool from its templates. In these docs the review is unsure
-  about a tool with an unchecked location or an uncheckable code, and about a tool it failed to review.
+  Unsure comes in two strengths. At an unchecked location no character test decides, and only a check that
+  every value the template reads is plain can vet a job there. An uncheckable code says that not even that check
+  helps, because the review cannot decide the tool from its templates. Today the review gives a code only for
+  the second. A location that is unchecked only because parts of it were not analysed gets the `NOTE unchecked`
+  line and no code, which is a known gap of the definition. A tool the review failed to review is unsure as
+  a whole.
 
 terms:
   - term: Plain value
@@ -111,6 +120,38 @@ followed_intro: >-
   them:
 
 followed: [dataset_content_shell_injection, subprocess_line_count, template_stat]
+
+gaps_intro: >-
+  Each case below is a shape inside a rule's scope that the review gives no finding and no code for today. The
+  case pins that, with what the review should give: the rule's finding, or an uncheckable code that does not
+  exist yet. Its test fails once the review gives either, and then the case is changed to expect what the
+  review reports. A known gap is never an example of a clean result on this page or the findings page. Until a
+  gap is closed, the per-job check and the refusal after patching treat it as clean, and its jobs run.
+
+outside_claims_intro: >-
+  The review makes no claim about these harms, and is silent about them by design. A tool without findings can
+  still do them.
+
+outside_claims:
+  - >-
+    What a program or script the job runs does with its input: the tool's own script files, the programs it
+    calls, and Python or R code given with `-c` or `-e` beyond the values written into it.
+  - >-
+    A tool that misuses a data input it declares, such as one that runs a dataset as a program or reads paths
+    listed inside a dataset.
+  - >-
+    Values Galaxy sets itself, such as dataset paths and the job's directories, and job parameters of
+    Galaxy's own tools.
+  - >-
+    The content of the packages and container images the job runs, and what the job's environment allows
+    beyond what the templates name (network access, file permissions).
+  - >-
+    The use of resources: values that make a job run long, use much memory or fill the disk.
+  - >-
+    Harm across tools: a value one tool writes into an output that another tool, reviewed on its own, reads.
+  - >-
+    What the Python of a `<code>` file or of `dynamic_options` does. The review reports that such Python runs
+    in the server (`tool-code-file`), not what it does.
 
 outcomes_intro: >-
   The review itself only reports. Two designs that enforce it are developed alongside it, each on its own

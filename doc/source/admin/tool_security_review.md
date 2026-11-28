@@ -70,7 +70,9 @@ each uncheckable code, and what the designs that enforce the review do with an u
 
 ## When the review is unsure
 
-For each place where a template writes a value a user controls, the review gives one of three answers. A finding the review can check names the characters that do harm there, so the characters of a job's values decide whether it applies. An unchecked location is a template where no character test decides: only a check that every value the template reads is plain can vet a job there. An uncheckable code says that not even that check helps, because the review cannot decide the tool from its templates. In these docs the review is unsure about a tool with an unchecked location or an uncheckable code, and about a tool it failed to review.
+For every rule the review reports, path traversal included, each place a user value reaches gets exactly one of three results. A finding says the value can cause the rule's harm there. Clean is a claim: the review can show that the value cannot cause that harm there. Unsure means the review cannot show it, and it says so with an uncheckable code. Silence is not a fourth result. A known gap, a shape inside a rule's scope that the review does not handle yet, has to come out as unsure until it is fixed, never as clean. Each known gap is listed below with the spec case that pins it. The review is silent only about harms outside its claims, and those are listed at the end of this section.
+
+Unsure comes in two strengths. At an unchecked location no character test decides, and only a check that every value the template reads is plain can vet a job there. An uncheckable code says that not even that check helps, because the review cannot decide the tool from its templates. Today the review gives a code only for the second. A location that is unchecked only because parts of it were not analysed gets the `NOTE unchecked` line and no code, which is a known gap of the definition. A tool the review failed to review is unsure as a whole.
 
 ### Terms
 
@@ -260,6 +262,242 @@ Template code is not unsure by itself. Where the review follows what the code pr
 - `dataset_content_shell_injection`: A template that reads a dataset with open() writes its content, which the review follows.
 - `subprocess_line_count`: `subprocess` runs a program in the Galaxy server process while the command is built, before the job starts.
 - `template_stat`: `os.stat` reads the size and times of a file of the server while the command is built.
+
+### Known gaps
+
+Each case below is a shape inside a rule's scope that the review gives no finding and no code for today. The case pins that, with what the review should give: the rule's finding, or an uncheckable code that does not exist yet. Its test fails once the review gives either, and then the case is changed to expect what the review reports. A known gap is never an example of a clean result on this page or the findings page. Until a gap is closed, the per-job check and the refusal after patching treat it as clean, and its jobs run.
+
+**Known gap: `mutator_passed_on`.** The review follows a method that changes a list where the template calls it on the list, or maps it over values. Passed on to anything else, here `filter`, what it adds is not followed, and the review lists the template as unchecked.
+
+Scope: every rule. It should give `uncheckable-not-analysed`. A template the review did not analyse is unsure for every rule, but only the `NOTE unchecked` line says so. No uncheckable code does.
+
+`mutator_passed_on.xml`:
+
+```xml
+<tool id="spec_mutator_passed_on" name="A list method passed on" version="1.0" profile="24.0">
+    <description>adds a value to a list through its append method passed to filter</description>
+    <command><![CDATA[
+#set $words = []
+#silent list(filter(words.append, [$word.value]))
+echo '${' '.join($words)}' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="word" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports:
+
+```text
+NOTE     command: `.append` is passed on as a value, what it changes was not followed
+NOTE     unchecked command: parts of it were not analysed
+```
+
+**Known gap: `gap_read_operand`.** A file the user names, read by a program whose file handling the review does not model (`head`), can be any file the job can read. The review is silent.
+
+Scope: `path-traversal`. It should give `uncheckable-file-operand`. The review models paths only for redirections and the arguments of programs that handle files (`cp`, `ln`, `mv`, `mkdir`, `touch`, `tee`, `rm`, `rmdir`, `install`, `rsync`). A value that is an operand of any other program can be a path it reads or writes.
+
+`gap_read_operand.xml`:
+
+```xml
+<tool id="spec_gap_read_operand" name="A file the user names, read by head" version="1.0" profile="24.0">
+    <description>reads the first line of a file the user names</description>
+    <command><![CDATA[
+head -n 1 -- '$word' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="word" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+**Known gap: `gap_write_option`.** A file the user names, written through an option (`sort -o`), can be any file the job can write. The review is silent.
+
+Scope: `path-traversal`. It should give `uncheckable-file-operand`. The review does not model options that take an output path.
+
+`gap_write_option.xml`:
+
+```xml
+<tool id="spec_gap_write_option" name="A file the user names, written by sort -o" version="1.0" profile="24.0">
+    <description>sorts the input into a file the user names</description>
+    <command><![CDATA[
+sort -o '$word' '$input' && cp '$input' '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="word" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+**Known gap: `gap_os_path`.** `os.path` calls inspect files of the Galaxy server while the command is built. The review gives no finding, while `os.stat` gets a medium `template-file-io`.
+
+Scope: `template-file-io`. It should give `template-file-io`. The review counts `os.path` as a module that only computes values, but its calls read the filesystem.
+
+`gap_os_path.xml`:
+
+```xml
+<tool id="spec_gap_os_path" name="os.path in a template" version="1.0" profile="24.0">
+    <description>checks files of the server with os.path while the command is built</description>
+    <command><![CDATA[
+#import os.path
+#if os.path.isfile("/srv/reference.fa")
+echo "size ${os.path.getsize("/srv/reference.fa")}" > '$out'
+#else
+echo missing > '$out'
+#end if
+    ]]></command>
+    <inputs>
+
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+**Known gap: `gap_dataset_model`.** `.dataset` reaches the model dataset behind an input, a Galaxy database object. The review gives no finding, while `.creating_job` and `.unsanitized` get `template-model-access`.
+
+Scope: `template-model-access`. It should give `template-model-access`. The review does not list `.dataset` among the attributes that reach database objects.
+
+`gap_dataset_model.xml`:
+
+```xml
+<tool id="spec_gap_dataset_model" name="The dataset model behind an input" version="1.0" profile="24.0">
+    <description>writes an attribute of the model dataset behind an input</description>
+    <command><![CDATA[
+echo '${input.dataset.id}' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+**Known gap: `gap_env_dump`.** `env` with no arguments prints the job's environment, as `printenv` does. `export -p`, `declare -p` and `set` print it too. The review is silent.
+
+Scope: `capability-environment`. It should give `capability-environment`. The review knows only `printenv` as a program that prints the environment.
+
+`gap_env_dump.xml`:
+
+```xml
+<tool id="spec_gap_env_dump" name="env with no arguments" version="1.0" profile="24.0">
+    <description>prints the job environment with env</description>
+    <command><![CDATA[
+env > '$out'
+    ]]></command>
+    <inputs>
+
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+**Known gap: `gap_base64_blob`.** A long base64 word decoded in the job hides what the job runs. The review is silent, while a long run of hex escapes gets `capability-obfuscation`.
+
+Scope: `capability-obfuscation`. It should give `capability-obfuscation`. The review reads shell words only up to a length shorter than the base64 blobs it looks for.
+
+`gap_base64_blob.xml`:
+
+```xml
+<tool id="spec_gap_base64_blob" name="A long base64 word" version="1.0" profile="24.0">
+    <description>decodes a long base64 word in the job</description>
+    <command><![CDATA[
+echo QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJD | base64 -d > '$out'
+    ]]></command>
+    <inputs>
+
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+**Known gap: `gap_process_substitution`.** `bash <(...)` runs the text of a process substitution as a script, like text piped into a shell. The review is silent.
+
+Scope: `capability-pipe-to-shell`. It should give `capability-pipe-to-shell`. The review recognises only a pipe into a shell.
+
+`gap_process_substitution.xml`:
+
+```xml
+<tool id="spec_gap_process_substitution" name="A shell reading a process substitution" version="1.0" profile="24.0">
+    <description>runs text given to bash through a process substitution</description>
+    <command><![CDATA[
+bash <(echo 'sort "$1"') '$input' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+**Known gap: `gap_pipe_to_interpreter`.** Text piped into `python` runs as a program, like text piped into a shell. The review is silent.
+
+Scope: `capability-pipe-to-shell`. It should give `capability-pipe-to-shell`. The rule names shells only. Another interpreter that reads its program from standard input does the same.
+
+`gap_pipe_to_interpreter.xml`:
+
+```xml
+<tool id="spec_gap_pipe_to_interpreter" name="Text piped into python" version="1.0" profile="24.0">
+    <description>pipes a fixed program into python</description>
+    <command><![CDATA[
+echo 'print(1)' | python > '$out'
+    ]]></command>
+    <inputs>
+
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+### Outside the review's claims
+
+The review makes no claim about these harms, and is silent about them by design. A tool without findings can still do them.
+
+- What a program or script the job runs does with its input: the tool's own script files, the programs it calls, and Python or R code given with `-c` or `-e` beyond the values written into it.
+- A tool that misuses a data input it declares, such as one that runs a dataset as a program or reads paths listed inside a dataset.
+- Values Galaxy sets itself, such as dataset paths and the job's directories, and job parameters of Galaxy's own tools.
+- The content of the packages and container images the job runs, and what the job's environment allows beyond what the templates name (network access, file permissions).
+- The use of resources: values that make a job run long, use much memory or fill the disk.
+- Harm across tools: a value one tool writes into an output that another tool, reviewed on its own, reads.
+- What the Python of a `<code>` file or of `dynamic_options` does. The review reports that such Python runs in the server (`tool-code-file`), not what it does.
 
 ### What happens to an unsure tool or job
 
@@ -908,6 +1146,9 @@ Review:
 unchecked_locations:
   command: parts of it were not analysed
 codes: []
+known_gap:
+  expect: uncheckable-not-analysed
+  why: A template the review did not analyse is unsure for every rule, but only the `NOTE unchecked` line says so. No uncheckable code does.
 ```
 
 ### raw_dataset_model
