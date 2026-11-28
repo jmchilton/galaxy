@@ -1,0 +1,345 @@
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from galaxy.tool_util.parser import get_tool_source
+from galaxy.tool_util.parser.interface import ToolSource
+from galaxy.tool_util.patches import (
+    AdvisoryInfo,
+    load_tool_patch_database,
+    PatchState,
+    ToolPatchDatabase,
+    ToolPatchInfo,
+)
+from galaxy.tool_util.security import (
+    assessment as assessment_module,
+    review_tool_source,
+)
+from galaxy.tool_util.security.assessment import (
+    assess_tool_source,
+    assessment,
+    ASSESSMENT_FORMAT_VERSION,
+    BELOW_THRESHOLD,
+    code_catalog,
+    outstanding_advisories,
+    outstanding_rules,
+    REFUSED,
+    review_model,
+    rule_catalog,
+    summarize,
+    ToolAssessment,
+    ToolIdentity,
+    WOULD_REFUSE,
+)
+from galaxy.tool_util.security.classify import (
+    classify,
+    Uncheckable,
+)
+from galaxy.tool_util.security.patch_review import report_dict
+from galaxy.tool_util.security.refusal import StaticReview
+from galaxy.tool_util.security.rules import (
+    Rule,
+    VULNERABILITY_RULES,
+)
+from galaxy.tool_util.unittest_utils import functional_test_tool_path
+from galaxy.tool_util.unittest_utils.tool_patches import (
+    replace_text_op,
+    security_patch,
+    write_collection,
+)
+
+TOOL = functional_test_tool_path("identifier_single_unsanitized.xml")
+KEY_FILE = "_local/identifier_single_unsanitized/1.0.0.yml"
+ECHO = "echo 'identifier $input1.element_identifier' > 'output1';"
+DOC = "Jobs whose input identifier held other characters than letters, digits, '_', '-' and '.' now print them as '_'."
+CLEANING = security_patch(
+    [
+        replace_text_op(
+            "command",
+            ECHO,
+            "#import re\n"
+            '#set $clean_identifier = $re.sub(r"[^\\w.-]", "_", str($input1.element_identifier))\n'
+            "echo 'identifier $clean_identifier' > 'output1';",
+        )
+    ],
+    "unusual_inputs",
+    DOC,
+)
+MISMATCHED = security_patch([replace_text_op("command", "no such text", "other text")], "unusual_inputs", DOC)
+# The value chooses the program to run: command-position, high, and letters alone can be code.
+COMMAND_TOOL = """<tool id="command_value" name="command_value" version="1.0">
+    <command><![CDATA[$x > '$out']]></command>
+    <inputs><param name="x" type="text" value="a"/></inputs>
+    <outputs><data name="out" format="txt"/></outputs>
+</tool>
+"""
+IDENTITY = ToolIdentity(tool_id="cat1", version="1.0")
+
+
+def _db(tmp_path: Path, files: dict[str, Any]) -> ToolPatchDatabase:
+    return load_tool_patch_database([str(write_collection(tmp_path / "c", files))])
+
+
+def _state(state: str, kind: str = "security", advisory: AdvisoryInfo | None = None) -> PatchState:
+    return PatchState.model_validate(
+        {
+            "state": state,
+            "kind": kind,
+            "key": "_local/cat1/1.0",
+            "collection": {"name": "test-patches", "version": "1"},
+            "path": "patches/_local/cat1/1.0.yml",
+            "digest": "d" * 64,
+            "advisory": advisory,
+        }
+    )
+
+
+def _advisory(vulnerable: Any) -> AdvisoryInfo:
+    return AdvisoryInfo(code="partial_fix", action="upgrade", vulnerable=vulnerable)
+
+
+def test_review_model_carries_the_cli_reports_findings_and_codes(tmp_path: Path) -> None:
+    tool = tmp_path / "command_value.xml"
+    tool.write_text(COMMAND_TOOL)
+    report = review_tool_source(get_tool_source(str(tool)))
+    expected = report_dict(report, classify(report))
+
+    model = review_model(report)
+
+    assert model.tool_id == expected["tool_id"] == "command_value"
+    assert model.max_severity == expected["max_severity"] == "high"
+    fields = ("rule", "kind", "severity", "message", "location", "line", "more_lines", "expr", "source", "context")
+    assert [{k: getattr(f, k) for k in fields} for f in model.findings] == [
+        {k: f[k] for k in fields} for f in expected["findings"]
+    ]
+    assert [f.breakout for f in model.findings] == [f["breakout"] for f in expected["findings"]]
+    assert all({p.param for p in f.refs if p.param} == set(m.params) for f, m in zip(report.sorted(), model.findings))
+    assert [code.code for code in model.codes] == expected["codes"] == [Uncheckable.LETTERS_ARE_CODE]
+    assert model.codes[0].reason == classify(report).reasons[Uncheckable.LETTERS_ARE_CODE]
+    assert model.uncheckable_locations == expected["uncheckable_locations"]
+    assert model.unanalyzed == expected["unanalyzed"]
+
+
+def test_finding_params_name_the_inputs_read() -> None:
+    model = review_model(review_tool_source(get_tool_source(TOOL)))
+    (shell,) = [f for f in model.findings if f.rule == "shell-injection"]
+    assert shell.params == ["input1"]
+    assert shell.checkable and "'" in shell.breakout
+
+
+SEVERITIES = {"template-exec": "critical", "shell-injection": "high", "argument-injection": "medium"}
+
+
+@pytest.mark.parametrize(
+    "threshold, over",
+    [
+        ("critical", {"template-exec"}),
+        ("high", {"template-exec", "shell-injection"}),
+        ("medium", {"template-exec", "shell-injection", "argument-injection"}),
+        ("low", {"template-exec", "shell-injection", "argument-injection"}),
+    ],
+)
+@pytest.mark.parametrize("refusing", [True, False], ids=["refusing", "reporting"])
+def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refusing: bool) -> None:
+    dispositions = outstanding_rules({**SEVERITIES, "capability-container": "info"}, threshold, refusing)
+    expected = dict.fromkeys(over, REFUSED if refusing else WOULD_REFUSE)
+    assert dispositions == {
+        **dict.fromkeys((*SEVERITIES, "capability-container"), BELOW_THRESHOLD),
+        **expected,
+    }
+    # The rules refusal refuses are exactly the refused ones.
+    review = StaticReview(severities=SEVERITIES, version="1")
+    refused = [rule for rule, d in dispositions.items() if d == REFUSED]
+    assert sorted(review.refused_rules(threshold)) == (sorted(refused) if refusing else sorted(over))
+
+
+@pytest.mark.parametrize(
+    "state, outstanding",
+    [
+        (_state("mismatch", advisory=_advisory("unknown")), True),
+        (_state("mismatch"), True),
+        (_state("advisory", advisory=_advisory(True)), True),
+        (_state("advisory", kind="compat", advisory=_advisory("unknown")), True),
+        (_state("advisory", kind="compat", advisory=_advisory(None)), False),
+        (_state("mismatch", kind="compat", advisory=_advisory(None)), False),
+        (_state("mismatch", kind="python2to3"), False),
+        # Applied, the patch fixed what its advisory describes.
+        (_state("applied", advisory=_advisory(True)), False),
+        (_state("already_applied"), False),
+        # Skipped: for another Galaxy release.
+        (_state("skipped"), False),
+    ],
+    ids=[
+        "security_mismatch",
+        "security_mismatch_without_advisory",
+        "vulnerable_advisory",
+        "unknown_compat_advisory",
+        "compat_advisory",
+        "compat_mismatch",
+        "python2to3_mismatch",
+        "applied",
+        "already_applied",
+        "skipped",
+    ],
+)
+def test_outstanding_advisories(state: PatchState, outstanding: bool) -> None:
+    assert outstanding_advisories(ToolPatchInfo(states=[state])) == ([state] if outstanding else [])
+
+
+def test_no_patch_no_advisories() -> None:
+    assert outstanding_advisories(None) == []
+
+
+@pytest.mark.parametrize(
+    "review, exclusion, status",
+    [
+        (None, None, "not_reviewed"),
+        (StaticReview(error="RecursionError", version="1"), None, "review_failed"),
+        (StaticReview(severities={"shell-injection": "high"}, version="1"), None, "reviewed"),
+        (StaticReview(severities={"shell-injection": "high"}, version="1"), "it is an interactive tool", "excluded"),
+    ],
+)
+def test_status(review: StaticReview | None, exclusion: str | None, status: str) -> None:
+    result = assessment(IDENTITY, patch=None, review=review, exclusion=exclusion, refusing=True)
+    assert result.status == status
+    assert result.exclusion == exclusion
+    if status != "reviewed":
+        # Nothing outstanding: no review, a failed one, or a tool the reviews leave out.
+        assert (result.severities, result.dispositions, result.refused_rules) == ({}, {}, [])
+    assert result.error == (review.error if review and status == "review_failed" else None)
+
+
+def test_refused_rules_only_when_refusing() -> None:
+    review = StaticReview(severities={"shell-injection": "high", "option-injection": "low"}, codes=["c"], version="1")
+    refusing = assessment(IDENTITY, patch=None, review=review, refusing=True)
+    assert refusing.refused_rules == ["shell-injection"]
+    assert refusing.max_severity == "high"
+    assert refusing.codes == ["c"]
+    assert refusing.review_version == "1"
+    reporting = assessment(IDENTITY, patch=None, review=review, refusing=False)
+    assert reporting.refused_rules == []
+    assert reporting.dispositions == {"option-injection": BELOW_THRESHOLD, "shell-injection": WOULD_REFUSE}
+
+
+def test_assess_tool_source_without_patches() -> None:
+    result = assess_tool_source(get_tool_source(TOOL))
+    assert (result.tool_id, result.version, result.status) == ("identifier_single_unsanitized", "1.0.0", "reviewed")
+    assert result.config_file == TOOL
+    assert result.dispositions["shell-injection"] == WOULD_REFUSE
+    assert result.review is not None and "shell-injection" in {f.rule for f in result.review.findings}
+    assert (result.patches, result.patch_review) == ([], None)
+
+
+def test_assess_tool_source_reviews_before_and_after_the_patch(tmp_path: Path) -> None:
+    result = assess_tool_source(get_tool_source(TOOL), patch_db=_db(tmp_path, {KEY_FILE: CLEANING}), refusing=True)
+    assert [s.state for s in result.patches] == ["applied"]
+    assert "shell-injection" not in result.severities
+    assert result.refused_rules == []
+    assert result.patch_review is not None
+    assert "shell-injection" in {f.rule for f in result.patch_review.cleared}
+    assert "shell-injection" in {f.rule for f in result.patch_review.before.findings}
+    assert result.review is not None and "shell-injection" not in {f.rule for f in result.review.findings}
+    assert result.advisories_outstanding == []
+
+
+def test_assess_tool_source_with_a_mismatched_security_patch(tmp_path: Path) -> None:
+    result = assess_tool_source(get_tool_source(TOOL), patch_db=_db(tmp_path, {KEY_FILE: MISMATCHED}))
+    assert [s.state for s in result.patches] == ["mismatch"]
+    assert [s.state for s in result.advisories_outstanding] == ["mismatch"]
+    # Nothing applied: the patched source is the unpatched one.
+    assert result.patch_review is None
+    assert result.severities["shell-injection"] == "high"
+
+
+def test_assess_tool_source_chooses_an_override_by_changeset(tmp_path: Path) -> None:
+    shed_key = "owner/repo/identifier_single_unsanitized/1.0.0"
+    guid = f"toolshed.example.org/repos/{shed_key}"
+    changeset = "0123456789ab" + "0" * 28
+    db = _db(tmp_path, {f"{shed_key}.yml": MISMATCHED, f"{shed_key}/@{changeset[:12]}.yml": CLEANING})
+    plain = assess_tool_source(get_tool_source(TOOL), patch_db=db, guid=guid)
+    at_changeset = assess_tool_source(get_tool_source(TOOL), patch_db=db, guid=guid, changeset=changeset)
+    assert [s.state for s in plain.patches] == ["mismatch"]
+    assert [(s.state, s.path) for s in at_changeset.patches] == [
+        ("applied", f"patches/{shed_key}/@{changeset[:12]}.yml")
+    ]
+    assert at_changeset.guid == guid
+
+
+def test_an_excluded_tool_keeps_its_review_but_nothing_is_outstanding() -> None:
+    result = assess_tool_source(get_tool_source(TOOL), exclusion="it is an interactive tool", refusing=True)
+    assert (result.status, result.exclusion) == ("excluded", "it is an interactive tool")
+    assert result.dispositions == {}
+    assert result.review is not None and result.review.findings
+
+
+def test_a_review_that_raises_is_a_failed_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(tool_source: Any) -> Any:
+        raise RecursionError("too deep")
+
+    monkeypatch.setattr(assessment_module, "review_tool_source", fail)
+    result = assess_tool_source(get_tool_source(TOOL))
+    assert (result.status, result.error) == ("review_failed", "RecursionError")
+    assert result.notes == ["The review raised RecursionError: too deep"]
+    assert result.review is None
+
+
+def test_summarize() -> None:
+    applied = ToolPatchInfo(states=[_state("applied"), _state("advisory", advisory=_advisory(True))])
+    tools = [
+        assessment(IDENTITY, patch=None, review=None),
+        assessment(IDENTITY, patch=None, review=None, exclusion="it is a CWL tool"),
+        assessment(IDENTITY, patch=applied, review=StaticReview(severities={"a": "high", "b": "low"}, version="1")),
+        assessment(IDENTITY, patch=None, review=StaticReview(severities={"a": "low"}, codes=["c"], version="1")),
+        assessment(IDENTITY, patch=None, review=StaticReview(error="E", version="1")),
+    ]
+    summary = summarize(tools)
+    assert summary.tools == 5
+    assert summary.by_status == {"reviewed": 2, "not_reviewed": 1, "review_failed": 1, "excluded": 1}
+    assert summary.by_exclusion == {"it is a CWL tool": 1}
+    assert summary.by_disposition == {"refused": 0, "would_refuse": 1, "below_threshold": 2}
+    assert (summary.with_codes, summary.with_outstanding_advisories) == (1, 1)
+    assert summary.patch_states == {"advisory": 1, "applied": 1}
+
+
+def test_catalogs_describe_every_rule_and_code() -> None:
+    rules = {entry.rule: entry for entry in rule_catalog()}
+    assert set(rules) == {str(rule) for rule in Rule}
+    assert {rule for rule, entry in rules.items() if entry.kind == "vulnerability"} == set(VULNERABILITY_RULES)
+    assert all(entry.description for entry in rules.values())
+    assert {entry.code for entry in code_catalog()} == {str(code) for code in Uncheckable}
+
+
+def test_tool_assessment_schema_is_versioned() -> None:
+    # API consumers and reports read ToolAssessment: change its shape, bump ASSESSMENT_FORMAT_VERSION, re-pin.
+    schema = json.dumps(ToolAssessment.model_json_schema(), sort_keys=True)
+    assert (ASSESSMENT_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (
+        1,
+        "f38426b63582667cbbb042164fbc2e46",
+    )
+
+
+def test_without_detail_only_the_outstanding_findings(tmp_path: Path) -> None:
+    db = _db(tmp_path, {KEY_FILE: CLEANING})
+    result = assess_tool_source(get_tool_source(TOOL), patch_db=db, detail=False)
+    assert [s.state for s in result.patches] == ["applied"]
+    assert result.status == "reviewed" and "shell-injection" not in result.severities
+    assert (result.review, result.patch_review) == (None, None)
+
+
+def test_an_exclusion_function_reads_the_patched_source(tmp_path: Path) -> None:
+    seen = []
+
+    def exclusion(patched: ToolSource) -> str | None:
+        seen.append(patched.patch_state)
+        return None if patched.patch_state else "unpatched"
+
+    db = _db(tmp_path, {KEY_FILE: CLEANING})
+    for detail in (True, False):
+        assert (
+            assess_tool_source(get_tool_source(TOOL), patch_db=db, exclusion=exclusion, detail=detail).exclusion is None
+        )
+    assert assess_tool_source(get_tool_source(TOOL), exclusion=exclusion).exclusion == "unpatched"
+    assert [state is not None for state in seen] == [True, True, False]

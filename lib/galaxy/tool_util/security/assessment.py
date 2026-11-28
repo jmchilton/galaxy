@@ -1,0 +1,466 @@
+"""What the tool security admin pages, API and reports say about one tool: its patches, findings and status.
+
+A :class:`ToolAssessment` says whether a tool was reviewed, which of its findings are *outstanding* (left after
+every tool patch, on a tool the reviews do not leave out) and what each would do under the refusal rule, which
+uncheckable codes its review has, and which of its security patch units leave it exposed. The admin API builds
+them from loaded tools (:mod:`galaxy.tools.security_assessment`); :func:`assess_tool_source` builds one from a
+parsed tool, for command line reports and planemo. Nothing here imports Galaxy's app.
+
+Outstanding findings and advisories tell an attacker which tools of a server are open: only admins see them.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import (
+    Callable,
+    Iterable,
+)
+from typing import (
+    Final,
+    Literal,
+)
+
+from pydantic import (
+    BaseModel,
+)
+
+from galaxy.tool_util.parser.interface import ToolSource
+from galaxy.tool_util.patches import (
+    PatchState,
+    ToolPatchDatabase,
+    ToolPatchInfo,
+)
+from galaxy.tool_util.patches.database import ADVISORY
+from galaxy.tool_util.patches.engine import (
+    APPLIED,
+    MISMATCH,
+)
+from galaxy.tool_util.patches.model import SECURITY
+from galaxy.version import VERSION
+from . import review_tool_source
+from .charsets import (
+    at_or_above,
+    HIGH,
+    worst,
+)
+from .classify import (
+    classify,
+    DESCRIPTIONS as CODE_DESCRIPTIONS,
+)
+from .patch_review import (
+    PatchReview,
+    review_patches,
+)
+from .refusal import StaticReview
+from .report import (
+    Finding,
+    Report,
+    VULNERABILITY,
+)
+from .rules import (
+    DESCRIPTIONS as RULE_DESCRIPTIONS,
+    VULNERABILITY_RULES,
+)
+
+# Bump when ToolAssessment or the models it holds change shape: reports and API consumers read it.
+ASSESSMENT_FORMAT_VERSION: Final = 1
+
+# A tool's review status.
+REVIEWED: Final = "reviewed"
+NOT_REVIEWED: Final = "not_reviewed"
+REVIEW_FAILED: Final = "review_failed"
+EXCLUDED: Final = "excluded"
+ReviewStatus = Literal["reviewed", "not_reviewed", "review_failed", "excluded"]
+REVIEW_STATUSES: tuple[ReviewStatus, ...] = (REVIEWED, NOT_REVIEWED, REVIEW_FAILED, EXCLUDED)
+
+# What an outstanding finding's rule does under the refusal rule.
+REFUSED: Final = "refused"
+WOULD_REFUSE: Final = "would_refuse"
+BELOW_THRESHOLD: Final = "below_threshold"
+Disposition = Literal["refused", "would_refuse", "below_threshold"]
+DISPOSITIONS: tuple[Disposition, ...] = (REFUSED, WOULD_REFUSE, BELOW_THRESHOLD)
+
+FindingKind = Literal["vulnerability", "capability"]
+
+
+class FindingModel(BaseModel):
+    """One finding of a review: a rule, where it is, and which inputs it reads."""
+
+    rule: str
+    kind: FindingKind
+    severity: str
+    message: str
+    location: str = "command"
+    line: int | None = None
+    more_lines: list[int] = []
+    expr: str | None = None
+    source: str | None = None
+    context: str | None = None
+    # Whether a character test on a job's values can tell that the finding applies.
+    checkable: bool = False
+    # The paths of the tool inputs whose values the finding is about (``cond.param``).
+    params: list[str] = []
+    # Characters of a value that leave the place it is written; ``requires`` must also be present.
+    breakout: list[str] = []
+    requires: list[str] = []
+    # Characters of a value that close or open quotes where it is written.
+    closes: list[str] = []
+
+    @classmethod
+    def of(cls, finding: Finding) -> FindingModel:
+        return cls(
+            rule=finding.rule,
+            kind="vulnerability" if finding.kind == VULNERABILITY else "capability",
+            severity=finding.severity,
+            message=finding.message,
+            location=finding.location,
+            line=finding.line,
+            more_lines=list(finding.more_lines),
+            expr=finding.expr,
+            source=finding.source,
+            context=finding.context,
+            checkable=finding.checkable,
+            params=sorted({ref.param for ref in finding.refs if ref.param}),
+            breakout=sorted(finding.breakout),
+            requires=sorted(finding.requires),
+            closes=sorted(finding.closes),
+        )
+
+
+class UncheckableModel(BaseModel):
+    """An uncheckable code of a review, and why this tool has it (``classify.DESCRIPTIONS`` says what it means)."""
+
+    code: str
+    reason: str
+
+
+class ReviewModel(BaseModel):
+    """The full review of one tool source."""
+
+    tool_id: str | None = None
+    max_severity: str | None = None
+    findings: list[FindingModel] = []
+    codes: list[UncheckableModel] = []
+    # Template locations whose values no character test can judge, with why.
+    uncheckable_locations: dict[str, str] = {}
+    # Template parts the review could not follow.
+    unanalyzed: list[str] = []
+
+
+class PatchReviewModel(BaseModel):
+    """The review of a tool before its tool patches, and what the patches changed (``review`` is after)."""
+
+    before: ReviewModel
+    cleared: list[FindingModel] = []
+    introduced: list[FindingModel] = []
+    notes_added: list[str] = []
+
+
+class ToolShedRepositoryRef(BaseModel):
+    tool_shed: str
+    owner: str | None = None
+    name: str | None = None
+    changeset_revision: str | None = None
+
+
+class ToolIdentity(BaseModel):
+    """Which tool version an assessment is of, and where it was loaded from."""
+
+    tool_id: str
+    version: str | None = None
+    name: str | None = None
+    guid: str | None = None
+    tool_type: str | None = None
+    tool_shed_repository: ToolShedRepositoryRef | None = None
+    panel_section_id: str | None = None
+    panel_section_name: str | None = None
+    config_file: str | None = None
+
+
+class ToolAssessment(ToolIdentity):
+    """What the tool security reviews and tool patches say about one tool version."""
+
+    status: ReviewStatus
+    # Why the reviews leave the tool out, when ``status`` is excluded.
+    exclusion: str | None = None
+    # What the review raised, when ``status`` is review_failed.
+    error: str | None = None
+    # The Galaxy version whose analyser made the review.
+    review_version: str | None = None
+    patches: list[PatchState] = []
+    # The worst severity of each rule of the review of the patched source: the outstanding findings.
+    severities: dict[str, str] = {}
+    max_severity: str | None = None
+    # The rules whose findings refuse the tool's jobs now.
+    refused_rules: list[str] = []
+    dispositions: dict[str, Disposition] = {}
+    codes: list[str] = []
+    # Security patch units that leave the tool exposed: mismatched, or with a vulnerable advisory.
+    advisories_outstanding: list[PatchState] = []
+    # The full review of the patched source and, when a patch applied, the review before it: on request only.
+    review: ReviewModel | None = None
+    patch_review: PatchReviewModel | None = None
+    notes: list[str] = []
+
+
+class AssessmentSummary(BaseModel):
+    """Counts over assessments; each ``by_disposition`` and ``patch_states`` count is of tools."""
+
+    tools: int = 0
+    by_status: dict[str, int] = {}
+    by_exclusion: dict[str, int] = {}
+    by_disposition: dict[str, int] = {}
+    with_codes: int = 0
+    with_outstanding_advisories: int = 0
+    patch_states: dict[str, int] = {}
+
+
+class RuleDescription(BaseModel):
+    rule: str
+    kind: FindingKind
+    description: str
+
+
+class CodeDescription(BaseModel):
+    code: str
+    description: str
+
+
+def rule_kind(rule: str) -> FindingKind:
+    return "vulnerability" if rule in VULNERABILITY_RULES else "capability"
+
+
+def rule_catalog() -> list[RuleDescription]:
+    """Every rule the review reports, with its kind and what it means."""
+    return [
+        RuleDescription(rule=str(rule), kind=rule_kind(rule), description=description)
+        for rule, description in RULE_DESCRIPTIONS.items()
+    ]
+
+
+def code_catalog() -> list[CodeDescription]:
+    """Every uncheckable code, with what it means."""
+    return [CodeDescription(code=str(code), description=description) for code, description in CODE_DESCRIPTIONS.items()]
+
+
+def review_model(report: Report) -> ReviewModel:
+    """The full review of ``report``, with its uncheckable codes (:func:`~.classify.classify` runs once)."""
+    classification = classify(report)
+    return ReviewModel(
+        tool_id=report.tool_id,
+        max_severity=report.max_severity,
+        findings=[FindingModel.of(f) for f in report.sorted()],
+        codes=[
+            UncheckableModel(code=str(code), reason=reason) for code, reason in sorted(classification.reasons.items())
+        ],
+        uncheckable_locations=classification.unchecked_locations,
+        unanalyzed=list(report.unanalyzed),
+    )
+
+
+def patch_review_model(review: PatchReview) -> PatchReviewModel:
+    return PatchReviewModel(
+        before=review_model(review.before),
+        cleared=[FindingModel.of(f) for f in review.cleared],
+        introduced=[FindingModel.of(f) for f in review.introduced],
+        notes_added=review.notes_added,
+    )
+
+
+def outstanding_rules(severities: dict[str, str], threshold: str, refusing: bool) -> dict[str, Disposition]:
+    """What each rule of a review does under the refusal rule at ``threshold``.
+
+    At or above the threshold, a rule is ``refused`` when refusal is on, else ``would_refuse``; below it,
+    ``below_threshold``. Refusal is decided per rule by its worst severity, as
+    :meth:`~.refusal.StaticReview.refused_rules` does.
+    """
+    over: Disposition = REFUSED if refusing else WOULD_REFUSE
+    return {
+        rule: over if at_or_above(severity, threshold) else BELOW_THRESHOLD
+        for rule, severity in sorted(severities.items())
+    }
+
+
+def outstanding_advisories(patch: ToolPatchInfo | None) -> list[PatchState]:
+    """The patch units that leave a tool exposed: a security unit that mismatched, or a vulnerable advisory.
+
+    An applied or already applied unit fixed what its advisory describes, and a skipped one is for another
+    Galaxy release: neither is outstanding. The patch database can describe holes the review cannot see, so a
+    tool with no finding can still have one.
+    """
+    if patch is None:
+        return []
+    return [
+        state
+        for state in patch.states
+        if (state.kind == SECURITY and state.state == MISMATCH)
+        or (state.state in (MISMATCH, ADVISORY) and state.advisory is not None and state.advisory.vulnerable)
+    ]
+
+
+def worst_severity(severities: Iterable[str]) -> str | None:
+    found: str | None = None
+    for severity in severities:
+        found = severity if found is None else worst(found, severity)
+    return found
+
+
+def patched(patch: ToolPatchInfo | None) -> bool:
+    """True when a tool patch changed the tool: one of its units applied."""
+    return bool(patch and any(state.state == APPLIED for state in patch.states))
+
+
+def assessment(
+    identity: ToolIdentity,
+    *,
+    patch: ToolPatchInfo | None,
+    review: StaticReview | None,
+    exclusion: str | None = None,
+    threshold: str = HIGH,
+    refusing: bool = False,
+) -> ToolAssessment:
+    """The assessment of a tool from its patch states and its stored review (None when it was not reviewed).
+
+    ``exclusion`` is why the reviews leave the tool out; such a tool has no outstanding findings. ``refusing``
+    says that the tool's jobs are refused by ``review`` at ``threshold``.
+    """
+    result = ToolAssessment(
+        **identity.model_dump(),
+        status=NOT_REVIEWED,
+        patches=list(patch.states) if patch else [],
+        advisories_outstanding=outstanding_advisories(patch),
+    )
+    if exclusion is not None:
+        result.status, result.exclusion = EXCLUDED, exclusion
+    elif review is not None:
+        result.review_version = review.version
+        if review.error is not None:
+            result.status, result.error = REVIEW_FAILED, review.error
+        else:
+            result.status = REVIEWED
+            result.severities = dict(review.severities)
+            result.max_severity = worst_severity(review.severities.values())
+            result.refused_rules = review.refused_rules(threshold) if refusing else []
+            result.dispositions = outstanding_rules(review.severities, threshold, refusing)
+            result.codes = list(review.codes)
+    return result
+
+
+# Why the reviews leave a tool out, or a function of its patched source that says so (None: they review it).
+Exclusion = str | Callable[[ToolSource], str | None] | None
+
+
+def assess_tool_source(
+    tool_source: ToolSource,
+    *,
+    patch_db: ToolPatchDatabase | None = None,
+    guid: str | None = None,
+    tool_path: str | None = None,
+    changeset: str | None = None,
+    threshold: str = HIGH,
+    refusing: bool = False,
+    exclusion: Exclusion = None,
+    version: str = VERSION,
+    detail: bool = True,
+) -> ToolAssessment:
+    """Patch ``tool_source`` with ``patch_db`` (when given), review the patched source, and assess it.
+
+    With ``detail``, the assessment has the full review of the patched source and, when a patch applied, the
+    review before it. ``guid``, ``tool_path`` and ``changeset`` choose the patch files as
+    :meth:`~galaxy.tool_util.patches.ToolPatchDatabase.apply_patches` does. Offline callers have no exclusions
+    unless they pass one (Galaxy's are :func:`galaxy.tools.security_refusal.review_exclusion`); a callable gets
+    the patched source.
+    """
+    identity = ToolIdentity(
+        tool_id=tool_source.parse_id() or "",
+        version=tool_source.parse_version(),
+        name=tool_source.parse_name(),
+        guid=guid,
+        # As Galaxy names the class it builds a tool without one as.
+        tool_type=tool_source.parse_tool_type() or "default",
+        config_file=tool_path or (str(tool_source.source_path) if tool_source.source_path else None),
+    )
+    patched_source = tool_source
+
+    def judged(review: StaticReview) -> ToolAssessment:
+        reason = exclusion(patched_source) if callable(exclusion) else exclusion
+        patch = patched_source.patch_state
+        return assessment(
+            identity, patch=patch, review=review, exclusion=reason, threshold=threshold, refusing=refusing
+        )
+
+    before: PatchReviewModel | None = None
+    try:
+        if patch_db is not None and detail:
+            reviewed = review_patches(tool_source, patch_db, guid, tool_path=tool_path, changeset=changeset)
+            patched_source, after = reviewed.patched, reviewed.after
+            before = patch_review_model(reviewed) if patched(reviewed.patch) else None
+        else:
+            if patch_db is not None:
+                patched_source = patch_db.apply_patches(
+                    tool_source, guid=guid, tool_path=tool_path, changeset=changeset
+                )
+            after = review_tool_source(patched_source)
+    except Exception as e:
+        result = judged(StaticReview(error=type(e).__name__, version=version))
+        result.notes.append(f"The review raised {type(e).__name__}: {e}")
+        return result
+    result = judged(StaticReview.of(after, version))
+    if detail:
+        result.review = review_model(after)
+        result.patch_review = before
+    return result
+
+
+def summarize(assessments: Iterable[ToolAssessment]) -> AssessmentSummary:
+    """Counts by status, exclusion and disposition, and of tools with codes, advisories and each patch state."""
+    summary = AssessmentSummary()
+    by_status: Counter[str] = Counter()
+    by_exclusion: Counter[str] = Counter()
+    by_disposition: Counter[str] = Counter()
+    patch_states: Counter[str] = Counter()
+    for a in assessments:
+        summary.tools += 1
+        by_status[a.status] += 1
+        if a.exclusion is not None:
+            by_exclusion[a.exclusion] += 1
+        by_disposition.update(set(a.dispositions.values()))
+        patch_states.update({state.state for state in a.patches})
+        summary.with_codes += bool(a.codes)
+        summary.with_outstanding_advisories += bool(a.advisories_outstanding)
+    summary.by_status = {status: by_status[status] for status in REVIEW_STATUSES}
+    summary.by_exclusion = dict(sorted(by_exclusion.items()))
+    summary.by_disposition = {disposition: by_disposition[disposition] for disposition in DISPOSITIONS}
+    summary.patch_states = dict(sorted(patch_states.items()))
+    return summary
+
+
+__all__ = (
+    "ASSESSMENT_FORMAT_VERSION",
+    "AssessmentSummary",
+    "assess_tool_source",
+    "assessment",
+    "CodeDescription",
+    "code_catalog",
+    "Disposition",
+    "Exclusion",
+    "FindingModel",
+    "outstanding_advisories",
+    "outstanding_rules",
+    "patch_review_model",
+    "patched",
+    "PatchReviewModel",
+    "review_model",
+    "ReviewModel",
+    "ReviewStatus",
+    "rule_catalog",
+    "rule_kind",
+    "RuleDescription",
+    "summarize",
+    "ToolAssessment",
+    "ToolIdentity",
+    "ToolShedRepositoryRef",
+    "UncheckableModel",
+    "worst_severity",
+)
