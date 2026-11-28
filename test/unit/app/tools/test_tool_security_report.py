@@ -67,6 +67,7 @@ INTERACTIVE = """<tool id="sec_interactive" name="sec_interactive" version="1.0"
 </tool>
 """
 INTERACTIVE_TOOL = "it is an interactive tool"
+DISCOVER_TOOLS = security_report.discover_tools
 TOOL_IDS = ("sec_unsafe", "sec_cleaned", "sec_clean", "sec_interactive")
 COMPARED = ("status", "exclusion", "severities", "dispositions", "refused_rules", "codes", "patches")
 
@@ -107,11 +108,10 @@ def _galaxy_yml(tmp_path: Path, conf: Path, collection: Path | None, **options: 
 @pytest.fixture(autouse=True)
 def without_bundled_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     """Leave out the bundled tools (about 170, each reviewed) unless a test asks for them."""
-    discover = security_report.discover_tools
     monkeypatch.setattr(
         security_report,
         "discover_tools",
-        lambda config, **kwargs: discover(config, **{**kwargs, "include_bundled": False}),
+        lambda config, **kwargs: DISCOVER_TOOLS(config, **{**kwargs, "include_bundled": False}),
     )
     # Loading the Galaxy config points tempfile.tempdir into its data_dir.
     monkeypatch.setattr(tempfile, "tempdir", tempfile.tempdir)
@@ -330,7 +330,7 @@ class TestReportMatchesTheLoadedToolbox(BaseToolBoxTestCase):
 
 
 def test_bundled_and_hidden_tools_are_found(galaxy_yml: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.undo()
+    monkeypatch.setattr(security_report, "discover_tools", DISCOVER_TOOLS)
     confs = {tool.tool_conf for tool in security_report.discovered_tools(load_config(str(galaxy_yml)))}
     assert {"<bundled>", "<hidden-lib>"} <= confs
 
