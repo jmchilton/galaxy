@@ -145,6 +145,16 @@ const sections = computed<PanelSection[]>(() => {
                     route: "/admin/sanitize_allow",
                 },
                 {
+                    id: "admin-link-tool-security",
+                    title: "Tool Security Review",
+                    route: "/admin/tool_security",
+                },
+                {
+                    id: "admin-link-tool-patches",
+                    title: "Tool Patches",
+                    route: "/admin/tool_patches",
+                },
+                {
                     id: "admin-link-manage-dependencies",
                     title: "Manage Dependencies",
                     route: "/admin/toolbox_dependencies",

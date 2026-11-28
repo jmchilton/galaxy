@@ -77,6 +77,15 @@ describe("AdminPanel", () => {
         }
     });
 
+    it("links the tool security pages under Tool Management", async () => {
+        useConfig.mockImplementation(() => ({ config: { value: { version_major: "1.0.1" } }, isConfigLoaded: true }));
+        const wrapper = createTarget();
+        expect(wrapper.find("#admin-link-tool-security").attributes("to")).toBe("/admin/tool_security");
+        expect(wrapper.find("#admin-link-tool-security").text()).toBe("Tool Security Review");
+        expect(wrapper.find("#admin-link-tool-patches").attributes("to")).toBe("/admin/tool_patches");
+        expect(wrapper.find("#admin-link-tool-patches").text()).toBe("Tool Patches");
+    });
+
     it("appends a section per extension with framed and external links", async () => {
         const extensions = [
             {

@@ -54,6 +54,24 @@ describe("admin routes", () => {
         });
     });
 
+    it("passes the tool security query to its pages, which require admin", async () => {
+        const guid = "toolshed.example.org/repos/owner/repo/tool/1.0";
+        const detail = await routeTo(`/admin/tool_security/tool?tool_id=${encodeURIComponent(guid)}&tool_version=1.0`);
+        expect(detail.meta.requiresAdmin).toBe(true);
+        expect(resolveProps(detail)).toEqual({ toolId: guid, toolVersion: "1.0" });
+        expect(resolveProps(await routeTo("/admin/tool_security/tool?tool_id=cat1"))).toEqual({
+            toolId: "cat1",
+            toolVersion: null,
+        });
+        const list = await routeTo("/admin/tool_security");
+        expect(list.meta.requiresAdmin).toBe(true);
+        expect(list.matched.at(-1)?.path).toBe("/admin/tool_security");
+        const patches = await routeTo("/admin/tool_patches?collection=c&path=patches%2F_local%2Fcat1%2F1.0.yml");
+        expect(patches.meta.requiresAdmin).toBe(true);
+        expect(resolveProps(patches)).toEqual({ collection: "c", path: "patches/_local/cat1/1.0.yml" });
+        expect(resolveProps(await routeTo("/admin/tool_patches"))).toEqual({ collection: null, path: null });
+    });
+
     it("routes data manager jobs by name with the id as a prop", async () => {
         const route = await routeTo("/admin/data_manager/jobs/D1");
         expect(route.name).toEqual("DataManagerJobs");

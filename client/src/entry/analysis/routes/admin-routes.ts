@@ -29,6 +29,9 @@ import ResetMetadata from "@/components/admin/ResetMetadata.vue";
 import ResetUserPasswordForm from "@/components/admin/ResetUserPasswordForm.vue";
 import RoleForm from "@/components/admin/RoleForm.vue";
 import SanitizeAllow from "@/components/admin/SanitizeAllow.vue";
+import ToolPatches from "@/components/admin/ToolSecurity/ToolPatches.vue";
+import ToolSecurityDetail from "@/components/admin/ToolSecurity/ToolSecurityDetail.vue";
+import ToolSecurityList from "@/components/admin/ToolSecurity/ToolSecurityList.vue";
 import UserRolesGroupsForm from "@/components/admin/UserRolesGroupsForm.vue";
 import FormGeneric from "@/components/Form/FormGeneric.vue";
 import GridInvocation from "@/components/Grid/GridInvocation.vue";
@@ -73,6 +76,24 @@ const adminRoutes: RouteRecordRaw[] = [
             { path: "sanitize_allow", component: SanitizeAllow },
             { path: "toolbox_dependencies", component: ToolboxDependencies },
             { path: "toolshed", component: Toolshed },
+            { path: "tool_security", component: ToolSecurityList },
+            {
+                // Tool ids can be guids with slashes: the tool is named in the query.
+                path: "tool_security/tool",
+                component: ToolSecurityDetail,
+                props: (route) => ({
+                    toolId: route.query.tool_id,
+                    toolVersion: route.query.tool_version ?? null,
+                }),
+            },
+            {
+                path: "tool_patches",
+                component: ToolPatches,
+                props: (route) => ({
+                    collection: route.query.collection ?? null,
+                    path: route.query.path ?? null,
+                }),
+            },
 
             // user registration route
             {

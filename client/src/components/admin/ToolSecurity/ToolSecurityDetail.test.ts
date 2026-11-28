@@ -1,0 +1,114 @@
+import { getLocalVue } from "@tests/vitest/helpers";
+import { mount } from "@vue/test-utils";
+import flushPromises from "flush-promises";
+import { describe, expect, it } from "vitest";
+
+import { useServerMock } from "@/api/client/__mocks__";
+import type { ToolAssessment } from "@/api/toolSecurity";
+
+import { assessment, finding, overviewFor, patchState } from "./testData";
+
+import ToolSecurityDetail from "./ToolSecurityDetail.vue";
+
+const { server, http } = useServerMock();
+
+const GUID = "toolshed.example.org/repos/owner/repo/cleaned/1.0";
+
+async function mountDetail(tool: ToolAssessment, props: Record<string, string> = { toolId: tool.tool_id }) {
+    const queries: Record<string, string>[] = [];
+    server.use(
+        http.get("/api/admin/tool_security", ({ response }) => response(200).json(overviewFor("refusing"))),
+        http.get("/api/admin/tool_security/tool", ({ request, response }) => {
+            queries.push(Object.fromEntries(new URL(request.url).searchParams));
+            return response(200).json(tool);
+        }),
+    );
+    const wrapper = mount(ToolSecurityDetail as object, { global: getLocalVue(), props });
+    await flushPromises();
+    return { wrapper, queries };
+}
+
+const REVIEWED = assessment({
+    review: {
+        tool_id: "unsafe",
+        max_severity: "high",
+        findings: [finding("option-injection", "low"), finding("shell-injection", "high")],
+        codes: [{ code: "uncheckable-rewrites", reason: "its templates change values with decode" }],
+        uncheckable_locations: { command: "parts of it were not analysed" },
+        unanalyzed: [],
+    },
+});
+
+describe("ToolSecurityDetail", () => {
+    it("asks for the tool by query, guid and version included", async () => {
+        const { queries } = await mountDetail(assessment({ tool_id: GUID }), { toolId: GUID, toolVersion: "1.0" });
+        expect(queries).toEqual([{ tool_id: GUID, tool_version: "1.0" }]);
+    });
+
+    it("lists findings most severe first, with the rule descriptions from the overview", async () => {
+        const { wrapper } = await mountDetail(REVIEWED);
+        const rules = wrapper.findAll('[data-description="tool-security-finding-rule"]').map((w) => w.text());
+        expect(rules).toEqual(["shell-injection", "option-injection"]);
+        expect(wrapper.find("#g-table-tool-security-findings").text()).toContain("A value can start another command.");
+        const dispositions = wrapper.find('[data-description="tool-security-dispositions"]');
+        expect(dispositions.find('[data-badge-type="disposition"]').text()).toBe("refused");
+    });
+
+    it("shows what the review cannot decide, with the code descriptions", async () => {
+        const { wrapper } = await mountDetail(REVIEWED);
+        const codes = wrapper.find('[data-description="tool-security-codes"]').text();
+        expect(codes).toContain("uncheckable-rewrites: its templates change values with decode");
+        expect(codes).toContain("The templates change values.");
+        expect(codes).toContain("unchecked command: parts of it were not analysed");
+    });
+
+    it("shows the patch states and what the patches cleared and introduced", async () => {
+        const tool = assessment({
+            tool_id: "cleaned",
+            patches: [patchState("applied")],
+            patch_review: {
+                before: {
+                    findings: [finding("shell-injection", "high")],
+                    codes: [],
+                    uncheckable_locations: {},
+                    unanalyzed: [],
+                },
+                cleared: [finding("shell-injection", "high")],
+                introduced: [],
+                notes_added: [],
+            },
+        });
+        const { wrapper } = await mountDetail(tool);
+        const state = wrapper.find('[data-description="tool-security-patch-state"]');
+        expect(state.find('[data-badge-type="patch"]').text()).toBe("applied");
+        expect(state.text()).toContain("galaxyproject/tools-iuc#1");
+        expect(state.text()).toContain("Jobs with dots now print underscores.");
+        expect(decodeURIComponent(state.find("a").attributes("href") ?? "")).toContain(
+            "/admin/tool_patches?collection=test-patches&path=patches/_local/cleaned/1.0.yml",
+        );
+        expect(wrapper.find('[data-description="tool-security-cleared"]').text()).toContain("shell-injection");
+        expect(wrapper.find('[data-description="tool-security-introduced"]').text()).toBe("");
+    });
+
+    it("labels a tool the reviews leave out and shows its notes", async () => {
+        const tool = assessment({
+            status: "excluded",
+            exclusion: "it is an interactive tool",
+            dispositions: {},
+            notes: ["Tools are not reviewed when they load on this server"],
+        });
+        const { wrapper } = await mountDetail(tool);
+        expect(wrapper.find('[data-description="tool-security-status"]').text()).toContain(
+            "Not refused: it is an interactive tool.",
+        );
+        expect(wrapper.text()).toContain("Tools are not reviewed when they load on this server");
+        expect(wrapper.find('[data-description="tool-security-patch-review"]').exists()).toBe(false);
+    });
+
+    it("re-runs the review", async () => {
+        const { wrapper, queries } = await mountDetail(REVIEWED);
+        await wrapper.find('[data-description="tool-security-rerun"]').trigger("click");
+        await flushPromises();
+        expect(queries).toHaveLength(2);
+    });
+});

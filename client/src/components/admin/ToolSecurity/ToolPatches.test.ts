@@ -1,0 +1,87 @@
+import { getLocalVue } from "@tests/vitest/helpers";
+import { mount } from "@vue/test-utils";
+import flushPromises from "flush-promises";
+import { describe, expect, it } from "vitest";
+
+import { useServerMock } from "@/api/client/__mocks__";
+import type { ToolSecurityOverview } from "@/api/toolSecurity";
+
+import { assessment, overviewFor, PATCH_FILE, patchState } from "./testData";
+
+import ToolPatches from "./ToolPatches.vue";
+
+const { server, http } = useServerMock();
+
+const TOOLS = [
+    assessment({ tool_id: "cleaned", patches: [patchState("applied")] }),
+    assessment({ tool_id: "mismatched", patches: [patchState("mismatch", "patches/_local/mismatched/1.0.yml")] }),
+];
+
+async function mountPatches(overview: ToolSecurityOverview, props: Record<string, string> = {}) {
+    const queries: Record<string, string>[] = [];
+    const files: Record<string, string>[] = [];
+    server.use(
+        http.get("/api/admin/tool_security", ({ response }) => response(200).json(overview)),
+        http.get("/api/admin/tool_security/tools", ({ request, response }) => {
+            queries.push(Object.fromEntries(new URL(request.url).searchParams));
+            return response(200).json(TOOLS);
+        }),
+        http.get("/api/admin/tool_patches/file", ({ request, response }) => {
+            files.push(Object.fromEntries(new URL(request.url).searchParams));
+            return response(200).json(PATCH_FILE);
+        }),
+    );
+    const wrapper = mount(ToolPatches as object, { global: getLocalVue(), props });
+    await flushPromises();
+    return { wrapper, queries, files };
+}
+
+describe("ToolPatches", () => {
+    it("says when no collection is configured", async () => {
+        const { wrapper, queries } = await mountPatches(overviewFor("off", false));
+        expect(wrapper.find('[data-description="tool-patches-none"]').text()).toContain("tool_patch_paths");
+        expect(queries).toEqual([]);
+    });
+
+    it("shows the collections, the policy and the patched tools, mismatches first", async () => {
+        const { wrapper, queries } = await mountPatches(overviewFor("off"));
+        expect(queries).toEqual([{ patched: "any" }]);
+        const collections = wrapper.find("#g-table-tool-patches-collections").text();
+        expect(collections).toContain("test-patches");
+        expect(collections).toContain("abcdef012345");
+        expect(collections).not.toContain("abcdef0123456789");
+        expect(wrapper.find('[data-description="tool-patches-policy"]').text()).toContain("ordinary_inputs");
+        const states = wrapper
+            .findAll('#g-table-tool-patches-tools [data-badge-type="patch"]')
+            .map((w) => w.attributes("data-badge-value"));
+        expect(states).toEqual(["mismatch", "applied"]);
+    });
+
+    it("filters the patched tools by state", async () => {
+        const { wrapper } = await mountPatches(overviewFor("off"));
+        await wrapper.find('[data-filter="state"]').setValue("applied");
+        expect(wrapper.findAll("#g-table-tool-patches-tools tbody tr")).toHaveLength(1);
+        expect(wrapper.find("#g-table-tool-patches-tools").text()).toContain("cleaned");
+    });
+
+    it("opens a patch file with its ops, and its text on request", async () => {
+        const { wrapper, files } = await mountPatches(overviewFor("off"));
+        await wrapper.findAll('[data-description="tool-patches-open-file"]')[1]!.trigger("click");
+        await flushPromises();
+        expect(files).toEqual([{ collection: "test-patches", path: "patches/_local/cleaned/1.0.yml" }]);
+        const view = wrapper.find('[data-description="tool-patches-file"]');
+        expect(view.text()).toContain("Matched by cleaned 1.0");
+        expect(view.find('[data-description="tool-patches-op"]').text()).toContain("+ echo '$clean_x'");
+        expect(view.find('[data-description="tool-patches-raw"]').exists()).toBe(false);
+        await view.find('[data-description="tool-patches-raw-toggle"]').trigger("click");
+        expect(wrapper.find('[data-description="tool-patches-raw"]').text()).toContain("kind: security");
+    });
+
+    it("opens the file named in the route", async () => {
+        const { files } = await mountPatches(overviewFor("off"), {
+            collection: "test-patches",
+            path: "patches/_local/cleaned/1.0.yml",
+        });
+        expect(files).toEqual([{ collection: "test-patches", path: "patches/_local/cleaned/1.0.yml" }]);
+    });
+});

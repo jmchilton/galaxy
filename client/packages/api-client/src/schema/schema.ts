@@ -24,6 +24,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/tool_patches/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One tool patch file that a loaded tool matched
+         * @description The parsed file and its text. Only files whose path a loaded tool's patch state names are served.
+         */
+        get: operations["patch_file_api_admin_tool_patches_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tool_security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tool security review mode, tool patch collections and counts over the loaded tools
+         * @description Whether tools are reviewed at load and their jobs refused, the configured tool patch collections, counts
+         *     of the loaded tools by review status and disposition, and the descriptions of every rule and uncheckable
+         *     code.
+         */
+        get: operations["overview_api_admin_tool_security_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tool_security/tool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tool security assessment of one tool, with a review run now
+         * @description Reviews the source the tool runs and, when a tool patch applied, the tool file before its patches.
+         */
+        get: operations["tool_api_admin_tool_security_tool_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tool_security/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tool security assessment of every loaded tool version
+         * @description What each loaded tool holds: its patch states and the review stored when it loaded. No review runs.
+         */
+        get: operations["tools_api_admin_tool_security_tools_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/agents": {
         parameters: {
             query?: never;
@@ -8124,6 +8206,49 @@ export interface components {
              */
             url: string;
         };
+        /** Advisory */
+        Advisory: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "upgrade" | "update_revision" | "info";
+            /** Code */
+            code: string;
+            /** Expanded Sha256 */
+            expanded_sha256?: string | null;
+            /** Fixed In */
+            fixed_in: string;
+            /** Kind */
+            kind?: ("python2to3" | "security" | "compat") | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Vulnerable
+             * @enum {unknown}
+             */
+            vulnerable: true | "unknown";
+        };
+        /** AdvisoryInfo */
+        AdvisoryInfo: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "upgrade" | "update_revision" | "info" | "enable_policy";
+            /** Code */
+            code: string;
+            /** Fixed In */
+            fixed_in?: string | null;
+            /** Level */
+            level?: ("must_fix" | "consider" | "info") | null;
+            /** Message */
+            message?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Vulnerable */
+            vulnerable?: (true | "unknown") | null;
+        };
         /**
          * AgentListResponse
          * @description Response listing available agents.
@@ -8486,6 +8611,55 @@ export interface components {
              * @description The relative URL to access this item.
              */
             url: string;
+        };
+        /**
+         * AssessmentSummary
+         * @description Counts over assessments; each ``by_disposition`` and ``patch_states`` count is of tools.
+         */
+        AssessmentSummary: {
+            /**
+             * By Disposition
+             * @default {}
+             */
+            by_disposition: {
+                [key: string]: number;
+            };
+            /**
+             * By Exclusion
+             * @default {}
+             */
+            by_exclusion: {
+                [key: string]: number;
+            };
+            /**
+             * By Status
+             * @default {}
+             */
+            by_status: {
+                [key: string]: number;
+            };
+            /**
+             * Patch States
+             * @default {}
+             */
+            patch_states: {
+                [key: string]: number;
+            };
+            /**
+             * Tools
+             * @default 0
+             */
+            tools: number;
+            /**
+             * With Codes
+             * @default 0
+             */
+            with_codes: number;
+            /**
+             * With Outstanding Advisories
+             * @default 0
+             */
+            with_outstanding_advisories: number;
         };
         /** AsyncFile */
         AsyncFile: {
@@ -9464,6 +9638,13 @@ export interface components {
             /** Item Ids */
             item_ids: string[];
         };
+        /** CodeDescription */
+        CodeDescription: {
+            /** Code */
+            code: string;
+            /** Description */
+            description: string;
+        };
         /** CollectionAttributes */
         CollectionAttributes: {
             /** Collection Type */
@@ -9578,6 +9759,13 @@ export interface components {
              * @description Expected name of the output collection.
              */
             name?: string | null;
+        };
+        /** CollectionRef */
+        CollectionRef: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
         };
         /**
          * CollectionSourceType
@@ -14233,6 +14421,66 @@ export interface components {
             action_type: "fill_step_defaults";
             /** Step */
             step: components["schemas"]["StepReferenceByOrderIndex"] | components["schemas"]["StepReferenceByLabel"];
+        };
+        /**
+         * FindingModel
+         * @description One finding of a review: a rule, where it is, and which inputs it reads.
+         */
+        FindingModel: {
+            /**
+             * Breakout
+             * @default []
+             */
+            breakout: string[];
+            /**
+             * Checkable
+             * @default false
+             */
+            checkable: boolean;
+            /**
+             * Closes
+             * @default []
+             */
+            closes: string[];
+            /** Context */
+            context?: string | null;
+            /** Expr */
+            expr?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "vulnerability" | "capability";
+            /** Line */
+            line?: number | null;
+            /**
+             * Location
+             * @default command
+             */
+            location: string;
+            /** Message */
+            message: string;
+            /**
+             * More Lines
+             * @default []
+             */
+            more_lines: number[];
+            /**
+             * Params
+             * @default []
+             */
+            params: string[];
+            /**
+             * Requires
+             * @default []
+             */
+            requires: string[];
+            /** Rule */
+            rule: string;
+            /** Severity */
+            severity: string;
+            /** Source */
+            source?: string | null;
         };
         /** FloatParameterModel */
         FloatParameterModel: {
@@ -22008,6 +22256,98 @@ export interface components {
              */
             to_posix_lines: boolean;
         };
+        /** PatchOpView */
+        PatchOpView: {
+            /** Kind */
+            kind: string;
+            /** Needed From */
+            needed_from?: string | null;
+            /** New */
+            new?: string | null;
+            /** Occurrences */
+            occurrences: number;
+            /** Old */
+            old?: string | null;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "replace_text" | "replace_element" | "add_element" | "remove_element";
+            /** Position */
+            position?: string | null;
+            /** Selector */
+            selector: string;
+        };
+        /** PatchPolicy */
+        PatchPolicy: {
+            /**
+             * Reproducibility
+             * @default ordinary_inputs
+             * @enum {string}
+             */
+            reproducibility: "identical" | "rejects_inputs" | "unusual_inputs" | "ordinary_inputs";
+            /**
+             * Requirement Changes
+             * @default false
+             */
+            requirement_changes: boolean;
+        };
+        /**
+         * PatchReviewModel
+         * @description The review of a tool before its tool patches, and what the patches changed (``review`` is after).
+         */
+        PatchReviewModel: {
+            before: components["schemas"]["ReviewModel"];
+            /**
+             * Cleared
+             * @default []
+             */
+            cleared: components["schemas"]["FindingModel"][];
+            /**
+             * Introduced
+             * @default []
+             */
+            introduced: components["schemas"]["FindingModel"][];
+            /**
+             * Notes Added
+             * @default []
+             */
+            notes_added: string[];
+        };
+        /** PatchState */
+        PatchState: {
+            advisory?: components["schemas"]["AdvisoryInfo"] | null;
+            /**
+             * Changes Requirements
+             * @default false
+             */
+            changes_requirements: boolean;
+            collection: components["schemas"]["CollectionRef"];
+            /** Detail */
+            detail?: string | null;
+            /** Digest */
+            digest: string;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "python2to3" | "security" | "compat";
+            /** Path */
+            path: string;
+            /** Reproducibility */
+            reproducibility?: ("identical" | "rejects_inputs" | "unusual_inputs" | "ordinary_inputs") | null;
+            /** Reproducibility Doc */
+            reproducibility_doc?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "applied" | "already_applied" | "mismatch" | "skipped" | "advisory";
+            /** Upstream */
+            upstream?: components["schemas"]["UpstreamRef"][];
+        };
         /** PathBasedDynamicToolCreatePayload */
         PathBasedDynamicToolCreatePayload: {
             /** Active */
@@ -23122,6 +23462,38 @@ export interface components {
              */
             type: "resource";
         };
+        /**
+         * ReviewModel
+         * @description The full review of one tool source.
+         */
+        ReviewModel: {
+            /**
+             * Codes
+             * @default []
+             */
+            codes: components["schemas"]["UncheckableModel"][];
+            /**
+             * Findings
+             * @default []
+             */
+            findings: components["schemas"]["FindingModel"][];
+            /** Max Severity */
+            max_severity?: string | null;
+            /** Tool Id */
+            tool_id?: string | null;
+            /**
+             * Unanalyzed
+             * @default []
+             */
+            unanalyzed: string[];
+            /**
+             * Uncheckable Locations
+             * @default {}
+             */
+            uncheckable_locations: {
+                [key: string]: string;
+            };
+        };
         /** RoleDefinitionModel */
         RoleDefinitionModel: {
             /**
@@ -23221,6 +23593,18 @@ export interface components {
         /** RootModel[dict[str, int]] */
         RootModel_dict_str__int__: {
             [key: string]: number;
+        };
+        /** RuleDescription */
+        RuleDescription: {
+            /** Description */
+            description: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "vulnerability" | "capability";
+            /** Rule */
+            rule: string;
         };
         /** RulesParameterModel */
         RulesParameterModel: {
@@ -26075,6 +26459,83 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /**
+         * ToolAssessment
+         * @description What the tool security reviews and tool patches say about one tool version.
+         */
+        ToolAssessment: {
+            /**
+             * Advisories Outstanding
+             * @default []
+             */
+            advisories_outstanding: components["schemas"]["PatchState"][];
+            /**
+             * Codes
+             * @default []
+             */
+            codes: string[];
+            /** Config File */
+            config_file?: string | null;
+            /**
+             * Dispositions
+             * @default {}
+             */
+            dispositions: {
+                [key: string]: "refused" | "would_refuse" | "below_threshold";
+            };
+            /** Error */
+            error?: string | null;
+            /** Exclusion */
+            exclusion?: string | null;
+            /** Guid */
+            guid?: string | null;
+            /** Max Severity */
+            max_severity?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
+            /** Panel Section Id */
+            panel_section_id?: string | null;
+            /** Panel Section Name */
+            panel_section_name?: string | null;
+            patch_review?: components["schemas"]["PatchReviewModel"] | null;
+            /**
+             * Patches
+             * @default []
+             */
+            patches: components["schemas"]["PatchState"][];
+            /**
+             * Refused Rules
+             * @default []
+             */
+            refused_rules: string[];
+            review?: components["schemas"]["ReviewModel"] | null;
+            /** Review Version */
+            review_version?: string | null;
+            /**
+             * Severities
+             * @default {}
+             */
+            severities: {
+                [key: string]: string;
+            };
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "reviewed" | "not_reviewed" | "review_failed" | "excluded";
+            /** Tool Id */
+            tool_id: string;
+            tool_shed_repository?: components["schemas"]["ToolShedRepositoryRef"] | null;
+            /** Tool Type */
+            tool_type?: string | null;
+            /** Version */
+            version?: string | null;
+        };
         /** ToolCompletionNotificationContent */
         ToolCompletionNotificationContent: {
             /**
@@ -26531,6 +26992,84 @@ export interface components {
              */
             type: "text";
         };
+        /** ToolPatchCollectionView */
+        ToolPatchCollectionView: {
+            /** Digest */
+            digest: string;
+            /** Matched Files */
+            matched_files: number;
+            /** Name */
+            name: string;
+            /** Patch Files */
+            patch_files: number;
+            /** Path */
+            path: string;
+            /** Version */
+            version: string;
+        };
+        /** ToolPatchFileView */
+        ToolPatchFileView: {
+            advisory?: components["schemas"]["Advisory"] | null;
+            /**
+             * Changes Requirements
+             * @default false
+             */
+            changes_requirements: boolean;
+            /** Collection */
+            collection: string;
+            /**
+             * Collection Fix
+             * @default false
+             */
+            collection_fix: boolean;
+            /** Collection Version */
+            collection_version: string;
+            /** Error */
+            error?: string | null;
+            /** Kind */
+            kind?: string | null;
+            /** Needed From */
+            needed_from?: string | null;
+            /**
+             * Ops
+             * @default []
+             */
+            ops: components["schemas"]["PatchOpView"][];
+            /** Path */
+            path: string;
+            /** Raw */
+            raw: string;
+            /** Reproducibility */
+            reproducibility?: string | null;
+            /** Reproducibility Doc */
+            reproducibility_doc?: string | null;
+            /** Reproducibility Reason */
+            reproducibility_reason?: string | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
+            /**
+             * Upstream
+             * @default []
+             */
+            upstream: components["schemas"]["UpstreamRef"][];
+        };
+        /** ToolPatchesOverview */
+        ToolPatchesOverview: {
+            /** Collections */
+            collections: components["schemas"]["ToolPatchCollectionView"][];
+            /** Galaxy Series */
+            galaxy_series?: string | null;
+            policy: components["schemas"]["PatchPolicy"];
+            /** Process State Counts */
+            process_state_counts: {
+                [key: string]: number;
+            };
+        };
         /** ToolProvidedMetadataDatasetCollection */
         ToolProvidedMetadataDatasetCollection: {
             /**
@@ -26676,6 +27215,37 @@ export interface components {
             } | null;
             /** Err Msg */
             err_msg: string;
+        };
+        /** ToolSecurityOverview */
+        ToolSecurityOverview: {
+            /** Codes */
+            codes: components["schemas"]["CodeDescription"][];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "refusing" | "reporting" | "off";
+            /** Review Version */
+            review_version: string;
+            /** Rules */
+            rules: components["schemas"]["RuleDescription"][];
+            /** Severities */
+            severities: string[];
+            /** Severity */
+            severity: string;
+            summary: components["schemas"]["AssessmentSummary"];
+            tool_patches?: components["schemas"]["ToolPatchesOverview"] | null;
+        };
+        /** ToolShedRepositoryRef */
+        ToolShedRepositoryRef: {
+            /** Changeset Revision */
+            changeset_revision?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Owner */
+            owner?: string | null;
+            /** Tool Shed */
+            tool_shed: string;
         };
         /** ToolStep */
         ToolStep: {
@@ -26848,6 +27418,16 @@ export interface components {
             scope_type: "recent" | "seed_centered";
             /** Seed In Scope */
             seed_in_scope?: boolean | null;
+        };
+        /**
+         * UncheckableModel
+         * @description An uncheckable code of a review, and why this tool has it (``classify.DESCRIPTIONS`` says what it means).
+         */
+        UncheckableModel: {
+            /** Code */
+            code: string;
+            /** Reason */
+            reason: string;
         };
         /** UndeleteHistoriesPayload */
         UndeleteHistoriesPayload: {
@@ -27432,6 +28012,19 @@ export interface components {
          * @enum {string}
          */
         UploadOption: "upload_file" | "upload_paths" | "upload_directory";
+        /** UpstreamRef */
+        UpstreamRef: {
+            /** Kind */
+            kind?: ("python2to3" | "security" | "compat") | null;
+            /** Merge Commit */
+            merge_commit: string;
+            /** Pr */
+            pr: number;
+            /** Repo */
+            repo: string;
+            /** Subset */
+            subset?: boolean | null;
+        };
         /** UrlDataElement */
         UrlDataElement: {
             /**
@@ -34192,6 +34785,197 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminExtension"][];
+                };
+            };
+            /** @description Request Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageExceptionModel"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageExceptionModel"];
+                };
+            };
+        };
+    };
+    patch_file_api_admin_tool_patches_file_get: {
+        parameters: {
+            query: {
+                /** @description The collection's name. */
+                collection: string;
+                /** @description The file's path in the collection, as a patch state names it. */
+                path: string;
+            };
+            header?: {
+                /** @description The user ID that will be used to effectively make this API call. Only admins and designated users can make API calls on behalf of other users. */
+                "run-as"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolPatchFileView"];
+                };
+            };
+            /** @description Request Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageExceptionModel"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageExceptionModel"];
+                };
+            };
+        };
+    };
+    overview_api_admin_tool_security_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The user ID that will be used to effectively make this API call. Only admins and designated users can make API calls on behalf of other users. */
+                "run-as"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolSecurityOverview"];
+                };
+            };
+            /** @description Request Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageExceptionModel"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageExceptionModel"];
+                };
+            };
+        };
+    };
+    tool_api_admin_tool_security_tool_get: {
+        parameters: {
+            query: {
+                /** @description The tool's id or guid. */
+                tool_id: string;
+                /** @description The tool's version; its default version when unset. */
+                tool_version?: string | null;
+            };
+            header?: {
+                /** @description The user ID that will be used to effectively make this API call. Only admins and designated users can make API calls on behalf of other users. */
+                "run-as"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolAssessment"];
+                };
+            };
+            /** @description Request Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageExceptionModel"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageExceptionModel"];
+                };
+            };
+        };
+    };
+    tools_api_admin_tool_security_tools_get: {
+        parameters: {
+            query?: {
+                /** @description Only tools with this review status. */
+                status?: ("reviewed" | "not_reviewed" | "review_failed" | "excluded") | null;
+                /** @description Only tools with a rule of this disposition. */
+                disposition?: ("refused" | "would_refuse" | "below_threshold") | null;
+                /** @description Only tools with a finding of this kind. */
+                kind?: ("vulnerability" | "capability") | null;
+                /** @description Only tools with a finding of this severity or worse. */
+                min_severity?: string | null;
+                /** @description any: a patch file matched; applied, mismatch: a unit in that state; none: unmatched. */
+                patched?: ("any" | "applied" | "mismatch" | "none") | null;
+                /** @description Only tools with (or without) uncheckable codes. */
+                has_codes?: boolean | null;
+                /** @description Only tools with (or without) outstanding advisories. */
+                advisories?: boolean | null;
+                /** @description A substring of the tool's id or name. */
+                q?: string | null;
+            };
+            header?: {
+                /** @description The user ID that will be used to effectively make this API call. Only admins and designated users can make API calls on behalf of other users. */
+                "run-as"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolAssessment"][];
                 };
             };
             /** @description Request Error */
