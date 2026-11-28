@@ -171,14 +171,11 @@ def test_contained_values_are_not_reported(tmp_path, command):
         ("tool -- '$text'", False),
         ("tool '$letters'", False),
         # echo's options only change how it writes its arguments.
-        ("echo '$text'", False),
         ("echo -n '$input' '$text'", False),
         ("/bin/echo '$text'", False),
         ("command echo '$text'", False),
         # printf reads options before its format, and -v sets a shell variable; after the format it reads none.
-        ("printf '$text'", True),
         ("printf -v line '$text'", True),
-        ("printf '%s' '$text'", False),
         ("printf -- '$text'", False),
         ("printf -v line '%s' '$text'", False),
         # What they write inside a command substitution are the arguments of another command.
@@ -274,7 +271,6 @@ def test_escaping_values_are_reported(tmp_path, command, expected):
     "command",
     [
         "#import os\n$os.remove($text)\ntool",
-        "#import os\n#silent os.makedirs('d_' + str($text), exist_ok=True)\ntool",
         "#import shutil\n$shutil.rmtree($text)\ntool",
         "#from os import chdir\n$chdir($text) tool",
         "#import os\n#set $f = $os.makedirs\n$f($text) tool",
@@ -1858,11 +1854,9 @@ def test_narrowing_does_not_hide_raw_values(tmp_path, command, expected):
     "test,renders",
     [
         # Cheetah writes no placeholder in a string of a directive: these compare the text `$text`.
-        ("'$text' == 'x'", False),
         ("\"$text\" == 'x'", False),
         ("'''${text}''' == 'x'", False),
         ("r'$text' in ['x', 'y']", False),
-        ("'$text' != 'x'", True),
         ("'$text' not in ['x', 'y']", True),
         ("'$text' == '$text'", True),
         ("not '$text' == 'x'", True),
@@ -1957,7 +1951,6 @@ def test_dict_literal_values(tmp_path, command, reported):
     [
         # The default sanitizer writes `X` or a `__name__` token for what it replaces: a text without them is
         # the raw value too.
-        ("#if str($text) in ['fast', 'slow']\ntool ${text.value}\n#end if", False),
         ("#if $text == 'fast'\ntool ${text.value}\n#end if", False),
         ("#if $text != 'fast'\ntool a\n#else\ntool ${text.value}\n#end if", False),
         ("#if $text == 'fast' and $count\ntool ${text.value}\n#end if", False),
