@@ -2054,6 +2054,50 @@ token_literal_keeps_raw_value:
       harm: true
       expect: {rejected: false}
 
+either_literal_narrows:
+  doc: >-
+    Where `a == 'x' or a == 'y'` holds, the value is one of the two literals, so an identifier tested that way and
+    written in the branch is one of them.
+  tool: either_literal_identifier.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, param: c}
+  green:
+    - collections:
+        c:
+          elements: [{identifier: "a';touch harm-marker;'"}]
+      harm: true
+      expect: {rejected: false}
+    - collections:
+        c:
+          elements: [{identifier: "reads.fq"}]
+      harm: true
+      expect: {rejected: false}
+
+either_side_unnarrowed_keeps_value:
+  doc: When one side of the `or` says nothing about the value, the branch can write any identifier.
+  tool: either_side_unnarrowed.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, accessor: element_identifier, param: c, checkable: true}
+  red:
+    - collections:
+        c:
+          elements: [{identifier: "x';touch harm-marker;'.fq"}]
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["an element identifier or the name of input 'c' contains the characters [' ;]"]
+  green:
+    - collections:
+        c:
+          elements: [{identifier: "reads.fq"}]
+      harm: true
+      expect: {rejected: false}
+
 literal_comparison_branch_is_dead:
   doc: >-
     Cheetah writes no placeholder in a string of a directive, so `#if '$p' == 'x'` compares the text `$p` and is

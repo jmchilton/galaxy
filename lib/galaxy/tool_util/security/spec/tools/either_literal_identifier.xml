@@ -1,0 +1,16 @@
+<tool id="spec_either_literal_identifier" name="Identifier equal to one of two names" version="1.0" profile="24.0">
+    <description>links an element under its identifier only when the identifier is one of two names</description>
+    <command><![CDATA[#for $e in $c
+#set $name = str($e.element_identifier)
+#if $name == 'reads.fq' or $name == 'reads.fa'
+ln -s '$e' '$name' &&
+#end if
+#end for
+echo done > '$out']]></command>
+    <inputs>
+        <param name="c" type="data_collection" collection_type="list" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

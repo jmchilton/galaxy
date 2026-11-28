@@ -643,6 +643,32 @@ def _folded_test(test: ast.expr) -> bool | None:
     return True
 
 
+def _either(sides: list[list[tuple[ast.expr, Any]]]) -> list[tuple[ast.expr, Any]]:
+    """What a test `a or b` that is true, or `a and b` that is false, says: for a value every side narrows, what
+    any side narrows it to.
+
+    Each side's narrowings of one value apply in turn, as they do for a test that is true.
+    """
+    by_side: list[dict[str, tuple[ast.expr, list[Any]]]] = []
+    for side in sides:
+        by_target: dict[str, tuple[ast.expr, list[Any]]] = {}
+        for target, narrow in side:
+            by_target.setdefault(ast.dump(_unwrap_str(target)), (target, []))[1].append(narrow)
+        by_side.append(by_target)
+    either: list[tuple[ast.expr, Any]] = []
+    for key, (target, _) in by_side[0].items():
+        if all(key in by_target for by_target in by_side):
+            chains = [by_target[key][1] for by_target in by_side]
+            either.append((target, lambda v, chains=chains: join(*(_in_turn(v, chain) for chain in chains))))
+    return either
+
+
+def _in_turn(value: AV, narrows: list[Any]) -> AV:
+    for narrow in narrows:
+        value = narrow(value)
+    return value
+
+
 def _constrained(value: AV, constraint: Any) -> AV:
     """A value a test showed to be accepted by a regular expression."""
     text = stringify(value)
@@ -1072,8 +1098,8 @@ class TemplateAnalysis:
         if isinstance(test, ast.BoolOp):
             parts = [self.narrowing(value, env) for value in test.values]
             if isinstance(test.op, ast.And):
-                return [n for when_true, _ in parts for n in when_true], []
-            return [], [n for _, when_false in parts for n in when_false]
+                return [n for when_true, _ in parts for n in when_true], _either([f for _, f in parts])
+            return _either([when_true for when_true, _ in parts]), [n for _, when_false in parts for n in when_false]
         if isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute):
             name = ast.unparse(test.func)
             pattern = _const(test.args[0]) if test.args else None

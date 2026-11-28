@@ -1979,6 +1979,39 @@ def test_plain_literal_narrows_the_raw_value(tmp_path, command, reported):
 
 
 @pytest.mark.parametrize(
+    "command,reported",
+    [
+        # Where `a or b` holds, a value both sides narrow is what either narrows it to.
+        ("#set $f = str($free)\n#if $f == 'a' or $f == 'b'\ntool '$f'\n#end if", False),
+        ("#if $free == 'a' or $free in ['b', 'c']\ntool '$free'\n#end if", False),
+        ("#if not ($free == 'a' or $free == 'b')\ntool a\n#else\ntool '$free'\n#end if", False),
+        ("#if $free == 'a' or $text == 'b'\ntool '$free'\n#end if", True),
+        ("#if $free == 'a' or $count\ntool '$free'\n#end if", True),
+        ("#if not ($free == 'a' or $free == 'b')\ntool '$free'\n#end if", True),
+        # Where `a and b` fails, one of its sides fails.
+        ("#if $free != 'a' and $free != 'b'\ntool a\n#else\ntool '$free'\n#end if", False),
+        ("#if not ($free != 'a' and $free != 'b')\ntool '$free'\n#end if", False),
+        ("#if $free != 'a' and $free != 'b'\ntool '$free'\n#end if", True),
+        ("#if $free != 'a' and $count\ntool a\n#else\ntool '$free'\n#end if", True),
+        ("#set $f = str($free)\n#if $f == 'a' or $f == 'b'\n#set $f = $f + str($free)\ntool '$f'\n#end if", True),
+    ],
+)
+def test_either_side_of_or_narrows(tmp_path, command, reported):
+    assert (("shell-injection", "high") in rules(review(tmp_path, command))) is reported
+
+
+@pytest.mark.parametrize(
+    "command,expected",
+    [
+        ("#if $mode.kind == 'y' or $mode.kind == 'y'\ntool $mode.value\n#end if", set()),
+        ("#if $mode.kind == 'y' or $mode.kind == 'x'\ntool $mode.value\n#end if", {("argument-injection", "medium")}),
+    ],
+)
+def test_either_side_of_or_picks_when_blocks(tmp_path, command, expected):
+    assert rules(review(tmp_path, command)) - {("option-injection", "low")} == expected
+
+
+@pytest.mark.parametrize(
     "command,checkable",
     [
         ("#import re\ntool '${re.sub('[;]', ' ', str($free))}'", True),

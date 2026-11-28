@@ -691,6 +691,40 @@ inputs:
   p: abc
 ```
 
+#### either_side_unnarrowed_keeps_value
+
+When one side of the `or` says nothing about the value, the branch can write any identifier.
+
+Tool `either_side_unnarrowed.xml`:
+
+```
+#for $e in $c
+#set $name = str($e.element_identifier)
+#if $name == 'reads.fa' or $name.endswith('.fq')
+ln -s '$e' '$name' &&
+#end if
+#end for
+echo done > '$out'
+```
+
+Refused
+
+```
+collections:
+  c:
+    elements:
+    - identifier: x';touch harm-marker;'.fq
+```
+
+Runs
+
+```
+collections:
+  c:
+    elements:
+    - identifier: reads.fq
+```
+
 #### literal_inequality_branch_always_renders
 
 The `!=` form is always true, so its body always renders.
@@ -4044,6 +4078,40 @@ Runs
 ```
 inputs:
   p: fast;touch harm-marker
+```
+
+#### either_literal_narrows
+
+Where `a == 'x' or a == 'y'` holds, the value is one of the two literals, so an identifier tested that way and written in the branch is one of them.
+
+Tool `either_literal_identifier.xml`:
+
+```
+#for $e in $c
+#set $name = str($e.element_identifier)
+#if $name == 'reads.fq' or $name == 'reads.fa'
+ln -s '$e' '$name' &&
+#end if
+#end for
+echo done > '$out'
+```
+
+Runs
+
+```
+collections:
+  c:
+    elements:
+    - identifier: a';touch harm-marker;'
+```
+
+Runs
+
+```
+collections:
+  c:
+    elements:
+    - identifier: reads.fq
 ```
 
 #### literal_comparison_branch_is_dead
