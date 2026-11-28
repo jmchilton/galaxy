@@ -1,0 +1,11 @@
+<tool id="spec_perl_code_letters" name="Text as Perl code" version="1.0" profile="24.0">
+    <description>writes a text value into a Perl program outside any Perl string</description>
+    <command><![CDATA[perl -ne 'print if $. <= ${count}' '$input' > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="count" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

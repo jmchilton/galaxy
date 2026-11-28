@@ -1025,3 +1025,25 @@ user_preference_shlex_quoted:
     findings:
       - {rule: template-app-access, severity: medium}
       - {rule: option-injection, severity: low, accessor: user_preference, key: "spec|label", checkable: true}
+
+sed_command_letters:
+  doc: >-
+    Where a sed program expects a command, letters alone are one: `e` runs a shell command and `w` writes a
+    file. No character test of the value can tell a harmless value from a harmful one there.
+  tool: sed_command_letters.xml
+  review:
+    serious_rules: [nested-interpreter]
+    unchecked_locations: {}
+    findings:
+      - {rule: nested-interpreter, severity: high, param: command, checkable: false}
+
+perl_code_letters:
+  doc: >-
+    A value written into a Perl program outside any Perl string is Perl code, so letters alone can run a
+    command (`system`, backticks).
+  tool: perl_code_letters.xml
+  review:
+    serious_rules: [nested-interpreter]
+    unchecked_locations: {}
+    findings:
+      - {rule: nested-interpreter, severity: high, param: count, checkable: false}

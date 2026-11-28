@@ -2497,6 +2497,52 @@ serious_rules: []
 unchecked_locations: {}
 ```
 
+### sed_command_letters
+
+Where a sed program expects a command, letters alone are one: `e` runs a shell command and `w` writes a file. No character test of the value can tell a harmless value from a harmful one there.
+
+Tool `sed_command_letters.xml`:
+
+```
+sed -e '1${command}' '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: nested-interpreter
+  severity: high
+  param: command
+  checkable: false
+serious_rules:
+- nested-interpreter
+unchecked_locations: {}
+```
+
+### perl_code_letters
+
+A value written into a Perl program outside any Perl string is Perl code, so letters alone can run a command (`system`, backticks).
+
+Tool `perl_code_letters.xml`:
+
+```
+perl -ne 'print if $. <= ${count}' '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: nested-interpreter
+  severity: high
+  param: count
+  checkable: false
+serious_rules:
+- nested-interpreter
+unchecked_locations: {}
+```
+
 ## Access patterns
 
 The review also reports reads it cannot follow to a value of a tool input. A read by name (reflection)
@@ -2570,7 +2616,7 @@ Cases: `raw_text_shell_injection`, `ftpfile_param_shell_injection`, `element_ide
 
 A value is written into the program of another interpreter (`bash -c`, `sed`, `perl -e`, ...) and can change what that program does.
 
-Cases: `nested_shell`, `sed_program`, `nested_interpreter_backslash`.
+Cases: `nested_shell`, `sed_program`, `nested_interpreter_backslash`, `sed_command_letters`, `perl_code_letters`.
 
 #### `configfile-injection`
 

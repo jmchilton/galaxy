@@ -83,6 +83,7 @@ include src/galaxy/tool_util/security/spec/tools/output_size_limit.xml
 include src/galaxy/tool_util/security/spec/tools/output_size_limit_getvar.xml
 include src/galaxy/tool_util/security/spec/tools/output_size_limit_reach.xml
 include src/galaxy/tool_util/security/spec/tools/output_size_limit_subscript.xml
+include src/galaxy/tool_util/security/spec/tools/perl_code_letters.xml
 include src/galaxy/tool_util/security/spec/tools/pipe_to_shell.xml
 include src/galaxy/tool_util/security/spec/tools/pipe_to_shell_positional.xml
 include src/galaxy/tool_util/security/spec/tools/pipe_to_shell_script.xml
@@ -100,6 +101,7 @@ include src/galaxy/tool_util/security/spec/tools/rewrites_restore_tokens.xml
 include src/galaxy/tool_util/security/spec/tools/sanitize_off_single_quoted.xml
 include src/galaxy/tool_util/security/spec/tools/sanitized_text_single_quoted.xml
 include src/galaxy/tool_util/security/spec/tools/search_list.xml
+include src/galaxy/tool_util/security/spec/tools/sed_command_letters.xml
 include src/galaxy/tool_util/security/spec/tools/sed_program.xml
 include src/galaxy/tool_util/security/spec/tools/server_config.xml
 include src/galaxy/tool_util/security/spec/tools/server_download.xml
