@@ -79,6 +79,30 @@ def test_false_claims_are_problems(code, doc, problems):
     assert sorted(doc_problems(docs, CASES)) == sorted(expected)
 
 
+CP = {"cp": "path_traversal", "ln": "path_traversal_ln_mv", "mv": "path_traversal_ln_mv"}
+
+
+@pytest.mark.parametrize(
+    "claims, extra, problems",
+    [
+        ({k: v for k, v in CP.items() if k != "ln"}, {}, ["no case shows `ln`, which the description names"]),
+        (
+            {**CP, "rsync": "path_traversal"},
+            {},
+            ["the description does not name `rsync`", "path_traversal does not show `rsync`"],
+        ),
+        ({**CP, "ln": "path_traversal"}, {}, ["path_traversal does not show `ln`"]),
+        ({**CP, "cp": "template_stat"}, {}, ["the review of template_stat, which shows `cp`, does not report it"]),
+        ({**CP, "cp": "gap_write_option"}, {}, ["gap_write_option is a known gap, not an example"]),
+        (CP, {"not_flagged": ["gap_read_operand"]}, ["gap_read_operand is a known gap, not an example"]),
+    ],
+)
+def test_false_shape_claims_are_problems(claims, extra, problems):
+    doc = DOCS["path-traversal"].model_copy(update={"claims": claims, **extra})
+    expected = [f"path-traversal: {p}" for p in problems]
+    assert sorted(doc_problems({**DOCS, "path-traversal": doc}, CASES)) == sorted(expected)
+
+
 def test_every_code_needs_docs():
     docs = {code: doc for code, doc in DOCS.items() if code != "shell-injection"}
     assert doc_problems(docs, CASES) == ["shell-injection: no docs"]

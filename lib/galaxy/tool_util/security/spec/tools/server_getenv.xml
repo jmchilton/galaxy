@@ -2,7 +2,7 @@
     <description>writes a variable of the server environment while the command is built</description>
     <command><![CDATA[
 #import os
-echo '${os.getenv("HOME")}' > '$out'
+echo '${os.getenv("HOME")} ${os.environ["USER"]}' > '$out'
     ]]></command>
     <inputs>
 

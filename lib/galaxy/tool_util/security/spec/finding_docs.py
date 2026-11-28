@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import os
+import re
 import sys
 from collections.abc import Sequence
 from enum import StrEnum
@@ -122,6 +123,8 @@ class FindingDoc(_Model):
     not_flagged: list[str] = []
     # Why no case shows the code, for a code no spec case can show.
     no_example: str | None = None
+    # Each shape the description names in backticks, and the case that shows it.
+    claims: dict[str, str] = {}
 
     @property
     def shown(self) -> list[str]:
@@ -361,6 +364,44 @@ def doc_problems(docs: dict[str, FindingDoc], cases: dict[str, SpecCase]) -> lis
                 problems.append(f"{code}: the review of {case_id} reports it")
         if code in sections and not missing:
             problems += _severity_problems(code, doc, cases, sections[code].rules)
+        problems += [
+            f"{code}: {case_id} is a known gap, not an example"
+            for case_id in (*doc.shown, *doc.clean)
+            if case_id not in missing and cases[case_id].review.known_gap is not None
+        ]
+        if code in sections and sections[code].rules:
+            problems += _claim_problems(code, doc, cases)
+    return problems
+
+
+def named_shapes(description: str) -> list[str]:
+    """The shapes a description names, in backticks."""
+    return re.findall(r"`([^`]+)`", description)
+
+
+def _shape_text(shape: str) -> str:
+    """The text of a named shape that a tool showing it contains: `open()` as `open(`, `/dev/tcp/...` as
+    `/dev/tcp`, `<code>` as `<code`."""
+    for suffix in (")", "/...", ">"):
+        shape = shape.removesuffix(suffix)
+    return shape
+
+
+def _claim_problems(code: str, doc: FindingDoc, cases: dict[str, SpecCase]) -> list[str]:
+    shapes = named_shapes(DESCRIPTIONS[code])
+    problems = [
+        f"{code}: no case shows `{shape}`, which the description names" for shape in shapes if shape not in doc.claims
+    ]
+    problems += [f"{code}: the description does not name `{shape}`" for shape in doc.claims if shape not in shapes]
+    for shape, case_id in doc.claims.items():
+        if (case := cases.get(case_id)) is None:
+            problems.append(f"{code}: no case {case_id}")
+        elif case.review.known_gap is not None:
+            problems.append(f"{code}: {case_id} is a known gap, not an example")
+        elif not reviewed(case.tool).reports(code):
+            problems.append(f"{code}: the review of {case_id}, which shows `{shape}`, does not report it")
+        elif _shape_text(shape) not in _tool_text(case.tool) + case.doc:
+            problems.append(f"{code}: {case_id} does not show `{shape}`")
     return problems
 
 
@@ -387,7 +428,11 @@ def findings_markdown(docs: dict[str, FindingDoc], cases: dict[str, SpecCase]) -
 
 
 def _finding(code: str, doc: FindingDoc, cases: dict[str, SpecCase]) -> list[str]:
-    lines = [f"### `{code}`", "", DESCRIPTIONS[code], "", doc.meaning, ""]
+    lines = [f"### `{code}`", "", DESCRIPTIONS[code], ""]
+    if doc.claims:
+        shown = ", ".join(f"`{shape}` (`{case_id}`)" for shape, case_id in doc.claims.items())
+        lines += [f"The shapes the description names, each with the case that shows it: {shown}.", ""]
+    lines += [doc.meaning, ""]
     if doc.severity:
         lines += ["**Severity.**", ""]
         for severity in sorted(doc.severity, key=SEVERITIES.index, reverse=True):

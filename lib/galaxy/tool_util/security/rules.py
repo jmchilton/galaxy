@@ -86,7 +86,7 @@ DESCRIPTIONS = {
     Rule.TEMPLATE_REFLECTION: "Reaches objects by name (`getattr`, `getVar` with a computed name, Python or"
     " Cheetah internals).",
     Rule.TEMPLATE_ENV: "Reads the server's environment (`os.environ`, `os.getenv`, ...).",
-    Rule.TEMPLATE_FILE_IO: "Reads, writes or inspects files or process state of the server (`open()`, `os.path`,"
+    Rule.TEMPLATE_FILE_IO: "Reads, writes or inspects files or process state of the server (`open()`, `os.stat`,"
     " `time.sleep`, ...).",
     Rule.TEMPLATE_INCLUDE: "Uses `#include` of anything but a template macro (a file, fixed text, a value): reads"
     " in template code the review does not follow.",
@@ -94,8 +94,7 @@ DESCRIPTIONS = {
     Rule.TEMPLATE_LAMBDA: "Uses a lambda that reads more than its arguments or changes a value: what it renders"
     " when called is not what the review reads where it is made, so the review does not follow it.",
     Rule.TEMPLATE_APP_ACCESS: "Reads Galaxy's application object (`$__app__`) or the user object (`$__user__`).",
-    Rule.TEMPLATE_MODEL_ACCESS: "Reaches Galaxy's database objects (`.unsanitized`, `.dataset`, `.creating_job`,"
-    " ...).",
+    Rule.TEMPLATE_MODEL_ACCESS: "Reaches Galaxy's database objects (`.unsanitized`, `.creating_job`, ...).",
     Rule.CAPABILITY_BACKGROUND: "Starts a process in the background (`&`).",
     Rule.CAPABILITY_PIPE_TO_SHELL: "Pipes data into a shell, which runs it as a script.",
     Rule.CAPABILITY_NETWORK: "Can reach the network: runs a network program (`curl`, `git`, `pip`, ...), names a"

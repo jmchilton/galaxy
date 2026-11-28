@@ -2861,13 +2861,13 @@ patterns:
 
 ### server_getenv
 
-`os.getenv` reads a variable of the Galaxy server environment while the command is built.
+`os.getenv` and `os.environ` read variables of the Galaxy server environment while the command is built.
 
 Tool `server_getenv.xml`:
 
 ```
 #import os
-echo '${os.getenv("HOME")}' > '$out'
+echo '${os.getenv("HOME")} ${os.environ["USER"]}' > '$out'
 ```
 
 Review:
@@ -3311,7 +3311,7 @@ Cases: `server_environment`, `server_getenv`.
 
 #### `template-file-io`
 
-Reads, writes or inspects files or process state of the server (`open()`, `os.path`, `time.sleep`, ...).
+Reads, writes or inspects files or process state of the server (`open()`, `os.stat`, `time.sleep`, ...).
 
 Cases: `dataset_content_shell_injection`, `template_stat`, `template_sleep`.
 
@@ -3341,7 +3341,7 @@ Cases: `user_object_unsanitized`, `output_size_limit_reach`, `output_size_limit_
 
 #### `template-model-access`
 
-Reaches Galaxy's database objects (`.unsanitized`, `.dataset`, `.creating_job`, ...).
+Reaches Galaxy's database objects (`.unsanitized`, `.creating_job`, ...).
 
 Cases: `raw_dataset_model`.
 

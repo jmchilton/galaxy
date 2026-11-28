@@ -1080,7 +1080,7 @@ server_os_system:
       - {rule: server-injection, severity: critical, param: word}
 
 server_getenv:
-  doc: '`os.getenv` reads a variable of the Galaxy server environment while the command is built.'
+  doc: '`os.getenv` and `os.environ` read variables of the Galaxy server environment while the command is built.'
   tool: server_getenv.xml
   review:
     serious_rules: []

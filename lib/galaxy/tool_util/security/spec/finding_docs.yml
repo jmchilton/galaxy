@@ -43,6 +43,10 @@ nested-interpreter:
       after: nested_shell_positional
       how: Read the value as `"$1"` in the program and pass it as an argument after it.
   flagged: [sed_program, nested_interpreter_backslash]
+  claims:
+    bash -c: nested_shell
+    sed: sed_program
+    perl -e: nested_interpreter_backslash
 
 configfile-injection:
   meaning: >-
@@ -90,6 +94,10 @@ variable-name:
     - before: export_name
       after: export_fixed_name
       how: Export a fixed name, with the value in single quotes.
+  claims:
+    BASH_ENV: export_name
+    PATH: export_name
+    LD_PRELOAD: export_name
 
 path-traversal:
   meaning: >-
@@ -105,6 +113,10 @@ path-traversal:
     - before: path_traversal
       after: copy_to_validated_name
       how: Add a regex validator that allows only letters, digits and `_`.
+  claims:
+    cp: path_traversal
+    ln: path_traversal_ln_mv
+    mv: path_traversal_ln_mv
 
 option-injection:
   meaning: >-
@@ -153,6 +165,10 @@ server-injection:
       after: dataset_first_line_in_job
       how: Declare the file as a data input, and read it with `head` in the command.
   flagged: [server_open]
+  claims:
+    subprocess: server_python_command
+    os.system: server_os_system
+    open(): server_open
 
 template-compile-exec:
   meaning: >-
@@ -179,6 +195,11 @@ template-exec:
       after: line_count_in_job
       how: Count the lines with `wc` in the command.
   flagged: [template_code]
+  claims:
+    exec: template_exec_eval
+    eval: template_exec_eval
+    subprocess: subprocess_line_count
+    os.system: server_os_system
 
 template-network:
   meaning: >-
@@ -197,8 +218,9 @@ template-network:
 template-import:
   meaning: >-
     The template imports a module that is not on the review's list of modules that only compute values (`re`,
-    `json`, `math`, `string`, `shlex`, `os.path`, ...). The modules that start processes or open connections
-    get `template-exec` and `template-network` instead.
+    `json`, `math`, `string`, `shlex`, ...). The modules that start processes or open connections get
+    `template-exec` and `template-network` instead. `os.path` is on the list too, although its calls inspect
+    the server's files: that is a known gap of `template-file-io` (`gap_os_path`).
   severity:
     high: >-
       The module can read or change the server's state (`shutil`, `pickle`, `tempfile`, `glob`, `pathlib`, `sys`,
@@ -228,6 +250,9 @@ template-reflection:
       how: Read `$input.name`, which goes through the dataset wrapper and its sanitizer.
   flagged: [output_size_limit_reach, template_object_reflection]
   not_flagged: [known_helper]
+  claims:
+    getattr: reflection_bypass
+    getVar: getvar_user_name
 
 template-env:
   meaning: >-
@@ -242,6 +267,9 @@ template-env:
     - before: server_environment
       after: job_environment
       how: Read `\$HOME` in the shell instead of `environ` in the template.
+  claims:
+    os.environ: server_getenv
+    os.getenv: server_getenv
 
 template-file-io:
   meaning: >-
@@ -258,6 +286,10 @@ template-file-io:
       after: dataset_first_line_in_job
       how: Read the first line with `head` in the command.
   flagged: [template_stat]
+  claims:
+    open(): dataset_content_shell_injection
+    os.stat: template_stat
+    time.sleep: template_sleep
 
 template-include:
   meaning: >-
@@ -279,6 +311,8 @@ template-include:
       after: template_macro
       how: Drop the `#set` that gives the macro's name a value.
   flagged: [include_dataset, include_fixed_file]
+  claims:
+    '#include': include_fixed_file
 
 template-macro:
   meaning: >-
@@ -323,6 +357,9 @@ template-app-access:
     which leaves the medium finding for a reviewer and no vulnerability.
   flagged: [app_model_read, user_object_unsanitized, user_preference_shlex_quoted]
   not_flagged: [output_size_limit_read]
+  claims:
+    $__app__: app_model_read
+    $__user__: user_preference_shell_injection
 
 template-model-access:
   meaning: >-
@@ -337,6 +374,9 @@ template-model-access:
     - before: raw_dataset_model
       after: dataset_name_through_wrapper
       how: Read `$input.name` instead of `$input.unsanitized.name`.
+  claims:
+    .unsanitized: raw_dataset_model
+    .creating_job: job_metadata_read
 
 capability-background:
   meaning: >-
@@ -348,6 +388,8 @@ capability-background:
     End the command with `wait`, or stop the process before the command ends. The finding stays: it records
     that the tool starts background processes.
   flagged: [background_process]
+  claims:
+    '&': background_process
 
 capability-pipe-to-shell:
   meaning: >-
@@ -377,6 +419,10 @@ capability-network:
     Nothing to fix when the tool exists to fetch data. Otherwise, declare the data as an input, or install
     what the tool needs as a requirement instead of fetching it when the job runs.
   flagged: [job_download]
+  claims:
+    curl: job_download
+    git: network_programs
+    pip: network_programs
 
 capability-privilege:
   meaning: >-
@@ -387,6 +433,10 @@ capability-privilege:
   fix: >-
     Remove the program. Galaxy runs the job as the user it should run as.
   flagged: [change_owner]
+  claims:
+    sudo: privilege_programs
+    chown: change_owner
+    mount: privilege_programs
 
 capability-persistence:
   meaning: >-
@@ -397,6 +447,10 @@ capability-persistence:
   fix: >-
     Run the program in the foreground of the command.
   flagged: [nohup_command]
+  claims:
+    nohup: nohup_command
+    crontab: persistence_programs
+    screen: persistence_programs
 
 capability-environment:
   meaning: >-
@@ -407,6 +461,8 @@ capability-environment:
   fix: >-
     Write only the variables the tool needs.
   flagged: [print_environment]
+  claims:
+    printenv: print_environment
 
 capability-reverse-shell:
   meaning: >-
@@ -417,6 +473,8 @@ capability-reverse-shell:
   fix: >-
     Use a program for the transfer, such as `curl`, or declare the data as an input.
   flagged: [shell_socket]
+  claims:
+    /dev/tcp/...: shell_socket
 
 capability-sensitive-path:
   meaning: >-
@@ -428,6 +486,10 @@ capability-sensitive-path:
   fix: >-
     Remove the path. Take what the tool needs as an input or a requirement.
   flagged: [system_file]
+  claims:
+    /etc/passwd: system_file
+    .ssh: sensitive_paths
+    galaxy.yml: sensitive_paths
 
 capability-miner:
   meaning: >-
@@ -480,6 +542,9 @@ tool-code-file:
     Compute options with Galaxy's `<options>` element, from a data table, a dataset or a file, with filters,
     which needs no Python of the tool.
   flagged: [code_file]
+  claims:
+    <code>: code_file
+    dynamic_options: dynamic_options_code
 
 tool-sanitize-off:
   meaning: >-
