@@ -6,7 +6,7 @@ import pytest
 
 from galaxy.tool_util.parser import get_tool_source
 from galaxy.tool_util.patches import load_tool_patch_database
-from galaxy.tool_util.security import __main__ as security_main
+from galaxy.tool_util.security import directory as security_directory
 from galaxy.tool_util.security.__main__ import main
 from galaxy.tool_util.security.classify import (
     NOT_CHECKABLE,
@@ -358,7 +358,7 @@ def test_cli_lists_a_patch_review_that_raises_as_an_error(
     def raises(*args, **kwargs):
         raise ValueError("boom")
 
-    monkeypatch.setattr(security_main, "review_patches", raises)
+    monkeypatch.setattr(security_directory, "review_patches", raises)
     collection = write_collection(tmp_path / "c", {KEY_FILE: CLEANING})
     exit_code, report = _cli_json([TOOL, "--tool-patch-path", str(collection)], capsys)
     assert exit_code == 1
