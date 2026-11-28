@@ -173,6 +173,29 @@ def test_false_unsure_claims_are_problems(changes, problems):
     assert sorted(unsure_problems(_unsure(**changes), DOCS, CASES)) == sorted(f"unsure: {p}" for p in problems)
 
 
+def _without_designs():
+    kinds = {
+        kind: row.model_copy(update={"per_job": None, "after_patching": None}) for kind, row in UNSURE.kinds.items()
+    }
+    designs = UNSURE.designs.model_copy(update={"per_job": None, "after_patching": None})
+    return _unsure(kinds=kinds, designs=designs, notes=[])
+
+
+def test_a_branch_without_the_designs_renders_the_review_column_only():
+    unsure = _without_designs()
+    assert unsure_problems(unsure, DOCS, CASES) == []
+    section = unsure_markdown(unsure, DOCS, CASES)
+    assert f"| | {UNSURE.designs.review} |\n| --- | --- |" in section
+    assert UNSURE.designs.per_job not in section
+
+
+def test_a_kind_must_describe_each_design():
+    unsure = _unsure(kinds={**UNSURE.kinds, "sure": UNSURE.kinds["sure"].model_copy(update={"per_job": None})})
+    assert unsure_problems(unsure, DOCS, CASES) == [
+        "unsure: sure and the designs disagree on whether per_job is described"
+    ]
+
+
 def test_unsure_section_is_current():
     path = os.path.join(ADMIN_DOCS, "tool_security_review.md")
     if not os.path.exists(path):

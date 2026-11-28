@@ -19,6 +19,7 @@ import difflib
 import os
 import sys
 from collections.abc import Sequence
+from enum import StrEnum
 from functools import cache
 from typing import NamedTuple
 
@@ -32,6 +33,11 @@ from galaxy.tool_util.parser import get_tool_source
 from galaxy.tool_util.security import (
     review_tool_source,
     rules,
+)
+from galaxy.tool_util.security.__main__ import (
+    FailOn,
+    UNCHECKABLE as FAIL_ON_UNCHECKABLE,
+    UNCHECKED as FAIL_ON_UNCHECKED,
 )
 from galaxy.tool_util.security.charsets import (
     HIGH,
@@ -153,14 +159,20 @@ class Kind(_Model):
 
     title: str
     review: str
-    per_job: str
-    after_patching: str
+    # None where the design is not described (Designs).
+    per_job: str | None = None
+    after_patching: str | None = None
 
 
 class Designs(_Model):
+    """The table header of each design; a branch without a design leaves it out."""
+
     review: str
-    per_job: str
-    after_patching: str
+    per_job: str | None = None
+    after_patching: str | None = None
+
+    def columns(self) -> list[str]:
+        return [name for name in ("review", "per_job", "after_patching") if getattr(self, name) is not None]
 
 
 class Notes(_Model):
@@ -183,7 +195,7 @@ class UnsureDocs(_Model):
     followed: list[str]
     outcomes_intro: str
     designs: Designs
-    # By Reviewed.kind(), and REVIEW_FAILED for a review that did not run.
+    # By Answer: Reviewed.kind(), and REVIEW_FAILED for a review that did not run.
     kinds: dict[str, Kind]
     notes: list[Notes] = []
     examples_intro: str
@@ -242,9 +254,22 @@ SECTIONS = (
 DESCRIPTIONS: dict[str, str] = {**rules.DESCRIPTIONS, **UNCHECKABLE_DESCRIPTIONS}
 # Every reason the review gives for an unchecked location: the report's own, then those classify() adds.
 UNCHECKED_REASONS = (NOT_ANALYSED, RUNS_TEXT, NOT_CHECKABLE, READS_BY_NAME)
-# The kinds of answer about a tool (Reviewed.kind()), and one for a review that did not run.
-SURE, UNCHECKED, UNCHECKABLE, REVIEW_FAILED = "sure", "unchecked", "uncheckable", "review_failed"
-KINDS = (SURE, UNCHECKED, UNCHECKABLE, REVIEW_FAILED)
+
+
+class Answer(StrEnum):
+    """The kinds of answer about a tool (Reviewed.kind()), and one for a review that did not run."""
+
+    SURE = "sure"
+    UNCHECKED = "unchecked"
+    UNCHECKABLE = "uncheckable"
+    REVIEW_FAILED = "review_failed"
+
+
+# The --fail-on conditions of the CLI that fail a tool with each answer.
+FAILS_ON = {
+    FAIL_ON_UNCHECKED: (Answer.UNCHECKED, Answer.UNCHECKABLE),
+    FAIL_ON_UNCHECKABLE: (Answer.UNCHECKABLE,),
+}
 
 
 class Reviewed(NamedTuple):
@@ -282,10 +307,14 @@ class Reviewed(NamedTuple):
         lines += [f"NOTE     {code}: {why}" for code, why in self.classification.reasons.items()]
         return [line.rstrip() for line in lines]
 
-    def kind(self) -> str:
+    def kind(self) -> Answer:
         if self.classification.codes:
-            return UNCHECKABLE
-        return UNCHECKED if self.classification.unchecked_locations else SURE
+            return Answer.UNCHECKABLE
+        return Answer.UNCHECKED if self.classification.unchecked_locations else Answer.SURE
+
+    def fails_on(self, condition: str) -> bool:
+        """Whether ``--fail-on <condition>`` fails the tool."""
+        return bool(FailOn.parse([condition]).met(self.report, self.classification))
 
     def unchecked_because(self, why: str) -> bool:
         return why in self.classification.unchecked_locations.values()
@@ -293,7 +322,7 @@ class Reviewed(NamedTuple):
     def runs_template_code(self) -> bool:
         return any(f.rule in CODE_CAPABILITIES for f in self.report.findings)
 
-    def at_or_above(self, threshold: str) -> list[str]:
+    def rules_at_or_above(self, threshold: str) -> list[str]:
         """The rules with a finding at or above ``threshold``, each with its worst severity, from the worst."""
         return [
             f"`{rule}` ({severities[0]})"
@@ -417,8 +446,12 @@ def unsure_problems(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict
     problems += [f"unsure: {why!r} is not a reason the review gives" for why in whys if why not in UNCHECKED_REASONS]
     problems += [f"unsure: no entry for {code}" for code in Uncheckable if code not in unsure.codes]
     problems += [f"unsure: {code} is not an uncheckable code" for code in unsure.codes if code not in set(Uncheckable)]
-    problems += [f"unsure: no kind {kind}" for kind in KINDS if kind not in unsure.kinds]
-    problems += [f"unsure: {kind} is not a kind" for kind in unsure.kinds if kind not in KINDS]
+    problems += [f"unsure: no kind {kind}" for kind in Answer if kind not in unsure.kinds]
+    problems += [f"unsure: {kind} is not a kind" for kind in unsure.kinds if kind not in set(Answer)]
+    for kind, row in unsure.kinds.items():
+        for column in ("per_job", "after_patching"):
+            if (getattr(unsure.designs, column) is None) != (getattr(row, column) is None):
+                problems.append(f"unsure: {kind} and the designs disagree on whether {column} is described")
     missing = [case_id for case_id in unsure.examples if case_id not in cases]
     problems += [f"unsure: no case {case_id}" for case_id in missing]
 
@@ -438,6 +471,16 @@ def unsure_problems(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict
         for case_id in found:
             if (result := review_of(case_id)) and code not in result.classification.codes:
                 problems.append(f"unsure: the review of {case_id} does not give {code}")
+    for case_id in unsure.examples:
+        if result := review_of(case_id):
+            unknown = set(result.classification.unchecked_locations.values()) - set(UNCHECKED_REASONS)
+            problems += [
+                f"unsure: the review of {case_id} lists a location as unchecked for {why!r}, which has no entry"
+                for why in sorted(unknown)
+            ]
+            for condition, kinds in FAILS_ON.items():
+                if result.fails_on(condition) != (result.kind() in kinds):
+                    problems.append(f"unsure: --fail-on {condition} does not match the kind of {case_id}")
     for case_id in unsure.followed:
         if result := review_of(case_id):
             if result.classification.unchecked_locations:
@@ -450,7 +493,7 @@ def unsure_problems(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict
 def unsure_markdown(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict[str, SpecCase]) -> str:
     """The section of ``tool_security_review.md`` with the account, between its markers."""
     lines = [UNSURE_BEGIN, "", "## When the review is unsure", "", unsure.intro, ""]
-    lines += ["### How the review reports an unsure answer", ""]
+    lines += ["### Terms", ""]
     lines += [f"- **{term.term}.** {term.text}" for term in unsure.terms] + [""]
     lines += ["### Why a location is unchecked", "", unsure.reasons_intro, ""]
     for reason in unsure.reasons:
@@ -472,11 +515,12 @@ def unsure_markdown(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict
     lines += ["### Template code the review follows", "", unsure.followed_intro, ""]
     lines += [f"- `{case_id}`: {cases[case_id].doc}" for case_id in unsure.followed] + [""]
     lines += ["### What happens to an unsure tool or job", "", unsure.outcomes_intro, ""]
-    designs = unsure.designs
-    lines += [f"| | {designs.review} | {designs.per_job} | {designs.after_patching} |", "| --- | --- | --- | --- |"]
-    for kind in KINDS:
+    columns = unsure.designs.columns()
+    lines.append("| | " + " | ".join(getattr(unsure.designs, column) for column in columns) + " |")
+    lines.append("| --- |" + " --- |" * len(columns))
+    for kind in Answer:
         row = unsure.kinds[kind]
-        lines.append(f"| **{row.title}** | {row.review} | {row.per_job} | {row.after_patching} |")
+        lines.append(f"| **{row.title}** | " + " | ".join(getattr(row, column) for column in columns) + " |")
     lines.append("")
     for more in unsure.notes:
         lines += [f"{more.title}:", ""] + [f"- {note}" for note in more.notes] + [""]
@@ -485,28 +529,36 @@ def unsure_markdown(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict
     lines += ["| --- | --- | --- | --- | --- |"]
     for case_id in unsure.examples:
         result = reviewed(cases[case_id].tool)
-        whys = sorted(set(result.classification.unchecked_locations.values()), key=UNCHECKED_REASONS.index)
+        whys = [why for why in UNCHECKED_REASONS if result.unchecked_because(why)]
         cells = [
             f"`{case_id}`",
             ", ".join(whys) or "-",
             ", ".join(f"`{code}`" for code in result.classification.codes) or "-",
             unsure.kinds[result.kind()].title,
-            ", ".join(result.at_or_above(HIGH)) or "none",
+            ", ".join(result.rules_at_or_above(HIGH)) or "none",
         ]
         lines.append(f"| {' | '.join(cells)} |")
     lines += ["", UNSURE_END]
     return "\n".join(lines)
 
 
+def _unsure_span(text: str) -> tuple[int, int]:
+    """Where the section is in ``text``, its markers included."""
+    start = text.find(UNSURE_BEGIN)
+    end = text.find(UNSURE_END, max(start, 0))
+    if start < 0 or end < 0:
+        raise ValueError(f"no section between the markers {UNSURE_BEGIN!r} and {UNSURE_END!r}")
+    return start, end + len(UNSURE_END)
+
+
 def replace_unsure_section(text: str, section: str) -> str:
-    start = text.index(UNSURE_BEGIN)
-    end = text.index(UNSURE_END, start) + len(UNSURE_END)
+    start, end = _unsure_span(text)
     return text[:start] + section + text[end:]
 
 
 def current_unsure_section(text: str) -> str:
-    start = text.index(UNSURE_BEGIN)
-    return text[start : text.index(UNSURE_END, start) + len(UNSURE_END)]
+    start, end = _unsure_span(text)
+    return text[start:end]
 
 
 def main(argv: list[str] | None = None) -> int:

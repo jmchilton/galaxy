@@ -72,12 +72,12 @@ each uncheckable code, and what the designs that enforce the review do with an u
 
 For each place where a template writes a value a user controls, the review gives one of three answers. A finding the review can check names the characters that do harm there, so the characters of a job's values decide whether it applies. An unchecked location is a template where no character test decides: only a check that every value the template reads is plain can vet a job there. An uncheckable code says that not even that check helps, because the review cannot decide the tool from its templates. In these docs the review is unsure about a tool with an unchecked location or an uncheckable code, and about a tool it failed to review.
 
-### How the review reports an unsure answer
+### Terms
 
-- **Plain value.** A value with no quotes, none of `$ ; & | < > \ ( ) { } [ ] % # *`, no newline, carriage return or tab, no word that starts with `-`, and none of Galaxy's sanitizer tokens such as `__gt__`. Such a value cannot close quotes or start a command, so it is taken as safe in any template except where letters alone are code.
+- **Plain value.** A value with no quotes or backticks, none of `$ ; & | < > \ ( ) { } [ ] % # *`, no newline, carriage return or tab, no word that starts with `-`, and none of Galaxy's sanitizer tokens such as `__gt__`. Such a value cannot close quotes or start a command, so it is safe in an unchecked location. It is not safe in a tool with an uncheckable code, where no value helps.
 - **Unchecked location.** The CLI prints `NOTE     unchecked <location>: <why>`, and its JSON lists the location and why under `uncheckable_locations`. `--fail-on unchecked` fails the tool. The location is a template Galaxy writes into the job: `command` or `configfile:<name>`. The report's own `unchecked_locations` in the JSON, and a spec case's `unchecked_locations`, hold only the locations of the first two reasons below. `galaxy.tool_util.security.classify.classify()` adds the other two.
-- **Uncheckable code.** The CLI prints `NOTE     <code>: <why>`, and its JSON lists the codes under `codes`. `--fail-on uncheckable` fails the tool. `classify()` gives a code only to a tool with an unchecked location, so a tool with an uncheckable code always has one.
-- **Failed review.** The CLI prints an `ERROR` line for the path, gives it an `error` and the code `uncheckable-review-failed` in its JSON, and exits with 1 whatever `--fail-on` says. It does the same for a YAML or CWL tool, which it does not review.
+- **Uncheckable code.** The CLI prints `NOTE     <code>: <why>`, and its JSON lists the codes under `codes`. `--fail-on uncheckable` fails the tool. `classify()` gives a code only to a tool with an unchecked location, so a tool with an uncheckable code always has one, except a tool whose review failed.
+- **Failed review.** The CLI prints an `ERROR` line for the path, gives it an `error` and the code `uncheckable-review-failed` in its JSON, and exits with 1 whatever `--fail-on` says. It does the same for a YAML or CWL tool, which it does not review. Galaxy's per-job check and its refusal after patching do review YAML tools, so a YAML tool is not a failed review there.
 - **Not analysed.** A `NOTE     <location>: <what>` line without `unchecked` names a part of a template the review did not follow. In the command or a configfile it also makes the location unchecked (`parts of it were not analysed`). Elsewhere, such as in an output filter, it does not, since nothing there is written into the job.
 
 ### Why a location is unchecked
@@ -161,7 +161,7 @@ NOTE     uncheckable-letters-are-code: letters alone can be code where it writes
 
 #### `a finding there is not decided by the characters of a value`
 
-A value lands where letters alone can be code: the program to run, a variable's name, a sed command, Perl or Ruby code outside a string. Or the finding's value went through a rewrite that can bring back what the sanitizer took out, or it is a value the review cannot trace to one input.
+A finding names characters, but they do not decide it. The value lands where letters alone can be code (the program to run, a variable's name, a sed command, Perl or Ruby code outside a string). Or it went through a rewrite that can bring back what the sanitizer took out. Or it is a value the review cannot trace to one input.
 
 **What a tool author can do.** Let the user choose from fixed options there, or write the value as data, in quotes, as an argument. Read each value by its name and do not rewrite it.
 
@@ -241,7 +241,7 @@ Other cases unchecked for this reason:
 
 ### Why a whole tool is uncheckable
 
-A tool with an unchecked location also gets an uncheckable code when the review cannot decide it at all. Each code below gives the shape that causes it, examples, and what a tool author can do. The findings page explains each code with its example tools and fixes.
+A tool with an unchecked location also gets an uncheckable code when the review cannot decide it at all. Each code below gives the shape that causes it, examples, and what a tool author can do. A shape makes a tool uncheckable only where the review cannot follow what it produces to the place a value is written, as the template code under the next heading shows. The findings page explains each code with its example tools and fixes, and [Uncheckable codes](#uncheckable-codes) lists every spec case that gets each code.
 
 - **`uncheckable-review-failed`.** The review did not run: the tool could not be loaded or reviewed, it is not an XML tool, or a directory held no tools. Nothing is known about what the templates do. The spec cases are tools the review runs on, so none shows this code. **What a tool author can do.** Fix what the error names, such as XML that does not parse. YAML and CWL tools are not reviewed. See [`uncheckable-review-failed`](tool_security_findings.md#uncheckable-review-failed) on the findings page.
 
@@ -260,24 +260,25 @@ Template code is not unsure by itself. Where the review follows what the code pr
 - `dataset_content_shell_injection`: A template that reads a dataset with open() writes its content, which the review follows.
 - `subprocess_line_count`: `subprocess` runs a program in the Galaxy server process while the command is built, before the job starts.
 - `template_stat`: `os.stat` reads the size and times of a file of the server while the command is built.
-- `job_metadata_read`: The tool version of the job that made a dataset is set by the server, not by a user.
 
 ### What happens to an unsure tool or job
 
-The review itself only reports. Two designs that enforce it are developed alongside it, each on its own branch: a check of each job's values when the job is prepared (`tool_security_runtime`, the options `tool_security_review` and `tool_security_review_when_unsure`), and a refusal of the jobs of a tool whose findings remain after its tool patches (`tool_patches_static_findings`, the option `tool_security_refuse_static_findings`). Neither option exists in a Galaxy that has only the review. The table gives what each does, at its defaults, with a tool of each kind. Galaxy's own tools (the upload tool, set metadata, data fetch, history import and export), interactive tools, CWL tools and tools with no template to review are left out of both, so they are never unsure there. The CLI still reviews the XML ones.
+The review itself only reports. Two designs that enforce it are developed alongside it, each on its own branch: a check of each job's values when the job is prepared (`tool_security_runtime`, the options `tool_security_review` and `tool_security_review_when_unsure`), and a refusal of the jobs of a tool whose findings remain after its tool patches (`tool_patches_static_findings`, the option `tool_security_refuse_static_findings`). Neither option exists in a Galaxy that has only the review, and these columns apply once one does. The table gives what each does, at its defaults, with a tool of each kind. Galaxy's own tools (the upload tool, set metadata, data fetch, history import and export), interactive tools, CWL tools and tools with no template to review are left out of both, so they are never unsure there. The refusal after patching does review one of Galaxy's own tools when a tool patch applies to it. The CLI still reviews the XML ones.
 
 | | The review (`galaxy-tool-security-review`) | Per-job check (`enforce_code`, `when_unsure` `strict`) | Refusal after patching (opt-in, severity `high`) |
 | --- | --- | --- | --- |
 | **No unchecked location** | Findings only. `--fail-on <severity>` fails on them. | Each value is compared with the findings that let a value become code, and a job is refused when a value has the characters such a finding names. The refusal code is the finding's rule. | Every job is refused while a finding at or above the severity remains. Capability findings count. |
 | **Unchecked location, no code** | `NOTE unchecked` lines. Fails `--fail-on unchecked`, passes `--fail-on uncheckable`. | Values are compared with the findings as above, then the strict check: a job is refused (`not-plain-unchecked-place`) when a value the unchecked templates read is not plain, and runs otherwise. | As with no unchecked location: only findings refuse. The unchecked location refuses nothing. |
-| **Uncheckable code** | `NOTE` lines with the codes. Fails `--fail-on unchecked` and `--fail-on uncheckable`. | Every job is refused whatever its values, with the tool's uncheckable codes. | As with no unchecked location: only findings refuse. The code refuses nothing. |
+| **Uncheckable code** | `NOTE` lines with the codes. Fails `--fail-on unchecked` and `--fail-on uncheckable`. | Every job is refused whatever its values, with the tool's uncheckable codes, or with a finding's rule when a value has the characters that finding names. | As with no unchecked location: only findings refuse. The code refuses nothing. |
 | **Failed review** | An `ERROR` line, and the exit code is 1. | Every job is refused (`uncheckable-review-failed`). | Every job runs. Galaxy logs a warning when the tool loads. |
 
 The per-job check beyond its defaults:
 
 - With `tool_security_review_when_unsure: refuse`, every job of an unchecked, uncheckable or failed tool is refused (`uncheckable-when-unsure`). With `log`, Galaxy logs what `strict` would refuse and does not refuse for it. With `tool_security_review: log` or `off`, no job is refused.
 - When comparing a job's values with the findings fails (a bug), the job gets the strict check (`not-plain-check-error`). When the strict check itself fails, the job is refused (`uncheckable-strict-check-error`).
-- When a job is unsure, the check refuses it outright if the templates have any shape of an uncheckable code, anywhere in the tool. At the defaults that gives the review's codes, because the check is then unsure exactly where the review lists an unchecked location. Two more things make a job unsure, and then a tool the review gives no code can be refused outright too: comparing the job's values failed, or, at `enforce_data` and `enforce_all`, a finding of a lower level that no character test decides. `job_metadata_read` runs at `enforce_code`, while at `enforce_data` every job is refused with `uncheckable-template-code`.
+- When a job is unsure, the check refuses it outright if the templates have a shape of an uncheckable code, anywhere in the tool.
+- At the defaults those are the review's codes, because the check is then unsure exactly where the review lists an unchecked location.
+- Two more things make a job unsure, and then a tool the review gives no code can be refused outright too: comparing the job's values failed, or, at `enforce_data` and `enforce_all`, a finding of a lower level that no character test decides. `job_metadata_read` (a template that reads the job that made a dataset) has no unchecked location and runs at `enforce_code`. At `enforce_data` its low `option-injection` is not decided by characters, and every job is refused with `uncheckable-template-code`.
 
 The refusal after patching:
 
@@ -306,7 +307,6 @@ For each example of this section, what the review gives and the findings at `hig
 | `dataset_content_shell_injection` | - | - | No unchecked location | `template-file-io` (high), `shell-injection` (high) |
 | `subprocess_line_count` | - | - | No unchecked location | `template-exec` (critical) |
 | `template_stat` | - | - | No unchecked location | none |
-| `job_metadata_read` | - | - | No unchecked location | none |
 
 <!-- END unsure -->
 
