@@ -62,6 +62,7 @@ describe("ToolSecurityList", () => {
         ["refusing", "Jobs of tools with a finding at or above high are refused."],
         ["reporting", "would refuse a tool's jobs if refusal were on; nothing is refused."],
         ["off", "Reviews are not computed at load: enable tool_security_review_static_findings"],
+        ["off", "galaxy-tool-security-report -c galaxy.yml writes the findings of every configured tool"],
     ] as const)("explains the %s mode", async (mode, text) => {
         const { wrapper } = await mountList(overviewFor(mode));
         expect(wrapper.find('[data-description="tool-security-mode"]').text().replace(/\s+/g, " ")).toContain(text);

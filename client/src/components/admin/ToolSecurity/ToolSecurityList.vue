@@ -161,7 +161,9 @@ onMounted(async () => {
                 </span>
                 <span v-else>
                     Reviews are not computed at load: enable <code>tool_security_review_static_findings</code> to list
-                    every tool's findings here. Each tool can still be reviewed from its page below.
+                    every tool's findings here. Each tool can still be reviewed from its page below, and
+                    <code>galaxy-tool-security-report -c galaxy.yml</code> writes the findings of every configured tool,
+                    as JSON, from the command line.
                 </span>
             </GAlert>
             <p class="text-muted" data-description="tool-security-review-version">
