@@ -1869,7 +1869,7 @@ def test_narrowing_does_not_hide_raw_values(tmp_path, command, expected):
         ("'a' < '$text' < 'b'", False),
         ("'a' < 'b' < 'c'", True),
         # Anything but a comparison of literals is not folded.
-        ("$text == 'x'", True),
+        ("$letters == 'x'", True),
         ("$getVar('text') == 'x'", True),
         ("'$text' + '' == 'x'", True),
         ("'x' is 'y'", True),
@@ -1949,6 +1949,32 @@ def test_dict_values_are_apart_from_its_keys(tmp_path, command, reported):
     ],
 )
 def test_dict_literal_values(tmp_path, command, reported):
+    assert (("shell-injection", "high") in rules(review(tmp_path, command))) is reported
+
+
+@pytest.mark.parametrize(
+    "command,reported",
+    [
+        # The default sanitizer writes `X` or a `__name__` token for what it replaces: a text without them is
+        # the raw value too.
+        ("#if str($text) in ['fast', 'slow']\ntool ${text.value}\n#end if", False),
+        ("#if $text == 'fast'\ntool ${text.value}\n#end if", False),
+        ("#if $text != 'fast'\ntool a\n#else\ntool ${text.value}\n#end if", False),
+        ("#if $text == 'fast' and $count\ntool ${text.value}\n#end if", False),
+        ("#set $x = $text\n#if $x == 'fast'\ntool ${x.value}\n#end if", False),
+        ("#if $free == 'fast'\ntool ${free.value}\n#end if", False),
+        ("#if $text not in ['fast']\ntool ${text.value}\n#end if", True),
+        ("#if $text in ['fast', 'fastX']\ntool ${text.value}\n#end if", True),
+        ("#if $text == 'a__lt__b'\ntool ${text.value}\n#end if", True),
+        ("#if $text.lower() == 'fast'\ntool ${text.value}\n#end if", True),
+        ("#if $text == 'fast'\n#set $text = $free\ntool ${text.value}\n#end if", True),
+        ("#if $text == 'fast'\n#pass\n#end if\ntool ${text.value}", True),
+        # Another sanitizer can write any text for what it replaces.
+        ("#if $letters == 'fast'\ntool ${letters.value}\n#end if", True),
+        ("#if $no_quote == 'fast'\ntool ${no_quote.value}\n#end if", True),
+    ],
+)
+def test_plain_literal_narrows_the_raw_value(tmp_path, command, reported):
     assert (("shell-injection", "high") in rules(review(tmp_path, command))) is reported
 
 

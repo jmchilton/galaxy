@@ -68,6 +68,9 @@ class Value(Node):
     # False for a string Galaxy writes without a parameter wrapper, through SafeStringWrapper: its string
     # methods give the sanitized text, `.unsanitized` the value as submitted (as_raw), and nothing else exists.
     wrapped: bool = True
+    # A text value written through the default sanitizer, or none: when its text is a string with no `X` and
+    # no `__`, which the default sanitizer writes for the characters it replaces, `.value` is that string too.
+    raw_as_plain_text: bool = False
 
     def text(self) -> AV:
         return self.as_text

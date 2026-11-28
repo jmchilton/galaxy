@@ -1,0 +1,14 @@
+<tool id="spec_plain_literal_raw_value" name="Raw value equal to a plain name" version="1.0" profile="24.0">
+    <description>writes the raw value only when its text is one of a few plain names</description>
+    <command><![CDATA[#if str($p) in ['fast', 'slow']
+echo ${p.value} > '$out'
+#else
+echo none > '$out'
+#end if]]></command>
+    <inputs>
+        <param name="p" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -312,7 +312,11 @@ def _value(
         words=words,
         verbatim=True,
     )
-    return Value(path, ptype, as_text=text, as_raw=raw, text_like=True, wrapped=wrapped)
+    # The default sanitizer, or none: with `sanitize="false"` the text is the raw value.
+    plain = (
+        wrapped and ptype in ("text", "hidden") and (sanitizer is None or not sanitizer.sanitize or not tool_sanitize)
+    )
+    return Value(path, ptype, as_text=text, as_raw=raw, text_like=True, wrapped=wrapped, raw_as_plain_text=plain)
 
 
 def _add_inputs(

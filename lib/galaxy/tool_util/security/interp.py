@@ -1148,7 +1148,21 @@ class TemplateAnalysis:
                     sides.append([(group_target, lambda v, r=restricted: AV(nodes=tuple(r)))])
             return sides[0], sides[1]
         value = join(*(AV(parts=(literal,)) if literal else CLEAN for literal in literals))
-        return [(target, lambda v, value=value: value)], []
+        narrowed: list[tuple[ast.expr, Any]] = [(target, lambda v, value=value: value)]
+        bare = _unwrap_str(target)
+        path = _template_path(bare)
+        if path is not None and not any("X" in literal or "__" in literal for literal in literals):
+            # The default sanitizer writes `X` or a `__name__` token for each character it replaces, so a text
+            # without them is the raw value as well.
+            found = self.resolve(path, env, False, exact=False)
+            if (
+                found.nodes
+                and not found.tainted
+                and all(isinstance(n, Value) and n.raw_as_plain_text for n in found.nodes)
+            ):
+                raw_value = ast.Subscript(value=bare, slice=ast.Constant(value="value"), ctx=ast.Load())
+                narrowed.append((raw_value, lambda v, value=value: value))
+        return narrowed, []
 
     def _conditional_groups(self, target: ast.expr, env: Env) -> list[Group] | None:
         """The conditionals whose selector the expression is, None when it is not a selector."""

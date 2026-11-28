@@ -663,6 +663,34 @@ collections:
     - identifier: sample 1/reads.fq
 ```
 
+#### token_literal_keeps_raw_value
+
+A text equal to a string with `X` or a `__name__` token can come from other characters, which the raw value keeps: here `;` and a tab.
+
+Tool `token_literal_raw_value.xml`:
+
+```
+#if str($p) == 'aXtouch__tc__harm-marker'
+echo ${p.value} > '$out'
+#else
+echo none > '$out'
+#end if
+```
+
+Refused
+
+```
+inputs:
+  p: "a;touch\tharm-marker"
+```
+
+Runs
+
+```
+inputs:
+  p: abc
+```
+
 #### literal_inequality_branch_always_renders
 
 The `!=` form is always true, so its body always renders.
@@ -3988,6 +4016,34 @@ collections:
   c:
     elements:
     - identifier: a';touch harm-marker;'
+```
+
+#### plain_literal_narrows_raw_value
+
+The default sanitizer writes `X` or a `__name__` token for each character it replaces, so a text value equal to a name without them was submitted as that name: its raw value is the name too.
+
+Tool `plain_literal_raw_value.xml`:
+
+```
+#if str($p) in ['fast', 'slow']
+echo ${p.value} > '$out'
+#else
+echo none > '$out'
+#end if
+```
+
+Runs
+
+```
+inputs:
+  p: fast
+```
+
+Runs
+
+```
+inputs:
+  p: fast;touch harm-marker
 ```
 
 #### literal_comparison_branch_is_dead

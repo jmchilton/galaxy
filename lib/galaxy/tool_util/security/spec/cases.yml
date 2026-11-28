@@ -2016,6 +2016,44 @@ dict_keys_written:
       harm: true
       expect: {rejected: false}
 
+plain_literal_narrows_raw_value:
+  doc: >-
+    The default sanitizer writes `X` or a `__name__` token for each character it replaces, so a text value equal to
+    a name without them was submitted as that name: its raw value is the name too.
+  tool: plain_literal_raw_value.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, param: p}
+  green:
+    - inputs: {p: "fast"}
+      harm: true
+      expect: {rejected: false}
+    - inputs: {p: "fast;touch harm-marker"}
+      harm: true
+      expect: {rejected: false}
+
+token_literal_keeps_raw_value:
+  doc: >-
+    A text equal to a string with `X` or a `__name__` token can come from other characters, which the raw value
+    keeps: here `;` and a tab.
+  tool: token_literal_raw_value.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: raw, param: p, checkable: true}
+  red:
+    - inputs: {p: "a;touch\tharm-marker"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'p' contains the characters"]
+  green:
+    - inputs: {p: "abc"}
+      harm: true
+      expect: {rejected: false}
+
 literal_comparison_branch_is_dead:
   doc: >-
     Cheetah writes no placeholder in a string of a directive, so `#if '$p' == 'x'` compares the text `$p` and is
