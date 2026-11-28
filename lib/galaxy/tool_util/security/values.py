@@ -39,6 +39,8 @@ class AV:
     sources: frozenset[str] = frozenset()
     nodes: tuple[Node, ...] = ()
     elem: Optional[AV] = None  # element when iterated or indexed
+    # A dict's values alone, what `d[k]` gives; `elem` holds its keys and values. None when not known apart.
+    values: Optional[AV] = None
     items: tuple[AV, ...] | None = None  # tuple or list literal
     # "shlex", "json", "pyrepr" (repr() of a list) or "pystr" (repr() of a string): the value was
     # escaped for that syntax. "sq-escaped", "dq-escaped" and "bs-escaped": the value's quotes, or with
@@ -289,6 +291,16 @@ def _merge_narrowed(nodes: tuple[Node, ...]) -> tuple[Node, ...]:
     return tuple(out)
 
 
+def _subscripted(value: AV) -> AV | None:
+    """What subscripting the value gives, as far as it is known apart from its elements: a dict's values, or
+    nothing for a value that holds no user text and no items."""
+    if value.values is not None:
+        return value.values
+    if value.tainted or value.nodes or value.elem is not None or value.items is not None or value.bound is not None:
+        return None
+    return CLEAN
+
+
 def join(*values: AV | None) -> AV:
     present = [v for v in values if v is not None]
     if not present:
@@ -305,6 +317,10 @@ def join(*values: AV | None) -> AV:
         elem: AV | None = None
         if out.elem is not None or other.elem is not None or (items is None and (out.items or other.items)):
             elem = join(element(out, strict=True), element(other, strict=True))
+        subscripted: AV | None = None
+        if out.values is not None or other.values is not None:
+            sides = (_subscripted(out), _subscripted(other))
+            subscripted = None if None in sides else join(*sides)
         alternatives = _alternatives(out, other)
         chars = out.chars | other.chars
         bound = out.bound
@@ -323,6 +339,7 @@ def join(*values: AV | None) -> AV:
             sources=out.sources | other.sources,
             nodes=nodes,
             elem=elem,
+            values=subscripted,
             items=items,
             quoted=quoted,
             escaped=escaped,

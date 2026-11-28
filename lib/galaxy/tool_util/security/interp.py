@@ -1258,7 +1258,7 @@ class TemplateAnalysis:
                 # `#set a[k] = v` is `a.__setitem__(k, v)`.
                 attribute(self.ev(base, env), "__setitem__")
                 if name := self._local_name(base, env):
-                    env.assign(name, AV(elem=join(value, self.ev(target.slice, env))), weak=True)
+                    env.assign(name, AV(elem=join(value, self.ev(target.slice, env)), values=value), weak=True)
 
     # -- writes --------------------------------------------------------------------------------
 
@@ -1962,6 +1962,8 @@ class TemplateAnalysis:
                 return base.items[index]
             if base.nodes and isinstance(index, str):
                 return attribute(base, index)
+            if base.values is not None and not base.nodes:
+                return base.values
             if isinstance(node.slice, ast.Slice) and base.elem is None and base.items is None and not base.nodes:
                 # A slice can cut off the quotes or the escapes of an escaping.
                 return dataclasses.replace(base, quoted="", escaped=charsets.NONE)
@@ -2020,7 +2022,11 @@ class TemplateAnalysis:
         if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
             return AV(items=tuple(self.ev(elt, env) for elt in node.elts))
         if isinstance(node, ast.Dict):
-            return AV(elem=join(*(self.ev(v, env) for v in list(node.values) + [k for k in node.keys if k])))
+            values = [self.ev(v, env) for v in node.values]
+            keys = [self.ev(k, env) for k in node.keys if k]
+            # `{**other}` takes the keys and values of another dict, which are not known apart.
+            known = None if None in node.keys else join(*values)
+            return AV(elem=join(*values, *keys), values=known)
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
             self._speculative += 1
             try:
@@ -2039,7 +2045,8 @@ class TemplateAnalysis:
             for condition in generator.ifs:
                 self.ev(condition, inner)
         if isinstance(node, ast.DictComp):
-            value = AV(elem=join(self.ev(node.key, inner), self.ev(node.value, inner)))
+            item = self.ev(node.value, inner)
+            value = AV(elem=join(self.ev(node.key, inner), item), values=item)
         else:
             value = AV(elem=self.ev(node.elt, inner))
         targets = {n.id for g in node.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
@@ -2174,7 +2181,10 @@ class TemplateAnalysis:
                 return dataclasses.replace(text, verbatim=False)
             return text
         if name in _CONTAINER_FUNCTIONS:
-            return first if (first.items is not None or first.elem is not None) else AV(elem=element(first))
+            # Of a dict, these give its keys.
+            if first.items is not None or first.elem is not None:
+                return dataclasses.replace(first, values=None)
+            return AV(elem=element(first))
         if name == "enumerate":
             return AV(elem=AV(items=(CLEAN, element(first))))
         if name == "zip":
@@ -2203,7 +2213,9 @@ class TemplateAnalysis:
         if name == "filter" and len(args) >= 2:
             return AV(elem=element(args[1]))
         if name == "dict":
-            return AV(elem=join(*(element(a, strict=True) for a in args), *keywords))
+            # `dict(a=value)`: the keywords are its values. Another mapping's are not known apart from its keys.
+            known = None if node.args or any(k.arg is None for k in node.keywords) else join(*keywords)
+            return AV(elem=join(*(element(a, strict=True) for a in args), *keywords), values=known)
         if name in ("getVar", "self.getVar"):
             variable = _const(node.args[0]) if node.args else None
             default = args[1] if len(args) > 1 else CLEAN
@@ -2402,18 +2414,20 @@ class TemplateAnalysis:
             if name in _NONE_METHODS:
                 # list.reverse(), list.sort()...: they change the list in place and return None.
                 return CLEAN
+            # A dict's values, where they are known apart from its keys.
+            value = receiver.values if receiver.values is not None else element(receiver)
             if name in ("pop", "get", "copy", "setdefault"):
                 # Or the default given.
-                return receiver if name == "copy" else join(element(receiver), *args[1:2])
+                return receiver if name == "copy" else join(value, *args[1:2])
             if name in ("keys", "values", "items"):
                 item = element(receiver)
-                return AV(elem=AV(items=(item, item)) if name == "items" else item)
+                return AV(elem={"keys": item, "values": value, "items": AV(items=(item, value))}[name])
             if name in ("__iadd__", "__ior__", "__ixor__"):
                 # The receiver itself, grown.
                 return join(receiver, *args)
             if name in MUTATORS:
                 return CLEAN
-            return receiver
+            return dataclasses.replace(receiver, values=None)
         if name in GROUP_DICT_METHODS and receiver.nodes and all(isinstance(n, Group) for n in receiver.nodes):
             # The dict of a conditional or a section: by a literal key, else any of its parameters.
             groups = [n for n in receiver.nodes if isinstance(n, Group)]

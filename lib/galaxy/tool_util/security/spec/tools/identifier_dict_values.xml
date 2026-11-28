@@ -1,0 +1,17 @@
+<tool id="spec_identifier_dict_values" name="Cleaned values of a dict" version="1.0" profile="24.0">
+    <description>keys a dict by element identifiers and writes only its cleaned values</description>
+    <command><![CDATA[#import re
+#set d2 = {}
+#for $i in $c
+#silent d2[str($i.element_identifier)] = re.sub('[^A-Za-z0-9]', '_', str($i.element_identifier))
+#end for
+#for k in d2
+echo '${d2[k]}' >> '$out';
+#end for]]></command>
+    <inputs>
+        <param name="c" type="data_collection" collection_type="list" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -629,6 +629,40 @@ config:
   when_unsure: log
 ```
 
+#### dict_keys_written
+
+Iterating a dict gives its keys, so writing them writes the raw identifiers.
+
+Tool `identifier_dict_keys.xml`:
+
+```
+#set d2 = {}
+#for $i in $c
+#silent d2[str($i.element_identifier)] = 'x'
+#end for
+#for k in d2
+echo '${k}' >> '$out';
+#end for
+```
+
+Refused
+
+```
+collections:
+  c:
+    elements:
+    - identifier: a';touch harm-marker;'
+```
+
+Runs
+
+```
+collections:
+  c:
+    elements:
+    - identifier: sample 1/reads.fq
+```
+
 #### literal_inequality_branch_always_renders
 
 The `!=` form is always true, so its body always renders.
@@ -3928,6 +3962,32 @@ datasets:
   input: {}
 config:
   mode: enforce_data
+```
+
+#### dict_values_cleaned_keys_raw
+
+`d[k]` gives a dict's values, not its keys: writing only the cleaned values of a dict keyed by raw identifiers writes no identifier.
+
+Tool `identifier_dict_values.xml`:
+
+```
+#import re
+#set d2 = {}
+#for $i in $c
+#silent d2[str($i.element_identifier)] = re.sub('[^A-Za-z0-9]', '_', str($i.element_identifier))
+#end for
+#for k in d2
+echo '${d2[k]}' >> '$out';
+#end for
+```
+
+Runs
+
+```
+collections:
+  c:
+    elements:
+    - identifier: a';touch harm-marker;'
 ```
 
 #### literal_comparison_branch_is_dead

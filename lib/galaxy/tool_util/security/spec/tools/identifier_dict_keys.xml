@@ -1,0 +1,16 @@
+<tool id="spec_identifier_dict_keys" name="Keys of a dict" version="1.0" profile="24.0">
+    <description>keys a dict by element identifiers and writes its keys</description>
+    <command><![CDATA[#set d2 = {}
+#for $i in $c
+#silent d2[str($i.element_identifier)] = 'x'
+#end for
+#for k in d2
+echo '${k}' >> '$out';
+#end for]]></command>
+    <inputs>
+        <param name="c" type="data_collection" collection_type="list" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

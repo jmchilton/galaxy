@@ -1896,6 +1896,62 @@ def test_comparison_of_literals_in_a_chain(tmp_path, command, reported):
     assert (("shell-injection", "high") in rules(review(tmp_path, command))) is reported
 
 
+CLEANED_BY_IDENTIFIER = (
+    "#import re\n#set d = {}\n#for $i in $flat\n"
+    "#silent d[str($i.element_identifier)] = re.sub('[^A-Za-z0-9]', '_', str($i.element_identifier))\n#end for\n"
+)
+
+
+@pytest.mark.parametrize(
+    "command,reported",
+    [
+        # A dict keyed by raw identifiers that holds cleaned values: `d[k]` gives the values, iterating the keys.
+        ("#for k in d\ntool ${d[k]}\n#end for", False),
+        ("#for k, v in d.items()\ntool $v\n#end for", False),
+        ("#for v in d.values()\ntool $v\n#end for", False),
+        ("tool ${d.get('a', '')} ${d.pop('b')} ${d.copy()['c']}", False),
+        ("#for k in d\ntool $k\n#end for", True),
+        ("#for k in d.keys()\ntool $k\n#end for", True),
+        ("#for k, v in d.items()\ntool $k\n#end for", True),
+        ("tool ${list(d)[0]} ${sorted(d)[0]}", True),
+        ("tool ${d.popitem()[0]}", True),
+        ("tool ${dict(d)['a']}", True),
+        ("#set e = {**d, 'x': 'y'}\ntool ${e['x']}", True),
+        # What is put in afterwards, in place.
+        ("#for $i in $flat\n#silent d['x'] = str($i.element_identifier)\n#end for\ntool ${d['a']}", True),
+        ("#silent d.update({'x': str($free)})\ntool ${d['a']}", True),
+        ("#silent d.update(x=str($free))\ntool ${d['a']}", True),
+        ("#silent d.setdefault('x', str($free))\ntool ${d['a']}", True),
+        ("#silent d.__setitem__('x', str($free))\ntool ${d['a']}", True),
+        ("#set d['x'] += str($free)\ntool ${d['a']}", True),
+        ("#for k in d\n#set d[k] = str($free)\n#end for\ntool ${d['a']}", True),
+    ],
+)
+def test_dict_values_are_apart_from_its_keys(tmp_path, command, reported):
+    report = review(tmp_path, CLEANED_BY_IDENTIFIER + command)
+    assert (("shell-injection", "high") in rules(report)) is reported
+
+
+@pytest.mark.parametrize(
+    "command,reported",
+    [
+        ("#set d = {str($free): 'a'}\ntool ${d[$text]}", False),
+        ("#set d = {str($free): 'a' for $i in $flat}\ntool ${d['a']}", False),
+        ("#set d = {'a': str($free) for $i in $flat}\ntool ${d['a']}", True),
+        ("#set d = {'a': 'b'} if $text else {'a': str($free)}\ntool ${d['a']}", True),
+        ("#set d = dict(zip(['a'], [str($free)]))\ntool ${d['a']}", True),
+        ("#set d = dict()\n#set d[str($free)] = 'a'\ntool ${d['a']}", False),
+        ("#set d = dict(a='b')\n#set d[str($free)] = 'a'\ntool ${d['a']}", False),
+        ("#set d = dict(a=str($free))\ntool ${d['a']}", True),
+        ("#set e = {'a': str($free)}\n#set d = dict(**e)\ntool ${d['a']}", True),
+        ("#set d = {'a': 'b'}\n#set l = [d, {'a': str($free)}]\ntool ${l[$count]['a']}", True),
+        ("#set l = ['a', str($free)]\ntool ${l[$count]}", True),
+    ],
+)
+def test_dict_literal_values(tmp_path, command, reported):
+    assert (("shell-injection", "high") in rules(review(tmp_path, command))) is reported
+
+
 @pytest.mark.parametrize(
     "command,checkable",
     [

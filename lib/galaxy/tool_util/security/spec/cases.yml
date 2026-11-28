@@ -1977,6 +1977,45 @@ subshell_value_is_a_command:
       harm: true
       expect: {rejected: false, warns: [uncheckable-letters-are-code]}
 
+dict_values_cleaned_keys_raw:
+  doc: >-
+    `d[k]` gives a dict's values, not its keys: writing only the cleaned values of a dict keyed by raw identifiers
+    writes no identifier.
+  tool: identifier_dict_values.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, param: c}
+  green:
+    - collections:
+        c:
+          elements: [{identifier: "a';touch harm-marker;'"}]
+      harm: true
+      expect: {rejected: false}
+
+dict_keys_written:
+  doc: Iterating a dict gives its keys, so writing them writes the raw identifiers.
+  tool: identifier_dict_keys.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, accessor: element_identifier, param: c, checkable: true}
+  red:
+    - collections:
+        c:
+          elements: [{identifier: "a';touch harm-marker;'"}]
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["an element identifier or the name of input 'c' contains the characters [' ;]"]
+  green:
+    - collections:
+        c:
+          elements: [{identifier: "sample 1/reads.fq"}]
+      harm: true
+      expect: {rejected: false}
+
 literal_comparison_branch_is_dead:
   doc: >-
     Cheetah writes no placeholder in a string of a directive, so `#if '$p' == 'x'` compares the text `$p` and is
