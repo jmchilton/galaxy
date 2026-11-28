@@ -9,7 +9,9 @@ from galaxy.tool_util.security import (
     Report,
     review_tool_source,
 )
+from galaxy.util import galaxy_directory
 
+FUNCTIONAL_TOOLS = os.path.join(galaxy_directory(), "test", "functional", "tools")
 CONFIG = '<configfile name="script">{}</configfile>'
 
 INPUTS = """

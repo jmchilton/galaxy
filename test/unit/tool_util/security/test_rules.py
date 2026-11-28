@@ -1,7 +1,5 @@
 """Every rule the review emits is in the rule catalog."""
 
-import os
-
 from galaxy.tool_util.loader_directory import load_tool_sources_from_path
 from galaxy.tool_util.security import review_tool_source
 from galaxy.tool_util.security.report import (
@@ -17,9 +15,7 @@ from galaxy.tool_util.security.rules import (
     VULNERABILITY_RULES,
 )
 from galaxy.tool_util.security.spec import TOOLS_DIRECTORY
-from galaxy.util import galaxy_directory
-
-FUNCTIONAL_TOOLS = os.path.join(galaxy_directory(), "test", "functional", "tools")
+from ._util import FUNCTIONAL_TOOLS
 
 
 def test_emitted_rules_are_catalogued():

@@ -1,0 +1,102 @@
+# The static security review's accepted findings on Galaxy's framework test tools (test/functional/tools).
+#
+# test_framework_tools_known_findings.py reviews every XML tool there. It fails when a tool has a
+# vulnerability finding that isn't listed under findings, when a listed count no longer matches, or
+# when the set of tools the review can't fully analyse differs from unanalysed. Fix the tool when you
+# can; list a finding here only for one of the reasons below. The counts follow the analyser on this
+# branch, so a re-sync of the analyser updates them in the same change.
+reasons:
+  echo_value: >-
+    A value starts an argument of echo. A leading dash can only make echo read it as -n or -e, which
+    changes the line the test checks and nothing else.
+  feature_under_test: >-
+    The tool exists to test what the review flags: a template that doesn't compile, a name the
+    template doesn't bind, or a command that reads Galaxy's inputs JSON back through a configfile.
+  file_named_by_test: >-
+    The tool writes a file under a name the test passes in a text parameter. A slash in the name can
+    reach outside the job directory, but only the test chooses the name.
+  color_value: >-
+    A color parameter's value. Galaxy checks color values against a color pattern on every execution
+    path since afa302dc95d; the review reads them as unsanitized text.
+  user_object: >-
+    An attribute of $__user__. Galaxy renders the user object through the tool's sanitizer; the
+    review reads its attributes as unsanitized.
+  galaxy_written_path: >-
+    A path Galaxy writes itself: upload's $paramfile and a dataset's paths_as_file.
+  collection_output_element: >-
+    $forward, $one and $two are the paths of an output collection's static elements, not job
+    parameters.
+unanalysed:
+  - {tool: cheetah_problem_syntax_error.xml, reason: feature_under_test}
+  - {tool: cheetah_problem_unbound_var_input.xml, reason: feature_under_test}
+findings:
+  - {tool: boolean_conditional.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: cheetah_casting.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: cheetah_problem_unbound_var.xml, rule: argument-injection, severity: medium, count: 1, reason: feature_under_test}
+  - {tool: cheetah_problem_unbound_var.xml, rule: path-traversal, severity: medium, count: 1, reason: feature_under_test}
+  - {tool: collection_creates_pair.xml, rule: argument-injection, severity: medium, count: 1, reason: collection_output_element}
+  - {tool: collection_creates_pair.xml, rule: path-traversal, severity: medium, count: 1, reason: collection_output_element}
+  - {tool: color_param.xml, rule: shell-injection, severity: high, count: 3, reason: color_value}
+  - {tool: color_param.xml, rule: option-injection, severity: low, count: 2, reason: color_value}
+  - {tool: command_reads_configfile.xml, rule: shell-injection, severity: high, count: 1, reason: feature_under_test}
+  - {tool: command_reads_configfile.xml, rule: option-injection, severity: low, count: 1, reason: feature_under_test}
+  - {tool: deprecated/simple_constructs_24_2.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: detect_errors.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
+  - {tool: discover_long_name.xml, rule: path-traversal, severity: medium, count: 1, reason: file_named_by_test}
+  - {tool: filter_attribute_value_splitter.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
+  - {tool: filter_data_table.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: filter_multiple_splitter.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
+  - {tool: hidden_param.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: implicit_default_conds.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
+  - {tool: job_properties.xml, rule: path-traversal, severity: medium, count: 2, reason: collection_output_element}
+  - {tool: job_properties.xml, rule: option-injection, severity: low, count: 2, reason: collection_output_element}
+  - {tool: legacy_home_probe.xml, rule: path-traversal, severity: medium, count: 1, reason: file_named_by_test}
+  - {tool: metadata.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: metadata_bam.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: model_attributes.xml, rule: shell-injection, severity: high, count: 2, reason: user_object}
+  - {tool: model_attributes.xml, rule: option-injection, severity: low, count: 3, reason: echo_value}
+  - {tool: options_from_metadata_file.xml, rule: option-injection, severity: low, count: 3, reason: echo_value}
+  - {tool: output_filter.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: param_text_option.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_color.xml, rule: shell-injection, severity: high, count: 1, reason: color_value}
+  - {tool: parameters/gx_color.xml, rule: option-injection, severity: low, count: 1, reason: color_value}
+  - {tool: parameters/gx_color_optional.xml, rule: shell-injection, severity: high, count: 1, reason: color_value}
+  - {tool: parameters/gx_color_optional.xml, rule: option-injection, severity: low, count: 1, reason: color_value}
+  - {tool: parameters/gx_color_optional_no_default.xml, rule: shell-injection, severity: high, count: 1, reason: color_value}
+  - {tool: parameters/gx_color_optional_no_default.xml, rule: option-injection, severity: low, count: 1, reason: color_value}
+  - {tool: parameters/gx_conditional_select_dynamic.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_hidden.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_hidden_optional.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_hidden_validation.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_repeat_optional.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_repeat_select_dynamic.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_section_select_dynamic.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_section_underscore_name.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_select_dynamic.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_select_dynamic_empty.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_select_dynamic_empty_validated.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_text.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_text_default.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_text_empty_validation.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_text_expression_validation.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_text_length_validation.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_text_length_validation_negate.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_text_optional.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_text_optional_false.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: parameters/gx_text_optional_with_empty_default.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: paths_as_file.xml, rule: argument-injection, severity: medium, count: 1, reason: galaxy_written_path}
+  - {tool: paths_as_file.xml, rule: option-injection, severity: low, count: 1, reason: galaxy_written_path}
+  - {tool: select_from_csvdataset.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: select_from_dataset.xml, rule: option-injection, severity: low, count: 3, reason: echo_value}
+  - {tool: select_from_dataset_in_conditional.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: select_from_dataset_optional.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: select_from_url.xml, rule: option-injection, severity: low, count: 4, reason: echo_value}
+  - {tool: simple_constructs.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: special_params.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: template_macro_undeclared_name.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
+  - {tool: text_repeat.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: top_level_data.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: unicode_stream.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: upload.xml, rule: option-injection, severity: low, count: 1, reason: galaxy_written_path}
+  - {tool: validation_default.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
+  - {tool: validation_repeat.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
