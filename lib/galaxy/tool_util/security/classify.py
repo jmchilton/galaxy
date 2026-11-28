@@ -45,7 +45,7 @@ DESCRIPTIONS = {
     " `open()`, `#include` of anything but a template macro, a lambda that reads more than its arguments or changes"
     " a value, `$__app__`, `getattr`, what the dataset model behind `.unsanitized` reaches).",
     Uncheckable.LETTERS_ARE_CODE: "Letters alone can be code where the tool writes a value: the program to run,"
-    " text piped to a shell that runs it, or unquoted Perl or Ruby code.",
+    " a variable's name, a sed command, text piped to a shell that runs it, or unquoted Perl or Ruby code.",
     Uncheckable.UNTRACED_VALUE: "The templates write a value the review cannot trace to one input or preference"
     " (the user object read in a loop, a conditional built at run time).",
 }

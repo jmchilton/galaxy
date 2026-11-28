@@ -553,8 +553,8 @@ uncheckable-template-code:
 
 uncheckable-letters-are-code:
   meaning: >-
-    Where a value is the program to run, a variable's name, text piped to a shell, or unquoted Perl or Ruby
-    code, letters alone can be code. No check of a value's characters can tell a harmless value from a
+    Where a value is the program to run, a variable's name, a sed command, text piped to a shell, or unquoted
+    Perl or Ruby code, letters alone can be code. No check of a value's characters can tell a harmless value from a
     harmful one there. Findings such as `command-position`, `variable-name`, `capability-pipe-to-shell` and
     `server-injection` mark these places.
   fix: >-
@@ -563,7 +563,7 @@ uncheckable-letters-are-code:
     - before: pipe_to_shell
       after: pipe_to_shell_positional
       how: Run `sh -c` with a fixed program, and pass the value as `"$1"`.
-  flagged: [command_position, export_name]
+  flagged: [command_position, export_name, sed_command_letters, perl_code_letters]
 
 uncheckable-untraced-value:
   meaning: >-

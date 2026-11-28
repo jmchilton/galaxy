@@ -249,7 +249,7 @@ A tool with an unchecked location also gets an uncheckable code when the review 
 
 - **`uncheckable-template-code`.** The templates run Python that can read text no tool input carries (imports, `open()`, `#include` of anything but a template macro, a lambda that reads more than its arguments or changes a value, `$__app__`, `getattr`, what the dataset model behind `.unsanitized` reaches). Examples: `template_code`, `include_dataset`, `reflection_bypass`, `getvar_user_name`. **What a tool author can do.** Remove the template Python that the capability findings name, and do the work in the job's command. See [`uncheckable-template-code`](tool_security_findings.md#uncheckable-template-code) on the findings page.
 
-- **`uncheckable-letters-are-code`.** Letters alone can be code where the tool writes a value: the program to run, text piped to a shell that runs it, or unquoted Perl or Ruby code. Examples: `command_position`, `export_name`, `pipe_to_shell`, `sed_command_letters`, `perl_code_letters`. **What a tool author can do.** Let the user choose from fixed options there, or pass the value as data: as an argument, in quotes. See [`uncheckable-letters-are-code`](tool_security_findings.md#uncheckable-letters-are-code) on the findings page.
+- **`uncheckable-letters-are-code`.** Letters alone can be code where the tool writes a value: the program to run, a variable's name, a sed command, text piped to a shell that runs it, or unquoted Perl or Ruby code. Examples: `command_position`, `export_name`, `pipe_to_shell`, `sed_command_letters`, `perl_code_letters`. **What a tool author can do.** Let the user choose from fixed options there, or pass the value as data: as an argument, in quotes. See [`uncheckable-letters-are-code`](tool_security_findings.md#uncheckable-letters-are-code) on the findings page.
 
 - **`uncheckable-untraced-value`.** The templates write a value the review cannot trace to one input or preference (the user object read in a loop, a conditional built at run time). Example: `untraced_value`. **What a tool author can do.** Read each value by its name, such as `$__user__.extra_preferences.get("<name>", "")` for a preference, and write it through `shlex.quote()`. See [`uncheckable-untraced-value`](tool_security_findings.md#uncheckable-untraced-value) on the findings page.
 
@@ -3096,7 +3096,7 @@ Cases: `raw_dataset_history`, `include_dataset`, `template_macro_rebound`, `rewr
 
 #### `uncheckable-letters-are-code`
 
-Letters alone can be code where the tool writes a value: the program to run, text piped to a shell that runs it, or unquoted Perl or Ruby code.
+Letters alone can be code where the tool writes a value: the program to run, a variable's name, a sed command, text piped to a shell that runs it, or unquoted Perl or Ruby code.
 
 Cases: `export_name`, `pipe_to_shell`, `command_position`, `server_python_command`.
 

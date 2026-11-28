@@ -3150,9 +3150,9 @@ NOTE     uncheckable-template-code: its templates run code or read data no input
 
 ### `uncheckable-letters-are-code`
 
-Letters alone can be code where the tool writes a value: the program to run, text piped to a shell that runs it, or unquoted Perl or Ruby code.
+Letters alone can be code where the tool writes a value: the program to run, a variable's name, a sed command, text piped to a shell that runs it, or unquoted Perl or Ruby code.
 
-Where a value is the program to run, a variable's name, text piped to a shell, or unquoted Perl or Ruby code, letters alone can be code. No check of a value's characters can tell a harmless value from a harmful one there. Findings such as `command-position`, `variable-name`, `capability-pipe-to-shell` and `server-injection` mark these places.
+Where a value is the program to run, a variable's name, a sed command, text piped to a shell, or unquoted Perl or Ruby code, letters alone can be code. No check of a value's characters can tell a harmless value from a harmful one there. Findings such as `command-position`, `variable-name`, `capability-pipe-to-shell` and `server-injection` mark these places.
 
 **How to fix it.** Let the user choose from fixed options there, or pass the value as data: as an argument, in quotes.
 
@@ -3264,6 +3264,58 @@ The review reports:
 HIGH     variable-name          command:1          text param 'name' is written unquoted, in an argument of `export` (`$name`) and names the variable that is set, such as BASH_ENV, PATH or LD_PRELOAD. Characters that get through: space ! ( ) * + , - . / : = ? ^ _
 MEDIUM   argument-injection     command:1          text param 'name' is written unquoted, in an argument of `export` (`$name`) and can split the word into extra arguments or globs. Characters that get through: space ! ( ) * ?
 LOW      option-injection       command:1          text param 'name' is written unquoted, in an argument of `export` (`$name`) and can begin with a dash and be read as an option. Characters that get through: -
+NOTE     unchecked command: a finding there is not decided by the characters of a value
+NOTE     uncheckable-letters-are-code: letters alone can be code where it writes values (command)
+```
+
+**Flagged: `sed_command_letters`.** Where a sed program expects a command, letters alone are one: `e` runs a shell command and `w` writes a file. No character test of the value can tell a harmless value from a harmful one there.
+
+`sed_command_letters.xml`:
+
+```xml
+<tool id="spec_sed_command_letters" name="Text as a sed command" version="1.0" profile="24.0">
+    <description>writes a text value where a sed program expects a command</description>
+    <command><![CDATA[sed -e '1${command}' '$input' > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="command" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports:
+
+```text
+HIGH     nested-interpreter     command:1          text param 'command' is written inside single quotes, in sed program text (`${command}`) and is read as sed commands, which can run a shell command (`e`) or write a file (`w`). Characters that get through: space ! ( ) * + , - . / : = ? ^ _
+NOTE     unchecked command: a finding there is not decided by the characters of a value
+NOTE     uncheckable-letters-are-code: letters alone can be code where it writes values (command)
+```
+
+**Flagged: `perl_code_letters`.** A value written into a Perl program outside any Perl string is Perl code, so letters alone can run a command (`system`, backticks).
+
+`perl_code_letters.xml`:
+
+```xml
+<tool id="spec_perl_code_letters" name="Text as Perl code" version="1.0" profile="24.0">
+    <description>writes a text value into a Perl program outside any Perl string</description>
+    <command><![CDATA[perl -ne 'print if $. <= ${count}' '$input' > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="count" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports:
+
+```text
+HIGH     nested-interpreter     command:1          text param 'count' is written inside single quotes, in perl program text (`${count}`) and is read as perl code, where letters alone can run a command. Characters that get through: space ! ( ) * + , - . / : = ? ^ _
 NOTE     unchecked command: a finding there is not decided by the characters of a value
 NOTE     uncheckable-letters-are-code: letters alone can be code where it writes values (command)
 ```
