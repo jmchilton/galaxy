@@ -1,4 +1,4 @@
-"""Text output of the tool security tools: scans, summaries and diffs.
+"""Text output of the tool security tools: scans, summaries, diffs and chains.
 
 Each ``print_*`` writes to ``file`` (stdout by default), so planemo can reuse the output or render the models its
 own way. The output names findings of tools: do not paste it into a public issue for a tool that is not fixed.
@@ -7,11 +7,18 @@ own way. The output names findings of tools: do not paste it into a public issue
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from typing import TextIO
 
 from .assessment import (
     FindingModel,
+    ReviewModel,
     ToolAssessment,
+)
+from .chain.model import (
+    ChainContent,
+    ChainEvent,
+    ToolChain,
 )
 from .charsets import SEVERITIES
 from .directory import (
@@ -19,6 +26,9 @@ from .directory import (
     ScanDocument,
     ScanSummary,
 )
+
+# The severities counted in a chain row, worst first.
+COUNTED = ("critical", "high", "medium", "low")
 
 
 def _out(file: TextIO | None) -> TextIO:
@@ -117,9 +127,83 @@ def print_diff(diff: ScanDiff, *, file: TextIO | None = None) -> None:
             print(f"{side}: {error.path}\n  ERROR    {error.error}", file=out)
 
 
+def severity_counts(review: ReviewModel | None) -> str:
+    """Findings of a review by severity, as ``C/H/M/L``."""
+    counts = Counter(f.severity for f in review.findings) if review else Counter()
+    return "/".join(str(counts[s]) for s in COUNTED)
+
+
+def _row_states(a: ToolAssessment) -> str:
+    states = sorted({state.state for state in a.patches})
+    return ",".join(states) if states else "-"
+
+
+def print_chain(chain: ToolChain, *, file: TextIO | None = None) -> None:
+    """One timeline per tool id: a row per revision that has it, with the findings before and after its patches.
+
+    A row shows the revision (``*`` when installable, ``I`` when installed), the version, the content digest's
+    prefix, the unpatched ``C/H/M/L`` counts, the patch states, the patched counts, and the revision's events.
+    """
+    out = _out(file)
+    repo = chain.repository
+    print(f"{repo.kind}: {'/'.join(p for p in (repo.tool_shed, repo.owner, repo.name) if p) or repo.path}", file=out)
+    revisions = {r.short: r for r in chain.revisions}
+    events: dict[tuple[str, str], list[ChainEvent]] = {}
+    for event in chain.events:
+        events.setdefault((event.tool_id, event.revision), []).append(event)
+    by_tool: dict[str, list[tuple[str, ChainContent]]] = {}
+    for content in chain.contents:
+        for short in content.revisions:
+            by_tool.setdefault(content.tool_id, []).append((short, content))
+    order = {r.short: i for i, r in enumerate(chain.revisions)}
+    for tool_id in sorted(by_tool):
+        print(f"\n{tool_id}", file=out)
+        print(
+            f"  {'rev':>5} {'node':14} {'version':12} {'content':8} {'C/H/M/L':9} {'patches':22} {'C/H/M/L':9}",
+            file=out,
+        )
+        for short, content in sorted(by_tool[tool_id], key=lambda item: order.get(item[0], 0)):
+            revision = revisions.get(short)
+            marks = ("*" if revision and revision.installable else " ") + (
+                "I" if revision and revision.installed else " "
+            )
+            a = content.assessment_at(short)
+            before = a.patch_review.before if a.patch_review else a.review
+            rev = str(revision.rev) if revision and revision.rev is not None else ""
+            row_events = ", ".join(_event_text(e) for e in events.get((tool_id, short), []))
+            print(
+                f"  {rev:>5} {short:12}{marks} {content.version or '':12} {content.expanded_sha256[:8]} "
+                f"{severity_counts(before):9} {_row_states(a):22} {severity_counts(a.review):9} {row_events}",
+                file=out,
+            )
+    for summary in chain.summary:
+        if summary.exposed or summary.fixed_upstream or summary.advisory_fixed_in:
+            print(f"\n{summary.tool_id}:", file=out)
+            if summary.exposed:
+                print(f"  exposed at {', '.join(summary.exposed)}", file=out)
+            for fix in summary.fixed_upstream:
+                print(f"  {fix.rule} ({fix.severity}) fixed upstream at {fix.revision}", file=out)
+            if summary.advisory_fixed_in:
+                print(f"  advisories say fixed in {', '.join(summary.advisory_fixed_in)}", file=out)
+    for error in chain.errors:
+        print(f"{error.revision}: {error.path or ''}\n  ERROR    {error.error}", file=out)
+    for note in chain.notes:
+        print(f"NOTE {note}", file=out)
+
+
+def _event_text(event: ChainEvent) -> str:
+    if event.event in ("finding_introduced", "fixed_upstream"):
+        return f"{event.event} {event.rule} ({event.severity})"
+    if event.last_revision and event.last_revision != event.revision:
+        return f"{event.event} to {event.last_revision}"
+    return event.event
+
+
 __all__ = (
     "finding_line",
+    "print_chain",
     "print_diff",
     "print_scan",
     "print_summary",
+    "severity_counts",
 )

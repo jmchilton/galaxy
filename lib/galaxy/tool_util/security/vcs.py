@@ -125,8 +125,12 @@ def git_archive(repo: str, rev: str, dest: str, subdir: str | None = None) -> st
     Returns the directory holding ``subdir``'s content, under ``dest``.
     """
     pathspec = [subdir.strip("/")] if subdir else []
+    node = git_resolve(repo, rev)
+    if pathspec and not run_git(repo, "ls-tree", node, "--", *pathspec).strip():
+        # The revision deleted the directory, or predates it.
+        return private_dir(os.path.join(dest, *pathspec))
     excludes = [f":(exclude,glob){TEST_DATA}/**", f":(exclude,glob)**/{TEST_DATA}/**"]
-    data = run_git(repo, "archive", "--format=tar", git_resolve(repo, rev), "--", *(pathspec or ["."]), *excludes)
+    data = run_git(repo, "archive", "--format=tar", node, "--", *(pathspec or ["."]), *excludes)
     private_dir(dest)
     with tempfile.TemporaryFile() as fh:
         fh.write(data)
@@ -161,7 +165,7 @@ def hg_command(hg_cmd: str | Sequence[str] | None = None) -> list[str]:
         return hg_cmd.split() if isinstance(hg_cmd, str) else list(hg_cmd)
     if found := shutil.which("hg"):
         return [found]
-    beside = os.path.join(os.path.dirname(os.path.realpath(sys.executable)), "hg")
+    beside = os.path.join(os.path.dirname(sys.executable), "hg")
     if os.access(beside, os.X_OK):
         return [beside]
     raise VcsError("Tool Shed repositories are read with Mercurial: install it, or name it with --hg-cmd")
