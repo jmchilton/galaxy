@@ -132,6 +132,11 @@ class BaseToolSecurityAdminApi(integration_util.IntegrationTestCase):
         assert {"shell-injection", "capability-api-key"} <= {rule["rule"] for rule in overview["rules"]}
         assert "uncheckable-rewrites" in {code["code"] for code in overview["codes"]}
         assert overview["severities"][0] == "critical"
+        assert overview["assessment_format_version"] == 1
+        # The catalogs without the pass over every tool, as a tool's page asks for them.
+        catalogs = self._admin_get("admin/tool_security", summary=False)
+        assert catalogs["summary"] is None
+        assert catalogs["rules"] == overview["rules"] and catalogs["tool_patches"] == overview["tool_patches"]
 
     def test_list_statuses_and_dispositions(self):
         tools = self._tools()
@@ -166,6 +171,7 @@ class BaseToolSecurityAdminApi(integration_util.IntegrationTestCase):
         assert self._tools(status="excluded") == {}
         response = self._get("admin/tool_security/tools", data={"min_severity": "severe"}, admin=True)
         self._assert_status_code_is(response, 400)
+        assert "min_severity" in response.json()["err_msg"]
 
     def test_detail_reviews_before_and_after(self):
         unsafe = self._admin_get("admin/tool_security/tool", tool_id="sec_unsafe")
@@ -177,6 +183,8 @@ class BaseToolSecurityAdminApi(integration_util.IntegrationTestCase):
         assert cleaned["patch_review"]["introduced"] == []
         assert "shell-injection" in {f["rule"] for f in cleaned["patch_review"]["before"]["findings"]}
         assert "shell-injection" not in {f["rule"] for f in cleaned["review"]["findings"]}
+        # The tool file is as it loaded: the review before the patches compares like with like.
+        assert cleaned["notes"] == []
         lowered = self._admin_get("admin/tool_security/tool", tool_id="sec_lowered")
         # Lowered, not cleared.
         assert "nested-interpreter" not in {f["rule"] for f in lowered["patch_review"]["cleared"]}

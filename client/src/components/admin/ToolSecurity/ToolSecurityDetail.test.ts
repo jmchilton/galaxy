@@ -16,8 +16,12 @@ const GUID = "toolshed.example.org/repos/owner/repo/cleaned/1.0";
 
 async function mountDetail(tool: ToolAssessment, props: Record<string, string> = { toolId: tool.tool_id }) {
     const queries: Record<string, string>[] = [];
+    const overviews: Record<string, string>[] = [];
     server.use(
-        http.get("/api/admin/tool_security", ({ response }) => response(200).json(overviewFor("refusing"))),
+        http.get("/api/admin/tool_security", ({ request, response }) => {
+            overviews.push(Object.fromEntries(new URL(request.url).searchParams));
+            return response(200).json({ ...overviewFor("refusing"), summary: null });
+        }),
         http.get("/api/admin/tool_security/tool", ({ request, response }) => {
             queries.push(Object.fromEntries(new URL(request.url).searchParams));
             return response(200).json(tool);
@@ -25,7 +29,7 @@ async function mountDetail(tool: ToolAssessment, props: Record<string, string> =
     );
     const wrapper = mount(ToolSecurityDetail as object, { global: getLocalVue(), props });
     await flushPromises();
-    return { wrapper, queries };
+    return { wrapper, queries, overviews };
 }
 
 const REVIEWED = assessment({
@@ -40,9 +44,13 @@ const REVIEWED = assessment({
 });
 
 describe("ToolSecurityDetail", () => {
-    it("asks for the tool by query, guid and version included", async () => {
-        const { queries } = await mountDetail(assessment({ tool_id: GUID }), { toolId: GUID, toolVersion: "1.0" });
+    it("asks for the tool by query, guid and version included, and for the catalogs without counts", async () => {
+        const { queries, overviews } = await mountDetail(assessment({ tool_id: GUID }), {
+            toolId: GUID,
+            toolVersion: "1.0",
+        });
         expect(queries).toEqual([{ tool_id: GUID, tool_version: "1.0" }]);
+        expect(overviews).toEqual([{ summary: "false" }]);
     });
 
     it("lists findings most severe first, with the rule descriptions from the overview", async () => {

@@ -26,6 +26,7 @@ from galaxy.tool_util.patches.model import (
     UpstreamRef,
 )
 from galaxy.tool_util.security.assessment import (
+    ASSESSMENT_FORMAT_VERSION,
     AssessmentSummary,
     code_catalog,
     CodeDescription,
@@ -53,6 +54,7 @@ from galaxy.tools.static_findings import REVIEW_VERSION
 log = logging.getLogger(__name__)
 
 PatchedFilter = Literal["any", "applied", "mismatch", "none"]
+Severity = Literal["critical", "high", "medium", "low", "info"]
 
 
 class ToolSecurityListQuery(BaseModel):
@@ -61,7 +63,7 @@ class ToolSecurityListQuery(BaseModel):
     status: ReviewStatus | None = None
     disposition: Disposition | None = None
     kind: FindingKind | None = None
-    min_severity: str | None = None
+    min_severity: Severity | None = None
     patched: PatchedFilter | None = None
     has_codes: bool | None = None
     advisories: bool | None = None
@@ -92,8 +94,11 @@ class ToolSecurityOverview(BaseModel):
     # The lowest severity that refuses (refusing) or would refuse (reporting, off).
     severity: str
     review_version: str
+    # The version of the ToolAssessment format the tool endpoints return.
+    assessment_format_version: int
     tool_patches: ToolPatchesOverview | None = None
-    summary: AssessmentSummary
+    # Counts over every loaded tool; None when not asked for.
+    summary: AssessmentSummary | None = None
     rules: list[RuleDescription]
     codes: list[CodeDescription]
     # Every severity, most severe first.
@@ -187,26 +192,26 @@ class ToolSecurityService:
         toolbox, config = self.app.toolbox, self.app.config
         return [assess_loaded_tool(toolbox, tool, config) for tool in iter_loaded_tools(toolbox)]
 
-    def overview(self) -> ToolSecurityOverview:
+    def overview(self, summary: bool = True) -> ToolSecurityOverview:
+        """The mode, collections and catalogs; ``summary`` adds counts, a pass over every loaded tool."""
         config = self.app.config
-        assessments = self._assessments()
+        assessments = self._assessments() if summary else None
         return ToolSecurityOverview(
             mode=review_mode(config),
             severity=config.tool_security_refuse_static_findings_severity,
             review_version=REVIEW_VERSION,
-            tool_patches=self._tool_patches(self.app.tool_patches, assessments),
-            summary=summarize(assessments),
+            assessment_format_version=ASSESSMENT_FORMAT_VERSION,
+            tool_patches=self._tool_patches(self.app.tool_patches),
+            summary=summarize(assessments) if assessments is not None else None,
             rules=rule_catalog(),
             codes=code_catalog(),
             severities=list(reversed(SEVERITIES)),
         )
 
-    def _tool_patches(
-        self, db: ToolPatchDatabase | None, assessments: list[ToolAssessment]
-    ) -> ToolPatchesOverview | None:
+    def _tool_patches(self, db: ToolPatchDatabase | None) -> ToolPatchesOverview | None:
         if db is None:
             return None
-        matched = self._matched_files(assessments)
+        matched = self._matched_files()
         summary = db.collections_summary()
         return ToolPatchesOverview(
             collections=[
@@ -225,22 +230,18 @@ class ToolSecurityService:
             process_state_counts=dict(sorted(db.state_counts().items())),
         )
 
-    @staticmethod
-    def _matched_files(assessments: list[ToolAssessment]) -> dict[tuple[str, str], list[str]]:
+    def _matched_files(self) -> dict[tuple[str, str], list[str]]:
+        """The (collection, path) of each patch file a loaded tool's patch state names, with those tools."""
         matched: dict[tuple[str, str], list[str]] = {}
-        for a in assessments:
-            for state in a.patches:
+        for tool in iter_loaded_tools(self.app.toolbox):
+            for state in tool.patch.states if tool.patch else []:
                 tools = matched.setdefault((state.collection.name, state.path), [])
-                label = f"{a.tool_id} {a.version}" if a.version else a.tool_id
+                label = f"{tool.id} {tool.version}" if tool.version else str(tool.id)
                 if label not in tools:
                     tools.append(label)
         return matched
 
     def tools(self, query: ToolSecurityListQuery) -> list[ToolAssessment]:
-        if query.min_severity is not None and query.min_severity not in SEVERITIES:
-            raise exceptions.RequestParameterInvalidException(
-                f"min_severity must be one of {', '.join(SEVERITIES)}, not '{query.min_severity}'"
-            )
         return [a for a in self._assessments() if _matches(a, query)]
 
     def tool(self, tool_id: str, tool_version: str | None = None) -> ToolAssessment:
@@ -258,7 +259,7 @@ class ToolSecurityService:
         not_found = exceptions.ObjectNotFound(f"No tool patch file {path} of collection {collection} matched a tool.")
         if db is None:
             raise not_found
-        matched = self._matched_files(self._assessments()).get((collection, path))
+        matched = self._matched_files().get((collection, path))
         found = [c for c in db.collections if c.name == collection and path in c.paths()]
         if not matched or not found:
             raise not_found

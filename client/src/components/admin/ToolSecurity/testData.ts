@@ -5,6 +5,7 @@ export function overviewFor(mode: ToolSecurityOverview["mode"], withPatches = tr
         mode,
         severity: "high",
         review_version: "26.1",
+        assessment_format_version: 1,
         tool_patches: withPatches
             ? {
                   collections: [

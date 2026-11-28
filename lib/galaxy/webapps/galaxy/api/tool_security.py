@@ -14,6 +14,7 @@ from galaxy.tool_util.security.assessment import (
 )
 from galaxy.webapps.galaxy.services.tool_security import (
     PatchedFilter,
+    Severity,
     ToolPatchFileView,
     ToolSecurityListQuery,
     ToolSecurityOverview,
@@ -36,11 +37,14 @@ class FastAPIToolSecurity:
         summary="The tool security review mode, tool patch collections and counts over the loaded tools",
         require_admin=True,
     )
-    def overview(self) -> ToolSecurityOverview:
+    def overview(
+        self,
+        summary: bool = Query(True, description="Count the loaded tools by status and disposition (a pass over all)."),
+    ) -> ToolSecurityOverview:
         """Whether tools are reviewed at load and their jobs refused, the configured tool patch collections, counts
         of the loaded tools by review status and disposition, and the descriptions of every rule and uncheckable
         code."""
-        return self.service.overview()
+        return self.service.overview(summary)
 
     @router.get(
         "/api/admin/tool_security/tools",
@@ -52,7 +56,7 @@ class FastAPIToolSecurity:
         status: ReviewStatus | None = Query(None, description="Only tools with this review status."),
         disposition: Disposition | None = Query(None, description="Only tools with a rule of this disposition."),
         kind: FindingKind | None = Query(None, description="Only tools with a finding of this kind."),
-        min_severity: str | None = Query(None, description="Only tools with a finding of this severity or worse."),
+        min_severity: Severity | None = Query(None, description="Only tools with a finding of this severity or worse."),
         patched: PatchedFilter | None = Query(
             None, description="any: a patch file matched; applied, mismatch: a unit in that state; none: unmatched."
         ),

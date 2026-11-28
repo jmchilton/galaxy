@@ -109,7 +109,7 @@ onMounted(async () => {
 </script>
 
 <template>
-    <div aria-labelledby="tool-patches-heading">
+    <section aria-labelledby="tool-patches-heading">
         <h1 id="tool-patches-heading" class="h-lg">Tool Patches</h1>
         <GAlert v-if="errorMessage" variant="danger" show>{{ errorMessage }}</GAlert>
         <GAlert v-if="overview && !tool_patches" variant="info" show data-description="tool-patches-none">
@@ -188,7 +188,7 @@ onMounted(async () => {
             <GAlert v-if="patchFile.error" variant="warning" show>{{ patchFile.error }}</GAlert>
             <p>
                 Kind {{ patchFile.kind
-                }}<span v-if="patchFile.reproducibility"> , reproducibility {{ patchFile.reproducibility }}</span
+                }}<span v-if="patchFile.reproducibility">, reproducibility {{ patchFile.reproducibility }}</span
                 ><span v-if="patchFile.collection_fix">, a fix of the collection with no upstream change</span>. Matched
                 by {{ patchFile.tools.join(", ") }}.
             </p>
@@ -216,5 +216,5 @@ onMounted(async () => {
             </GButton>
             <pre v-if="showRaw" class="mt-2" data-description="tool-patches-raw">{{ patchFile.raw }}</pre>
         </div>
-    </div>
+    </section>
 </template>

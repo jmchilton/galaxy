@@ -62,7 +62,7 @@ async function load() {
     errorMessage.value = null;
     try {
         if (!overview.value) {
-            overview.value = await fetchToolSecurityOverview();
+            overview.value = await fetchToolSecurityOverview(false);
         }
         assessment.value = await fetchToolAssessment(props.toolId, props.toolVersion);
     } catch (e) {
@@ -77,7 +77,7 @@ onMounted(load);
 </script>
 
 <template>
-    <div aria-labelledby="tool-security-detail-heading">
+    <section aria-labelledby="tool-security-detail-heading">
         <h1 id="tool-security-detail-heading" class="h-lg">
             Tool Security Review: {{ assessment?.name || props.toolId }}
         </h1>
@@ -219,5 +219,5 @@ onMounted(load);
                 </ul>
             </div>
         </div>
-    </div>
+    </section>
 </template>

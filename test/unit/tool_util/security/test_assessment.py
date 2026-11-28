@@ -342,4 +342,14 @@ def test_an_exclusion_function_reads_the_patched_source(tmp_path: Path) -> None:
             assess_tool_source(get_tool_source(TOOL), patch_db=db, exclusion=exclusion, detail=detail).exclusion is None
         )
     assert assess_tool_source(get_tool_source(TOOL), exclusion=exclusion).exclusion == "unpatched"
-    assert [state is not None for state in seen] == [True, True, False]
+    # Without detail it is asked before the review, so as not to review a tool it leaves out.
+    assert [state is not None for state in seen] == [True, True, True, False]
+
+
+def test_without_detail_a_tool_left_out_is_not_reviewed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(tool_source: Any) -> Any:
+        raise AssertionError("reviewed a tool the reviews leave out")
+
+    monkeypatch.setattr(assessment_module, "review_tool_source", fail)
+    result = assess_tool_source(get_tool_source(TOOL), exclusion="it is a CWL tool", detail=False)
+    assert (result.status, result.exclusion, result.review) == ("excluded", "it is a CWL tool", None)

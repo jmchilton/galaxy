@@ -38,6 +38,7 @@ from galaxy.tool_util.security.assessment import (
 from galaxy.tool_util.security.patch_review import PatchReview
 from galaxy.tool_util.security.refusal import StaticReview
 from galaxy.tool_util.security.report import Report
+from galaxy.tools.patches import apply_tool_patches
 from galaxy.tools.security_refusal import (
     built_tool_type,
     review_exclusion,
@@ -121,15 +122,20 @@ def assess_loaded_tool(
 ) -> ToolAssessment:
     """The assessment of a loaded tool from what it holds; ``detail`` adds a full review run now.
 
-    Only a stored review of this Galaxy version counts as reviewed: an older one in a read-only store is redone
-    when the tool is materialized. The exclusion is computed only for a tool without a stored review.
+    Only a stored review of this Galaxy version counts as reviewed, and only while tools are reviewed at load:
+    an older one, or one a read-only store kept with reviews off, is redone or dropped when the tool is
+    materialized. The exclusion is computed only for a tool without a stored review. A cached tool's exclusion
+    reads the declared ``tool_type`` of its index entry; a ``<type>`` element that picks another class is seen
+    only on the detail page, which reads the materialized tool.
     """
     if detail:
         tool = toolbox.materialize_tool(tool, reason="detail")
     patch: ToolPatchInfo | None = tool.patch
     stored: StaticReview | None = tool.static_review
     notes = []
-    if stored is not None and stored.version != REVIEW_VERSION:
+    if not reviews_at_load(config):
+        stored = None
+    elif stored is not None and stored.version != REVIEW_VERSION:
         notes.append(f"Its stored review is from Galaxy {stored.version}: it is reviewed again when it next loads.")
         stored = None
     result = assessment(
@@ -178,18 +184,35 @@ def _add_review(result: ToolAssessment, tool: "Tool", config: "GalaxyAppConfigur
         result.codes = review.codes
         result.notes.append(NOT_REVIEWED_AT_LOAD)
     if patched(tool.patch):
-        result.patch_review = _patch_review(result, tool, source, after, config)
+        result.patch_review = _patch_review(result, tool, source, after, config, tool.app.tool_patches)
 
 
 def _patch_review(
-    result: ToolAssessment, tool: "Tool", source: ToolSource, after: Report, config: "GalaxyAppConfiguration"
+    result: ToolAssessment,
+    tool: "Tool",
+    source: ToolSource,
+    after: Report,
+    config: "GalaxyAppConfiguration",
+    db: ToolPatchDatabase | None,
 ) -> PatchReviewModel | None:
     path = tool_path(tool)
-    if path is None or not os.path.isfile(path):
+    if path is None:
+        result.notes.append("The tool has no tool file: there is no review of the tool before its patches.")
+        return None
+    if not os.path.isfile(path):
         result.notes.append(f"The tool file {path} is gone: there is no review of the tool before its patches.")
         return None
     try:
         unpatched = get_tool_source(path, enable_beta_formats=getattr(config, "enable_beta_tool_formats", False))
+        if db is not None:
+            # The file as it is now, patched as at load: when it differs from the source the tool runs, the
+            # file changed since the tool loaded and the comparison below mixes the two.
+            repatched = apply_tool_patches(db, get_tool_source(path), tool.guid, path)
+            if repatched.to_string() != source.to_string():
+                result.notes.append(
+                    f"The tool file {path} changed since the tool loaded: the review before its patches is of the"
+                    " file as it is now."
+                )
         before = review_tool_source(unpatched)
     except Exception as e:
         result.notes.append(f"The review of the tool file before its patches raised {type(e).__name__}: {e}")

@@ -100,6 +100,44 @@ describe("ToolSecurityList", () => {
         expect(wrapper.find('[data-count="refusing"]').text()).toContain("Would refuse");
     });
 
+    it("names the Galaxy version whose analyser made the reviews", async () => {
+        const { wrapper } = await mountList(overviewFor("reporting"));
+        expect(wrapper.find('[data-description="tool-security-review-version"]').text()).toContain("Galaxy 26.1");
+    });
+
+    it("pages a long list", async () => {
+        const many = Array.from({ length: 120 }, (_, i) => assessment({ tool_id: `tool_${i}`, name: `Tool ${i}` }));
+        const { wrapper } = await mountList(overviewFor("refusing"), many);
+        expect(wrapper.findAll("#g-table-tool-security-table tbody tr")).toHaveLength(50);
+        expect(wrapper.find("nav[aria-label='Tool pages']").exists()).toBe(true);
+    });
+
+    it("shows only the answer to the newest filters", async () => {
+        let release: () => void = () => {};
+        const slow = new Promise<void>((resolve) => (release = resolve));
+        server.use(
+            http.get("/api/admin/tool_security", ({ response }) => response(200).json(overviewFor("refusing"))),
+            http.get("/api/admin/tool_security/tools", async ({ request, response }) => {
+                const status = new URL(request.url).searchParams.get("status");
+                if (status === "excluded") {
+                    await slow;
+                    return response(200).json([TOOLS[2]!]);
+                }
+                return response(200).json(status ? [TOOLS[0]!] : TOOLS);
+            }),
+        );
+        const wrapper = mount(ToolSecurityList as object, { global: getLocalVue() });
+        await flushPromises();
+        await wrapper.find('[data-filter="status"]').setValue("excluded");
+        await wrapper.find('[data-filter="status"]').setValue("reviewed");
+        await flushPromises();
+        release();
+        await flushPromises();
+        const rows = wrapper.findAll("#g-table-tool-security-table tbody tr");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.text()).toContain("Unsafe");
+    });
+
     it("says when no tool matches", async () => {
         const { wrapper } = await mountList(overviewFor("off"), []);
         expect(wrapper.find("#g-table-tool-security-table").text()).toContain("No loaded tool matches these filters.");

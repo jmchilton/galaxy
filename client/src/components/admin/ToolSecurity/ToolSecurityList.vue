@@ -16,12 +16,15 @@ import ToolSecurityBadges from "./ToolSecurityBadges.vue";
 import GAlert from "@/components/BaseComponents/GAlert.vue";
 import GCheckbox from "@/components/BaseComponents/GCheckbox.vue";
 import GLink from "@/components/BaseComponents/GLink.vue";
+import GPagination from "@/components/BaseComponents/GPagination.vue";
 import GSelect from "@/components/BaseComponents/GSelect.vue";
 import GTable from "@/components/Common/GTable.vue";
 
 const overview = ref<ToolSecurityOverview | null>(null);
 const tools = ref<ToolAssessment[]>([]);
 const loading = ref(true);
+const currentPage = ref(1);
+const PER_PAGE = 50;
 const errorMessage = ref<string | null>(null);
 
 const filters = reactive({
@@ -99,11 +102,22 @@ function query(): ToolSecurityListQuery {
     return q;
 }
 
+// Only the newest request's answer is shown: filters can change while an older one is on its way.
+let latestRequest = 0;
+
 async function loadTools() {
+    const request = ++latestRequest;
     try {
-        tools.value = await fetchToolAssessments(query());
+        const loaded = await fetchToolAssessments(query());
+        if (request === latestRequest) {
+            tools.value = loaded;
+            currentPage.value = 1;
+            errorMessage.value = null;
+        }
     } catch (e) {
-        errorMessage.value = errorMessageAsString(e);
+        if (request === latestRequest) {
+            errorMessage.value = errorMessageAsString(e);
+        }
     }
 }
 
@@ -120,8 +134,8 @@ watch(filters, loadTools);
 
 onMounted(async () => {
     try {
-        overview.value = await fetchToolSecurityOverview();
-        await loadTools();
+        const [loaded] = await Promise.all([fetchToolSecurityOverview(), loadTools()]);
+        overview.value = loaded;
     } catch (e) {
         errorMessage.value = errorMessageAsString(e);
     } finally {
@@ -131,7 +145,7 @@ onMounted(async () => {
 </script>
 
 <template>
-    <div aria-labelledby="tool-security-heading">
+    <section aria-labelledby="tool-security-heading">
         <h1 id="tool-security-heading" class="h-lg">Tool Security Review</h1>
         <GAlert v-if="errorMessage" variant="danger" show>{{ errorMessage }}</GAlert>
         <div v-if="overview">
@@ -150,6 +164,10 @@ onMounted(async () => {
                     every tool's findings here. Each tool can still be reviewed from its page below.
                 </span>
             </GAlert>
+            <p class="text-muted" data-description="tool-security-review-version">
+                Reviews are of the analyser of Galaxy {{ overview.review_version }}; a review kept by another version is
+                redone when its tool next loads.
+            </p>
             <p class="text-muted">
                 Outstanding findings are those left after every tool patch, on tools the reviews do not leave out. This
                 page is for administrators only: it shows which tools of this server are open.
@@ -214,6 +232,8 @@ onMounted(async () => {
                 :loading="loading"
                 show-empty
                 :empty-state="{ message: 'No loaded tool matches these filters.' }"
+                :per-page="PER_PAGE"
+                :current-page="currentPage"
                 compact>
                 <template v-slot:cell(tool)="{ item }">
                     <GLink
@@ -252,6 +272,13 @@ onMounted(async () => {
                         :value="state.state" />
                 </template>
             </GTable>
+            <GPagination
+                v-if="tools.length > PER_PAGE"
+                v-model="currentPage"
+                class="mt-2"
+                :total-rows="tools.length"
+                :per-page="PER_PAGE"
+                aria-label="Tool pages" />
         </div>
-    </div>
+    </section>
 </template>

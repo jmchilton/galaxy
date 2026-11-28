@@ -287,7 +287,8 @@ def outstanding_advisories(patch: ToolPatchInfo | None) -> list[PatchState]:
 
     An applied or already applied unit fixed what its advisory describes, and a skipped one is for another
     Galaxy release: neither is outstanding. The patch database can describe holes the review cannot see, so a
-    tool with no finding can still have one.
+    tool with no finding can still have one. A mismatched security unit whose file has its own advisory gives two
+    states, the mismatch and the file's advisory, and both are listed.
     """
     if patch is None:
         return []
@@ -401,6 +402,9 @@ def assess_tool_source(
                 patched_source = patch_db.apply_patches(
                     tool_source, guid=guid, tool_path=tool_path, changeset=changeset
                 )
+            if not detail and (reason := exclusion(patched_source) if callable(exclusion) else exclusion):
+                # Nothing of a review is outstanding for a tool the reviews leave out.
+                return assessment(identity, patch=patched_source.patch_state, review=None, exclusion=reason)
             after = review_tool_source(patched_source)
     except Exception as e:
         result = judged(StaticReview(error=type(e).__name__, version=version))

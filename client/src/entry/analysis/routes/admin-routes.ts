@@ -82,16 +82,16 @@ const adminRoutes: RouteRecordRaw[] = [
                 path: "tool_security/tool",
                 component: ToolSecurityDetail,
                 props: (route) => ({
-                    toolId: route.query.tool_id,
-                    toolVersion: route.query.tool_version ?? null,
+                    toolId: String(route.query.tool_id ?? ""),
+                    toolVersion: route.query.tool_version ? String(route.query.tool_version) : null,
                 }),
             },
             {
                 path: "tool_patches",
                 component: ToolPatches,
                 props: (route) => ({
-                    collection: route.query.collection ?? null,
-                    path: route.query.path ?? null,
+                    collection: route.query.collection ? String(route.query.collection) : null,
+                    path: route.query.path ? String(route.query.path) : null,
                 }),
             },
 

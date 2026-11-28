@@ -11,9 +11,9 @@ export type ToolSecurityListQuery = NonNullable<
     GalaxyApiPaths["/api/admin/tool_security/tools"]["get"]["parameters"]["query"]
 >;
 
-/** The review mode, tool patch collections, counts and rule and code descriptions. */
-export async function fetchToolSecurityOverview(): Promise<ToolSecurityOverview> {
-    const { data, error } = await GalaxyApi().GET("/api/admin/tool_security");
+/** The review mode, tool patch collections and rule and code descriptions; with ``summary``, counts over all tools. */
+export async function fetchToolSecurityOverview(summary = true): Promise<ToolSecurityOverview> {
+    const { data, error } = await GalaxyApi().GET("/api/admin/tool_security", { params: { query: { summary } } });
     if (error) {
         rethrowSimple(error);
     }

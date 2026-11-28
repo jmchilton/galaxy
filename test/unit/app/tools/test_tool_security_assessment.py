@@ -187,6 +187,16 @@ class TestLoadedToolAssessment(BaseToolBoxTestCase):
         assert NOT_REVIEWED_AT_LOAD in unsafe.notes
         assert unsafe.patch_review is None
 
+    def test_detail_of_a_tool_whose_file_changed_since_it_loaded(self):
+        self._load(refuse=True)
+        tool = self.toolbox.get_tool("sec_cleaned")
+        unchanged = assess_loaded_tool(self.toolbox, tool, self.app.config, detail=True)
+        assert unchanged.notes == []
+        Path(tool.config_file).write_text(Path(tool.config_file).read_text().replace('name="sec_cleaned"', 'name="x"'))
+        changed = assess_loaded_tool(self.toolbox, tool, self.app.config, detail=True)
+        assert any("changed since the tool loaded" in note for note in changed.notes)
+        assert changed.patch_review is not None
+
     def test_detail_of_a_tool_whose_file_is_gone(self):
         self._load(refuse=True)
         tool = self.toolbox.get_tool("sec_cleaned")
@@ -216,7 +226,7 @@ class TestLoadedToolAssessment(BaseToolBoxTestCase):
             assert from_file.patch_review == loaded.patch_review
 
 
-def test_cached_and_eager_tools_give_the_same_assessment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cached_tools_and_their_files_give_the_same_assessment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Converter discovery needs a datatypes registry; this populate covers two tools.
     monkeypatch.setattr("galaxy.tools.source_store.populator._ensure_datatypes_registry", lambda config: None)
     conf, collection = _write_tools(tmp_path / "tools")
@@ -280,6 +290,14 @@ def test_a_stored_review_is_read_off_the_index_entry() -> None:
     # A stored review means the reviews did not leave the tool out: no exclusion is computed.
     assert (result.status, result.exclusion, result.refused_rules) == ("reviewed", None, ["shell-injection"])
     assert result.codes == ["uncheckable-rewrites"]
+
+
+def test_a_stored_review_counts_only_while_tools_are_reviewed_at_load() -> None:
+    # A read-only store built with reviews, on a server that reviews nothing: the materialized tool drops it.
+    review = StaticReview(severities={"shell-injection": "high"}, version=REVIEW_VERSION)
+    result = _assess(_stub(static_review=review), Config())
+    assert (result.status, result.dispositions) == ("not_reviewed", {})
+    assert _assess(_stub(static_review=review), Config(report=True)).status == "reviewed"
 
 
 def test_a_stored_review_of_another_version_is_not_current() -> None:

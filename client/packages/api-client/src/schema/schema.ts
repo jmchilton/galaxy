@@ -27218,6 +27218,8 @@ export interface components {
         };
         /** ToolSecurityOverview */
         ToolSecurityOverview: {
+            /** Assessment Format Version */
+            assessment_format_version: number;
             /** Codes */
             codes: components["schemas"]["CodeDescription"][];
             /**
@@ -27233,7 +27235,7 @@ export interface components {
             severities: string[];
             /** Severity */
             severity: string;
-            summary: components["schemas"]["AssessmentSummary"];
+            summary?: components["schemas"]["AssessmentSummary"] | null;
             tool_patches?: components["schemas"]["ToolPatchesOverview"] | null;
         };
         /** ToolShedRepositoryRef */
@@ -34855,7 +34857,10 @@ export interface operations {
     };
     overview_api_admin_tool_security_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Count the loaded tools by status and disposition (a pass over all). */
+                summary?: boolean;
+            };
             header?: {
                 /** @description The user ID that will be used to effectively make this API call. Only admins and designated users can make API calls on behalf of other users. */
                 "run-as"?: string | null;
@@ -34950,7 +34955,7 @@ export interface operations {
                 /** @description Only tools with a finding of this kind. */
                 kind?: ("vulnerability" | "capability") | null;
                 /** @description Only tools with a finding of this severity or worse. */
-                min_severity?: string | null;
+                min_severity?: ("critical" | "high" | "medium" | "low" | "info") | null;
                 /** @description any: a patch file matched; applied, mismatch: a unit in that state; none: unmatched. */
                 patched?: ("any" | "applied" | "mismatch" | "none") | null;
                 /** @description Only tools with (or without) uncheckable codes. */
