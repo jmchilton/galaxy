@@ -24,6 +24,8 @@ from galaxy.tool_util.security.assessment import (
     ASSESSMENT_FORMAT_VERSION,
     BELOW_THRESHOLD,
     code_catalog,
+    finding_identity,
+    FindingModel,
     outstanding_advisories,
     outstanding_rules,
     REFUSED,
@@ -38,12 +40,18 @@ from galaxy.tool_util.security.classify import (
     classify,
     Uncheckable,
 )
-from galaxy.tool_util.security.patch_review import report_dict
+from galaxy.tool_util.security.patch_review import (
+    finding_match,
+    report_dict,
+    review_patches,
+)
 from galaxy.tool_util.security.refusal import StaticReview
+from galaxy.tool_util.security.report import sorted_refs
 from galaxy.tool_util.security.rules import (
     Rule,
     VULNERABILITY_RULES,
 )
+from galaxy.tool_util.security.spec import tool_path as spec_tool_path
 from galaxy.tool_util.unittest_utils import functional_test_tool_path
 from galaxy.tool_util.unittest_utils.tool_patches import (
     replace_text_op,
@@ -77,6 +85,7 @@ COMMAND_TOOL = """<tool id="command_value" name="command_value" version="1.0">
 </tool>
 """
 IDENTITY = ToolIdentity(tool_id="cat1", version="1.0")
+RICHER_TOOLS = [spec_tool_path(name) for name in ("stray_quote.xml", "template_code.xml", "reflection_getattr.xml")]
 
 
 def _db(tmp_path: Path, files: dict[str, Any]) -> ToolPatchDatabase:
@@ -317,7 +326,7 @@ def test_tool_assessment_schema_is_versioned() -> None:
     schema = json.dumps(ToolAssessment.model_json_schema(), sort_keys=True)
     assert (ASSESSMENT_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (
         1,
-        "f38426b63582667cbbb042164fbc2e46",
+        "fa32a9a64fab78e1dc4750d7692f9907",
     )
 
 
@@ -353,3 +362,25 @@ def test_without_detail_a_tool_left_out_is_not_reviewed(monkeypatch: pytest.Monk
     monkeypatch.setattr(assessment_module, "review_tool_source", fail)
     result = assess_tool_source(get_tool_source(TOOL), exclusion="it is a CWL tool", detail=False)
     assert (result.status, result.exclusion, result.review) == ("excluded", "it is a CWL tool", None)
+
+
+def test_finding_identity_is_finding_match_on_the_model(tmp_path: Path) -> None:
+    db = _db(tmp_path, {KEY_FILE: CLEANING})
+    reports = [review_tool_source(get_tool_source(path)) for path in [TOOL, *RICHER_TOOLS]]
+    reports.append(review_patches(get_tool_source(TOOL), db).after)
+    findings = [f for report in reports for f in report.findings]
+    assert len(findings) > 3
+    for a in findings:
+        for b in findings:
+            same = finding_identity(FindingModel.of(a)) == finding_identity(FindingModel.of(b))
+            assert same == (finding_match(a) == finding_match(b))
+
+
+def test_finding_models_carry_every_source_ref() -> None:
+    report = review_tool_source(get_tool_source(TOOL))
+    finding = next(f for f in report.findings if f.rule == "shell-injection")
+    model = FindingModel.of(finding)
+    assert [(r.accessor, r.param, r.key) for r in model.refs] == [
+        (r.accessor, r.param, r.key) for r in sorted_refs(finding.refs)
+    ]
+    assert model.refs and FindingModel.model_validate_json(model.model_dump_json()) == model

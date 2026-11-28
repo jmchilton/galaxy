@@ -16,6 +16,7 @@ from collections.abc import (
     Callable,
     Iterable,
 )
+from dataclasses import asdict
 from typing import (
     Final,
     Literal,
@@ -54,8 +55,10 @@ from .patch_review import (
 )
 from .refusal import StaticReview
 from .report import (
+    CAPABILITY,
     Finding,
     Report,
+    sorted_refs,
     VULNERABILITY,
 )
 from .rules import (
@@ -84,6 +87,14 @@ DISPOSITIONS: tuple[Disposition, ...] = (REFUSED, WOULD_REFUSE, BELOW_THRESHOLD)
 FindingKind = Literal["vulnerability", "capability"]
 
 
+class SourceRefModel(BaseModel):
+    """Where a value a finding is about comes from: the input (``cond.param``) and how it is read."""
+
+    accessor: str
+    param: str | None = None
+    key: str | None = None
+
+
 class FindingModel(BaseModel):
     """One finding of a review: a rule, where it is, and which inputs it reads."""
 
@@ -106,6 +117,9 @@ class FindingModel(BaseModel):
     requires: list[str] = []
     # Characters of a value that close or open quotes where it is written.
     closes: list[str] = []
+    # Every source of the value, sorted: with ``rule``, ``location`` and ``context``, what identifies the finding
+    # across a patch or a change of the tool (:func:`finding_identity`).
+    refs: list[SourceRefModel] = []
 
     @classmethod
     def of(cls, finding: Finding) -> FindingModel:
@@ -125,7 +139,25 @@ class FindingModel(BaseModel):
             breakout=sorted(finding.breakout),
             requires=sorted(finding.requires),
             closes=sorted(finding.closes),
+            refs=[SourceRefModel(**asdict(ref)) for ref in sorted_refs(finding.refs)],
         )
+
+
+FindingIdentity = tuple[str, str, str, str | None, tuple[tuple[str, str | None, str | None], ...] | str | None]
+
+
+def finding_identity(finding: FindingModel) -> FindingIdentity:
+    """:func:`~.patch_review.finding_match` of a finding model: what is the same finding before and after a change.
+
+    A finding that moved to another line is the same finding; one that reads another input, or the same input in
+    another way, is not.
+    """
+    kind = VULNERABILITY if finding.kind == "vulnerability" else CAPABILITY
+    where = (finding.rule, kind, finding.location, finding.context)
+    if kind == CAPABILITY:
+        return (*where, finding.message)
+    refs = tuple((ref.accessor, ref.param, ref.key) for ref in finding.refs)
+    return (*where, refs or finding.expr)
 
 
 class UncheckableModel(BaseModel):
@@ -352,6 +384,66 @@ def assessment(
 Exclusion = str | Callable[[ToolSource], str | None] | None
 
 
+def tool_identity(tool_source: ToolSource, *, guid: str | None = None, tool_path: str | None = None) -> ToolIdentity:
+    """The identity of a parsed tool, as offline reports give it (no panel section, no repository)."""
+    return ToolIdentity(
+        tool_id=tool_source.parse_id() or "",
+        version=tool_source.parse_version(),
+        name=tool_source.parse_name(),
+        guid=guid,
+        # As Galaxy names the class it builds a tool without one as.
+        tool_type=tool_source.parse_tool_type() or "default",
+        config_file=tool_path or (str(tool_source.source_path) if tool_source.source_path else None),
+    )
+
+
+def reviewed_assessment(
+    identity: ToolIdentity,
+    after: Report,
+    *,
+    patch: ToolPatchInfo | None = None,
+    patch_review: PatchReview | None = None,
+    exclusion: str | None = None,
+    threshold: str = HIGH,
+    refusing: bool = False,
+    version: str = VERSION,
+    detail: bool = True,
+) -> ToolAssessment:
+    """The assessment of a tool from the review of its patched source, ``after``, which the caller already ran.
+
+    ``patch_review`` is the review before the patches; it is kept only when a patch applied. With ``detail``, the
+    assessment holds both reviews in full.
+    """
+    result = assessment(
+        identity,
+        patch=patch,
+        review=StaticReview.of(after, version),
+        exclusion=exclusion,
+        threshold=threshold,
+        refusing=refusing,
+    )
+    if detail:
+        result.review = review_model(after)
+        result.patch_review = patch_review_model(patch_review) if patch_review and patched(patch) else None
+    return result
+
+
+def failed_assessment(
+    identity: ToolIdentity,
+    error: BaseException,
+    *,
+    patch: ToolPatchInfo | None = None,
+    exclusion: str | None = None,
+    version: str = VERSION,
+) -> ToolAssessment:
+    """The assessment of a tool whose review raised ``error``: ``review_failed``, which refuses nothing."""
+    result = assessment(
+        identity, patch=patch, review=StaticReview(error=type(error).__name__, version=version), exclusion=exclusion
+    )
+    result.notes.append(f"The review raised {type(error).__name__}: {error}")
+    return result
+
+
 def assess_tool_source(
     tool_source: ToolSource,
     *,
@@ -371,50 +463,41 @@ def assess_tool_source(
     review before it. ``guid``, ``tool_path`` and ``changeset`` choose the patch files as
     :meth:`~galaxy.tool_util.patches.ToolPatchDatabase.apply_patches` does. Offline callers have no exclusions
     unless they pass one (Galaxy's are :func:`galaxy.tools.security_refusal.review_exclusion`); a callable gets
-    the patched source.
+    the patched source. Without ``detail``, a tool the exclusion leaves out is not reviewed.
     """
-    identity = ToolIdentity(
-        tool_id=tool_source.parse_id() or "",
-        version=tool_source.parse_version(),
-        name=tool_source.parse_name(),
-        guid=guid,
-        # As Galaxy names the class it builds a tool without one as.
-        tool_type=tool_source.parse_tool_type() or "default",
-        config_file=tool_path or (str(tool_source.source_path) if tool_source.source_path else None),
-    )
+    identity = tool_identity(tool_source, guid=guid, tool_path=tool_path)
     patched_source = tool_source
 
-    def judged(review: StaticReview) -> ToolAssessment:
-        reason = exclusion(patched_source) if callable(exclusion) else exclusion
-        patch = patched_source.patch_state
-        return assessment(
-            identity, patch=patch, review=review, exclusion=reason, threshold=threshold, refusing=refusing
-        )
+    def reason() -> str | None:
+        return exclusion(patched_source) if callable(exclusion) else exclusion
 
-    before: PatchReviewModel | None = None
+    before: PatchReview | None = None
     try:
         if patch_db is not None and detail:
-            reviewed = review_patches(tool_source, patch_db, guid, tool_path=tool_path, changeset=changeset)
-            patched_source, after = reviewed.patched, reviewed.after
-            before = patch_review_model(reviewed) if patched(reviewed.patch) else None
+            before = review_patches(tool_source, patch_db, guid, tool_path=tool_path, changeset=changeset)
+            patched_source, after = before.patched, before.after
         else:
             if patch_db is not None:
                 patched_source = patch_db.apply_patches(
                     tool_source, guid=guid, tool_path=tool_path, changeset=changeset
                 )
-            if not detail and (reason := exclusion(patched_source) if callable(exclusion) else exclusion):
+            if not detail and (excluded := reason()):
                 # Nothing of a review is outstanding for a tool the reviews leave out.
-                return assessment(identity, patch=patched_source.patch_state, review=None, exclusion=reason)
+                return assessment(identity, patch=patched_source.patch_state, review=None, exclusion=excluded)
             after = review_tool_source(patched_source)
     except Exception as e:
-        result = judged(StaticReview(error=type(e).__name__, version=version))
-        result.notes.append(f"The review raised {type(e).__name__}: {e}")
-        return result
-    result = judged(StaticReview.of(after, version))
-    if detail:
-        result.review = review_model(after)
-        result.patch_review = before
-    return result
+        return failed_assessment(identity, e, patch=patched_source.patch_state, exclusion=reason(), version=version)
+    return reviewed_assessment(
+        identity,
+        after,
+        patch=patched_source.patch_state,
+        patch_review=before,
+        exclusion=reason(),
+        threshold=threshold,
+        refusing=refusing,
+        version=version,
+        detail=detail,
+    )
 
 
 def summarize(assessments: Iterable[ToolAssessment]) -> AssessmentSummary:
@@ -445,6 +528,9 @@ __all__ = (
     "AssessmentSummary",
     "assess_tool_source",
     "assessment",
+    "failed_assessment",
+    "finding_identity",
+    "FindingIdentity",
     "CodeDescription",
     "code_catalog",
     "Disposition",
@@ -457,12 +543,15 @@ __all__ = (
     "PatchReviewModel",
     "review_model",
     "ReviewModel",
+    "reviewed_assessment",
     "ReviewStatus",
     "rule_catalog",
     "rule_kind",
     "RuleDescription",
     "summarize",
+    "SourceRefModel",
     "ToolAssessment",
+    "tool_identity",
     "ToolIdentity",
     "ToolShedRepositoryRef",
     "UncheckableModel",

@@ -85,6 +85,7 @@ export function finding(rule: string, severity: string) {
         breakout: [],
         requires: [],
         closes: [],
+        refs: [{ accessor: "element_identifier", param: "input1" }],
     };
 }
 

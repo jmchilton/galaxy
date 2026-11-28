@@ -14471,6 +14471,11 @@ export interface components {
              */
             params: string[];
             /**
+             * Refs
+             * @default []
+             */
+            refs: components["schemas"]["SourceRefModel"][];
+            /**
              * Requires
              * @default []
              */
@@ -24899,6 +24904,18 @@ export interface components {
              * @description URL of the source
              */
             url: string;
+        };
+        /**
+         * SourceRefModel
+         * @description Where a value a finding is about comes from: the input (``cond.param``) and how it is read.
+         */
+        SourceRefModel: {
+            /** Accessor */
+            accessor: string;
+            /** Key */
+            key?: string | null;
+            /** Param */
+            param?: string | null;
         };
         /** SplitUpPairedDataLogEntry */
         SplitUpPairedDataLogEntry: {
