@@ -78,6 +78,9 @@ def refs(report: Report) -> set[SourceRef]:
         # `.unsanitized` of what the sanitized user object reaches is the object as it is stored.
         ("echo '$__user__.unsanitized.addresses'", "", SourceRef(OPAQUE)),
         ("echo '$__user__.email.unsanitized'", "", SourceRef(OPAQUE)),
+        ("echo '${userEmail.unsanitized}'", "", SourceRef(OPAQUE)),
+        ("echo '${dbkey.unsanitized}'", "", SourceRef(OPAQUE)),
+        ("echo ${__user_name__.split()[0]}", UNSANITIZED, SourceRef(SPECIAL, None, "__user_name__")),
         ("echo '${opts.adv.deep.element_identifier}'", "", SourceRef(ELEMENT_IDENTIFIER, "opts.adv.deep")),
         ("#for $r in $rows\necho '${r.label.value}'\n#end for", "", SourceRef(RAW, "rows.label")),
     ],

@@ -36,7 +36,9 @@ from .charsets import (
 from .nodes import (
     Collection,
     Data,
+    namespace_string,
     Opaque,
+    SanitizedOpaque,
     Special,
     User,
     USER_ACCOUNT_ATTRIBUTES,
@@ -123,7 +125,8 @@ class Model:
         if name not in self._job_parameters:
             chars = default_chars(self.sanitize)
             value = tainted(chars, source(f"job parameter ${name}, which is not a tool input", SPECIAL, key=name))
-            self._job_parameters[name] = Opaque(f"${name}", value)
+            wrapper = SanitizedOpaque if self.sanitize else Opaque
+            self._job_parameters[name] = wrapper(f"${name}", value)
         return AV(nodes=(self._job_parameters[name],))
 
     def sources(self, names: frozenset[str], looked_up: frozenset[str]) -> list[SourceRef]:
@@ -435,12 +438,10 @@ def build_model(
     for name in _SAFE_SPECIALS:
         model.specials[name] = Special(name)
         if keeps_undeclared_job_parameters and name in REPLACEABLE_SPECIALS:
-            chars = default_chars(tool_sanitize)
             text = f"${name}, which a job parameter of a tool that keeps all its job parameters replaces"
-            model.specials[name] = Special(name, value=tainted(chars, source(text, SPECIAL, key=name)))
+            model.specials[name] = namespace_string(name, name, tool_sanitize, text)
     for name in _USER_SPECIALS:
-        chars = default_chars(tool_sanitize)
-        model.specials[name] = Special(name, value=tainted(chars, source(f"${name}", SPECIAL, key=name)))
+        model.specials[name] = namespace_string(name, name, tool_sanitize)
 
     model.specials["__user__"] = User(sanitize=tool_sanitize)
     model.specials["__app__"] = Special("__app__", opaque=CLEAN)

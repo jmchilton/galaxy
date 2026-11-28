@@ -267,6 +267,30 @@ user:
   username: a;b|c && d
 ```
 
+#### user_special_method_sanitize_off
+
+With the tool's sanitizer off, a string method of `$__user_name__` gives the name as it is stored, which the job check reads.
+
+Tool `user_special_method_unquoted.xml`:
+
+```
+echo ${__user_name__.lower()} > '$out'
+```
+
+Refused
+
+```
+user:
+  username: a;touch harm-marker
+```
+
+Runs
+
+```
+user:
+  username: someone
+```
+
 #### conditional_selector_by_subscript_keeps_its_case
 
 Where the subscript test picks the case whose parameter is text, its raw value can close the quotes.
@@ -2500,6 +2524,39 @@ config:
   when_unsure: log
 ```
 
+#### user_specials_unsanitized
+
+`.unsanitized` of `$__user_email__` or `$__user_name__` is the value as it is stored, past the sanitizer. No check reads it from the job's user, so the job is refused whatever its values.
+
+Tool `user_special_unsanitized.xml`:
+
+```
+echo '${__user_email__.unsanitized}' '${__user_name__.unsanitized}' > '$out'
+```
+
+Refused
+
+```
+user:
+  username: a';touch harm-marker;'
+```
+
+Refused
+
+```
+user:
+  email: a';touch harm-marker;'
+```
+
+Runs
+
+```
+user:
+  username: someone
+config:
+  when_unsure: log
+```
+
 #### user_attribute_python_code
 
 A string the user object reaches is sanitized, but written as Python code a sanitized value can still call functions. No check can read it from the job's user, so the job is refused whatever its values.
@@ -2853,6 +2910,45 @@ config:
   when_unsure: log
 ```
 
+#### request_parameters_unsanitized
+
+`.unsanitized` of a request parameter is the value as it was sent, past the sanitizer. No check reads it, so the job is refused whatever its values.
+
+Tool `request_parameters_unsanitized.xml`:
+
+```
+echo '${__galaxy_url__.unsanitized}' '${organism.unsanitized}' > '$out'
+```
+
+Refused
+
+```
+inputs:
+  word: a
+  __galaxy_url__: a';touch harm-marker;'
+  organism: b
+```
+
+Refused
+
+```
+inputs:
+  word: a
+  __galaxy_url__: http://localhost:8080
+  organism: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: a
+  __galaxy_url__: http://localhost:8080
+  organism: b
+config:
+  when_unsure: log
+```
+
 ### `uncheckable-strict-check-error`
 
 The strict check itself failed (a bug), so none of the job's values could be checked.
@@ -3137,6 +3233,30 @@ Runs
 ```
 user:
   username: a';touch harm-marker;'
+```
+
+#### user_specials_sanitized
+
+`$__user_email__` and `$__user_name__` are sanitized like any other value of a tool that sanitizes, so they cannot close their single quotes.
+
+Tool `user_special_single_quoted.xml`:
+
+```
+echo '$__user_email__' '$__user_name__' > '$out'
+```
+
+Runs
+
+```
+user:
+  username: a';touch harm-marker;'
+```
+
+Runs
+
+```
+user:
+  email: a';touch harm-marker;'
 ```
 
 #### repr_python_literal
@@ -3526,6 +3646,25 @@ user:
     spec|label: a';touch harm-marker;'
 ```
 
+#### request_parameters_sanitized
+
+In a tool that keeps all its job parameters and sanitizes, a request parameter, also one named like a value Galaxy sets, is sanitized like any other value, so it cannot close its single quotes.
+
+Tool `request_parameters_single_quoted.xml`:
+
+```
+echo '$__galaxy_url__' '$organism' > '$out'
+```
+
+Runs
+
+```
+inputs:
+  word: a
+  __galaxy_url__: a';touch harm-marker;'
+  organism: a';touch harm-marker;'
+```
+
 #### getvar_self_sanitized
 
 The same read of a text value Galaxy sanitizes cannot leave its quotes.
@@ -3665,7 +3804,7 @@ inputs:
 
 Reads Galaxy's database objects (`.unsanitized`, `.dataset`, `.creating_job`, ...): names, metadata and parameters as users set them, without the sanitizer.
 
-Refused cases with it: `raw_dataset_model`, `raw_dataset_history`, `user_preferences_items_unsanitized`, `user_preferences_copy_unsanitized`.
+Refused cases with it: `user_specials_unsanitized`, `raw_dataset_model`, `raw_dataset_history`, `user_preferences_items_unsanitized`, `user_preferences_copy_unsanitized`, `request_parameters_unsanitized`.
 
 #### `app-access`
 

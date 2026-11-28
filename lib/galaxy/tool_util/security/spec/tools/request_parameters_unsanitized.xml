@@ -1,0 +1,10 @@
+<tool id="spec_request_parameters_unsanitized" name="Request parameters past their sanitizer" version="1.0" profile="24.0">
+    <description>writes request parameters of a tool that keeps all its job parameters as they were sent</description>
+    <command><![CDATA[echo '${__galaxy_url__.unsanitized}' '${organism.unsanitized}' > '$out']]></command>
+    <inputs check_values="false">
+        <param name="word" type="text" value="a"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

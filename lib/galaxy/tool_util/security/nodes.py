@@ -485,6 +485,30 @@ def _sanitized_user_string(path: str, text: AV) -> AV:
     return AV(nodes=(Value(path, "user", as_text=text, as_raw=_USER_OBJECT, wrapped=False),))
 
 
+def namespace_string(path: str, key: str, sanitize: bool, description: str = "") -> Value:
+    """A string Galaxy puts into the namespace before it sanitizes it (``$__user_email__``), which the job check
+    reads as the special ``key``.
+
+    Unless the tool turns the sanitizer off, Galaxy wraps it in the default sanitizer: its string methods give the
+    sanitized text, and `.unsanitized` the value as it is stored, which no check reads.
+    """
+    text = tainted(default_chars(sanitize), source(description or f"${key}", SPECIAL, key=key))
+    raw = tainted(PROBE, source(f"${key} as it is stored (not sanitized)", OPAQUE)) if sanitize else text
+    return Value(path, "user", as_text=text, as_raw=raw, wrapped=False)
+
+
+@dataclass(eq=False)
+class SanitizedOpaque(Opaque):
+    """An object Galaxy wraps in the default sanitizer: what it reaches is ``value``, and `.unsanitized` of it the
+    object as it is stored, which no check reads."""
+
+    def attr(self, name: str) -> AV | None:
+        if name == "unsanitized":
+            raw = tainted(PROBE, source(f"{self.path} as it is stored (not sanitized)", OPAQUE))
+            return AV(nodes=(Opaque(f"{self.path}.unsanitized", raw),))
+        return super().attr(name)
+
+
 @dataclass(eq=False)
 class User(Node):
     """``$__user__``: the user's model object. Its preferences are the user's to set.
@@ -505,9 +529,7 @@ class User(Node):
                 return AV(nodes=(UserPreferences(path),))
             return AV(nodes=(UserPreferences(path, _USER_OBJECT, sanitize=False),))
         if name in USER_ACCOUNT_ATTRIBUTES:
-            key = USER_ACCOUNT_ATTRIBUTES[name]
-            text = tainted(default_chars(self.sanitize), source(f"${key}", SPECIAL, key=key))
-            return _sanitized_user_string(f"{self.path}.{name}", text) if self.sanitize else text
+            return AV(nodes=(namespace_string(f"{self.path}.{name}", USER_ACCOUNT_ATTRIBUTES[name], self.sanitize),))
         if self.sanitize and name != "unsanitized":
             return sanitized_user_object(f"{self.path}.{name}")
         return AV(nodes=(Opaque(f"{self.path}.{name}", _USER_OBJECT),))

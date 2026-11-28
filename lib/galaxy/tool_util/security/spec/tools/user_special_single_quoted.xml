@@ -1,0 +1,8 @@
+<tool id="spec_user_special_single_quoted" name="Account values in single quotes" version="1.0" profile="24.0">
+    <description>writes the user's email and name</description>
+    <command><![CDATA[echo '$__user_email__' '$__user_name__' > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

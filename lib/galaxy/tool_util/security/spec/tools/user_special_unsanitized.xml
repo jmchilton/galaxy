@@ -1,0 +1,8 @@
+<tool id="spec_user_special_unsanitized" name="Account values past their sanitizer" version="1.0" profile="24.0">
+    <description>writes the user's email and name as they are stored</description>
+    <command><![CDATA[echo '${__user_email__.unsanitized}' '${__user_name__.unsanitized}' > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

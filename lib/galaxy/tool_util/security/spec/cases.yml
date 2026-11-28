@@ -385,6 +385,74 @@ user_account_sanitize_off:
       harm: true
       expect: {rejected: false}
 
+user_specials_sanitized:
+  doc: >-
+    `$__user_email__` and `$__user_name__` are sanitized like any other value of a tool that sanitizes, so they
+    cannot close their single quotes.
+  tool: user_special_single_quoted.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, accessor: special}
+  green:
+    - user: {username: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+    - user: {email: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+
+user_specials_unsanitized:
+  doc: >-
+    `.unsanitized` of `$__user_email__` or `$__user_name__` is the value as it is stored, past the sanitizer. No
+    check reads it from the job's user, so the job is refused whatever its values.
+  tool: user_special_unsanitized.xml
+  code: uncheckable-untraced-value
+  review:
+    patterns: [model-access]
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: opaque, checkable: false}
+  red:
+    - user: {username: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        codes: [uncheckable-template-code, uncheckable-untraced-value]
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+    - user: {email: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        codes: [uncheckable-template-code, uncheckable-untraced-value]
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+  green:
+    - config: {when_unsure: log}
+      user: {username: someone}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-template-code, uncheckable-untraced-value]}
+
+user_special_method_sanitize_off:
+  doc: >-
+    With the tool's sanitizer off, a string method of `$__user_name__` gives the name as it is stored, which the
+    job check reads.
+  tool: user_special_method_unquoted.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: special, key: __user_name__, checkable: true}
+  red:
+    - user: {username: "a;touch harm-marker"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["your user name contains the characters"]
+  green:
+    - user: {username: someone}
+      harm: true
+      expect: {rejected: false}
+
 user_attribute_python_code:
   doc: >-
     A string the user object reaches is sanitized, but written as Python code a sanitized value can still call
@@ -2343,6 +2411,48 @@ galaxy_url_replaced:
     - inputs: {word: a, __galaxy_url__: "http://localhost:8080"}
       harm: true
       expect: {rejected: false}
+
+request_parameters_sanitized:
+  doc: >-
+    In a tool that keeps all its job parameters and sanitizes, a request parameter, also one named like a value
+    Galaxy sets, is sanitized like any other value, so it cannot close its single quotes.
+  tool: request_parameters_single_quoted.xml
+  review:
+    serious_rules: []
+  green:
+    - inputs: {word: a, __galaxy_url__: "a';touch harm-marker;'", organism: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+
+request_parameters_unsanitized:
+  doc: >-
+    `.unsanitized` of a request parameter is the value as it was sent, past the sanitizer. No check reads it, so
+    the job is refused whatever its values.
+  tool: request_parameters_unsanitized.xml
+  code: uncheckable-untraced-value
+  review:
+    patterns: [model-access]
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: opaque, checkable: false}
+  red:
+    - inputs: {word: a, __galaxy_url__: "a';touch harm-marker;'", organism: b}
+      harm: true
+      expect:
+        rejected: true
+        codes: [uncheckable-template-code, uncheckable-untraced-value]
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+    - inputs: {word: a, __galaxy_url__: "http://localhost:8080", organism: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        codes: [uncheckable-template-code, uncheckable-untraced-value]
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+  green:
+    - config: {when_unsure: log}
+      inputs: {word: a, __galaxy_url__: "http://localhost:8080", organism: b}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-template-code, uncheckable-untraced-value]}
 
 getvar_request_parameter:
   doc: >-

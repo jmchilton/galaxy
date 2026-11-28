@@ -1,0 +1,10 @@
+<tool id="spec_request_parameters_single_quoted" name="Request parameters in single quotes" version="1.0" profile="24.0">
+    <description>writes request parameters of a tool that keeps all its job parameters</description>
+    <command><![CDATA[echo '$__galaxy_url__' '$organism' > '$out']]></command>
+    <inputs check_values="false">
+        <param name="word" type="text" value="a"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
