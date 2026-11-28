@@ -12,9 +12,6 @@ reasons:
   feature_under_test: >-
     The tool exists to test what the review flags: a template that doesn't compile, a name the
     template doesn't bind, or a command that reads Galaxy's inputs JSON back through a configfile.
-  file_named_by_test: >-
-    The tool writes a file under a name the test passes in a text parameter. A slash in the name can
-    reach outside the job directory, but only the test chooses the name.
   color_value: >-
     A color parameter's value. Galaxy checks color values against a color pattern on every execution
     path since afa302dc95d; the review reads them as unsanitized text.
@@ -49,7 +46,6 @@ findings:
   - {tool: implicit_default_conds.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
   - {tool: job_properties.xml, rule: path-traversal, severity: medium, count: 2, reason: collection_output_element}
   - {tool: job_properties.xml, rule: option-injection, severity: low, count: 2, reason: collection_output_element}
-  - {tool: legacy_home_probe.xml, rule: path-traversal, severity: medium, count: 1, reason: file_named_by_test}
   - {tool: metadata.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
   - {tool: metadata_bam.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
   - {tool: model_attributes.xml, rule: shell-injection, severity: high, count: 2, reason: user_object}

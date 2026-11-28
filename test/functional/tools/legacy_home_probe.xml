@@ -7,7 +7,16 @@ touch "\$HOME/$probe_name" &&
 echo "\$HOME" > '$home'
     ]]></command>
     <inputs>
-        <param name="probe_name" type="text" />
+        <param name="probe_name" type="text">
+            <!-- The probe writes in $HOME by design; one path segment keeps it there (no / or ~). -->
+            <sanitizer invalid_char="_">
+                <valid initial="string.ascii_letters,string.digits">
+                    <add value="_" />
+                    <add value="-" />
+                    <add value="." />
+                </valid>
+            </sanitizer>
+        </param>
     </inputs>
     <outputs>
         <data name="home" format="txt" />
