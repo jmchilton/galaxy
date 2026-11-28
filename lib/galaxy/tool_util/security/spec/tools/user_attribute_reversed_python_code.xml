@@ -1,0 +1,14 @@
+<tool id="spec_user_attribute_reversed_python_code" name="Reversed user addresses as Python code" version="1.0" profile="24.0">
+    <description>reverses the user's addresses and writes the first as code of a Python configfile</description>
+    <command><![CDATA[python3 '$script' > '$out']]></command>
+    <configfiles>
+        <configfile name="script"><![CDATA[#set $addresses = $__user__.addresses
+#silent $addresses.reverse()
+print($addresses[0].desc)
+]]></configfile>
+    </configfiles>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

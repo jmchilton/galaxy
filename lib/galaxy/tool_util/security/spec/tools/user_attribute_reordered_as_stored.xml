@@ -1,0 +1,13 @@
+<tool id="spec_user_attribute_reordered_as_stored" name="User addresses reordered as stored" version="1.0" profile="24.0">
+    <description>reverses the stored addresses of the user and writes the first as code of a Python configfile</description>
+    <command><![CDATA[python3 '$script' > '$out']]></command>
+    <configfiles>
+        <configfile name="script"><![CDATA[#silent $__user__.unsanitized.addresses.reverse()
+print($__user__.addresses[0].desc)
+]]></configfile>
+    </configfiles>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

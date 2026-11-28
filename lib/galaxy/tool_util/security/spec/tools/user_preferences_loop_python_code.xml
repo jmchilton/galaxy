@@ -1,0 +1,15 @@
+<tool id="spec_user_preferences_loop_python_code" name="Every user preference as Python code" version="1.0" profile="24.0">
+    <description>writes every preference the user set, and its name, as code of a Python configfile</description>
+    <command><![CDATA[python3 '$script' > '$out']]></command>
+    <configfiles>
+        <configfile name="script"><![CDATA[#for $name in $__user__.extra_preferences
+print(${__user__.extra_preferences[$name]})
+print($name)
+#end for
+]]></configfile>
+    </configfiles>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

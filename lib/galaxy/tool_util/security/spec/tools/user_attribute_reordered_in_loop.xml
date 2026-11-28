@@ -1,0 +1,16 @@
+<tool id="spec_user_attribute_reordered_in_loop" name="User addresses reordered in a loop" version="1.0" profile="24.0">
+    <description>writes the first address of the user as code of a Python configfile in a loop that reverses them</description>
+    <command><![CDATA[python3 '$script' > '$out']]></command>
+    <configfiles>
+        <configfile name="script"><![CDATA[#set $addresses = $__user__.addresses
+#for $i in range(2)
+print($addresses[0].desc)
+#silent $addresses.reverse()
+#end for
+]]></configfile>
+    </configfiles>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

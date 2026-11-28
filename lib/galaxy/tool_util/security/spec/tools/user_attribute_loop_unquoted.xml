@@ -1,0 +1,13 @@
+<tool id="spec_user_attribute_loop_unquoted" name="Every user address, unquoted" version="1.0" profile="24.0">
+    <description>writes every address the user set, unquoted</description>
+    <command><![CDATA[
+#for $address in $__user__.addresses
+echo $address.desc >> '$out' &&
+#end for
+true
+    ]]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

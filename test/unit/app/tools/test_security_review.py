@@ -771,7 +771,8 @@ def test_content_that_cannot_be_read_counts_as_every_character(app, tmp_path):
 
 
 USER_PREFERENCE = """<tool id="user_preference" name="User preference" version="1.0" profile="24.0">
-  <command><![CDATA[echo "${__user__.extra_preferences.get('account|name', '')}" > '$out']]></command>
+  <command><![CDATA[echo "${__user__.extra_preferences['account|name']}" > '$out']]></command>
+  <options sanitize="false"/>
   <inputs/>
   <outputs><data name="out" format="txt"/></outputs>
 </tool>

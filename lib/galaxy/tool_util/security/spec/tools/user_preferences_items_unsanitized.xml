@@ -1,0 +1,13 @@
+<tool id="spec_user_preferences_items_unsanitized" name="Every user preference past its sanitizer" version="1.0" profile="24.0">
+    <description>writes every preference the user set as it is stored</description>
+    <command><![CDATA[
+#for $name, $value in $__user__.extra_preferences.items()
+echo '$value.unsanitized' >> '$out' &&
+#end for
+true
+    ]]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

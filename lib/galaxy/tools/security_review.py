@@ -411,7 +411,7 @@ class ToolSecurityReviewer:
                     [RefusalCode.UNCHECKABLE_WHEN_UNSURE],
                 )
             return
-        if no_plain := _no_plain_value(report):
+        if no_plain := _no_plain_value(report, self.level):
             codes = sorted({code.value for code, _ in no_plain})
             why = [text for _, text in no_plain]
             log.warning(
@@ -496,7 +496,9 @@ def find_violations(report: Report, param_dict: dict[str, Any], level: str = COD
         if ref not in chars_by_ref:
             chars: set[str] = set()
             escapes_template = False
-            for value in source_values(ref, param_dict):
+            # Any preference or any metadata element (key=None) of a finding is each one the job has.
+            values = (value for each in _expanded(ref, param_dict) for value in source_values(each, param_dict))
+            for value in values:
                 chars.update(value)
                 chars.update(marks(value))
                 escapes_template = escapes_template or (len(value) - len(value.rstrip("\\"))) % 2 == 1
@@ -600,7 +602,10 @@ def source_values(ref: SourceRef, param_dict: dict[str, Any]) -> Iterator[str]:
             yield str(value)
         return
     if ref.accessor == USER_PREFERENCE:
-        if ref.key and (value := _preferences(param_dict).get(ref.key)) is not None:
+        if ref.key is None:
+            # Any preference (each one the job has, see _expanded) or the name of one, which a loop reads.
+            yield from (str(name) for name in _preferences(param_dict))
+        elif (value := _preferences(param_dict).get(ref.key)) is not None:
             yield str(value)
         return
     for value in _resolve(param_dict, ref.param_path):
@@ -743,7 +748,7 @@ def _describe(ref: SourceRef) -> str:
     if ref.accessor == SPECIAL:
         return _ACCOUNT_DESCRIPTIONS.get(ref.key or "", f"the job parameter '{ref.key}'")
     if ref.accessor == USER_PREFERENCE:
-        return f"your preference '{ref.key}'"
+        return f"your preference '{ref.key}'" if ref.key else "one of your preferences"
     if ref.accessor in (DATASET_ATTRIBUTE, RAW_DATASET_ATTRIBUTE):
         what = "the name" if ref.key == "name" else f"the {ref.key}"
         return f"{what} of a dataset of input '{ref.param}'"
@@ -752,8 +757,9 @@ def _describe(ref: SourceRef) -> str:
     return f"{_DESCRIPTIONS.get(ref.accessor, 'the value of')} input '{ref.param}'"
 
 
-def _no_plain_value(report: Optional[Report]) -> list[tuple[RefusalCode, str]]:
-    """Why no value counts as plain for a tool: the strict check refuses its jobs outright."""
+def _no_plain_value(report: Optional[Report], level: str = CODE) -> list[tuple[RefusalCode, str]]:
+    """Why no value counts as plain for a tool at the enforcement ``level``: the strict check refuses its jobs
+    outright."""
     if report is None:
         return [(RefusalCode.UNCHECKABLE_REVIEW_FAILED, "nothing is known about what its templates do")]
     why = []
@@ -793,8 +799,9 @@ def _no_plain_value(report: Optional[Report]) -> list[tuple[RefusalCode, str]]:
             )
         )
     # The strict check reads the sources of a template, and an opaque value of no input has none.
+    refused = serious + [f for f in enforced_findings(report, level) if f not in serious]
     if untraced := sorted(
-        {f.location for f in serious if any(ref.accessor == OPAQUE and ref.param is None for ref in f.refs)}
+        {f.location for f in refused if any(ref.accessor == OPAQUE and ref.param is None for ref in f.refs)}
     ):
         why.append(
             (
@@ -846,7 +853,8 @@ def strict_harm(value: str, level: str = CODE) -> frozenset[str]:
 
 
 def _expanded(ref: SourceRef, param_dict: dict[str, Any]) -> Iterator[SourceRef]:
-    """The source, or for any metadata element or any preference (``key=None``) each one the job has."""
+    """The source, or for any metadata element or any preference (``key=None``) each one the job has, and for any
+    preference the names of the preferences too."""
     if ref.accessor == METADATA and ref.key is None:
         keys: dict[str, None] = {}
         for value in _resolve(param_dict, ref.param_path):
@@ -856,6 +864,7 @@ def _expanded(ref: SourceRef, param_dict: dict[str, Any]) -> Iterator[SourceRef]
                 keys.update(dict.fromkeys(key for key in spec if not isinstance(spec[key].param, FileParameter)))
         yield from (SourceRef(METADATA, ref.param, key) for key in keys)
     elif ref.accessor == USER_PREFERENCE and ref.key is None:
+        yield ref
         yield from (SourceRef(USER_PREFERENCE, key=key) for key in _preferences(param_dict))
     else:
         yield ref

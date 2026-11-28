@@ -442,6 +442,6 @@ def build_model(
         chars = default_chars(tool_sanitize)
         model.specials[name] = Special(name, value=tainted(chars, source(f"${name}", SPECIAL, key=name)))
 
-    model.specials["__user__"] = User()
+    model.specials["__user__"] = User(sanitize=tool_sanitize)
     model.specials["__app__"] = Special("__app__", opaque=CLEAN)
     return model

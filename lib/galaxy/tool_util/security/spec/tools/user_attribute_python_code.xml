@@ -1,0 +1,13 @@
+<tool id="spec_user_attribute_python_code" name="User attribute as Python code" version="1.0" profile="24.0">
+    <description>writes an address the user set as code of a Python configfile</description>
+    <command><![CDATA[python3 '$script' > '$out']]></command>
+    <configfiles>
+        <configfile name="script"><![CDATA[label = $__user__.addresses[0].desc
+print(label)
+]]></configfile>
+    </configfiles>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -1,0 +1,8 @@
+<tool id="spec_user_object_unsanitized_attribute" name="User object past its sanitizer" version="1.0" profile="24.0">
+    <description>writes a preference of the user object as it is stored</description>
+    <command><![CDATA[echo '${__user__.unsanitized.extra_preferences["spec|label"]}' > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

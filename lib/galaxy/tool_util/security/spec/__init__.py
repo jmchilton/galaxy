@@ -71,6 +71,8 @@ class UserContext(_Model):
     email: str = "user@example.org"
     username: str = "user"
     preferences: Dict[str, str] = {}
+    # The descriptions of the user's addresses, in order.
+    addresses: List[str] = []
 
 
 class ReviewConfig(_Model):
@@ -237,6 +239,7 @@ def _slots(job: JobCase, with_user: bool) -> Iterator[str]:
     if with_user:
         yield "user.email"
         yield "user.username"
+        yield from (f"user.addresses.{index}" for index in range(len(job.user.addresses)))
 
 
 def _dataset_slots(path: str, dataset: DatasetContext) -> Iterator[str]:
@@ -252,6 +255,8 @@ def _set(job: JobCase, slot: str, payload: str) -> None:
         job.inputs[rest] = payload
     elif kind == "preferences":
         job.user.preferences[rest] = payload
+    elif kind == "user" and rest.startswith("addresses."):
+        job.user.addresses[int(rest.partition(".")[2])] = payload
     elif kind == "user":
         # An email address keeps its domain.
         setattr(job.user, rest, f"{payload}@example.org" if rest == "email" else payload)

@@ -243,6 +243,30 @@ user:
     label: a;b|c && d
 ```
 
+#### user_account_sanitize_off
+
+With the tool's sanitizer off, the email and name of the user object are written as they are stored, and the job check reads them as `$__user_email__` and `$__user_name__`.
+
+Tool `user_account_sanitize_off.xml`:
+
+```
+echo '$__user__.email' '$__user__.username' > '$out'
+```
+
+Refused
+
+```
+user:
+  username: a';touch harm-marker;'
+```
+
+Runs: Command characters stay inside the quotes when no quote closes them.
+
+```
+user:
+  username: a;b|c && d
+```
+
 #### conditional_selector_by_subscript_keeps_its_case
 
 Where the subscript test picks the case whose parameter is text, its raw value can close the quotes.
@@ -1176,6 +1200,40 @@ Runs: Without a backslash the value stays inside the shell's single quotes.
 ```
 inputs:
   p: hello world
+```
+
+#### user_preferences_loop_python_code
+
+Read in a loop, a preference and its name are sanitized, and written as Python code they can still call functions. The job check reads every preference of the job's user and every name of one.
+
+Tool `user_preferences_loop_python_code.xml`:
+
+```
+python3 '$script' > '$out'
+```
+
+Refused
+
+```
+user:
+  preferences:
+    '1': open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))
+```
+
+Refused
+
+```
+user:
+  preferences:
+    open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119)): '1'
+```
+
+Runs: Numbers are plain Python.
+
+```
+user:
+  preferences:
+    '1': '2'
 ```
 
 ### `stray-quote`
@@ -2412,17 +2470,311 @@ config:
 
 ### `uncheckable-untraced-value`
 
-The templates write a value the review cannot trace to one input or preference (the user object read in a loop, a conditional built at run time), so no check sees it.
+The templates write a value the review cannot trace to one input or preference (what the user object reaches beyond the account and the preferences, the user object read in a loop, a conditional built at run time), so no check sees it. This applies wherever the value's finding is enforced, not only at the code level.
+
+#### user_attribute_sanitize_off
+
+With the tool's sanitizer off, the strings of the user object are written as the user set them. An address is no value the job check reads, so the job is refused whatever its values.
+
+Tool `user_attribute_sanitize_off.xml`:
+
+```
+echo '$__user__.addresses[0].desc' > '$out'
+```
+
+Refused
+
+```
+user:
+  addresses:
+  - a';touch harm-marker;'
+```
+
+Runs
+
+```
+user:
+  addresses:
+  - home
+config:
+  when_unsure: log
+```
+
+#### user_attribute_python_code
+
+A string the user object reaches is sanitized, but written as Python code a sanitized value can still call functions. No check can read it from the job's user, so the job is refused whatever its values.
+
+Tool `user_attribute_python_code.xml`:
+
+```
+python3 '$script' > '$out'
+```
+
+Refused
+
+```
+user:
+  addresses:
+  - open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))
+```
+
+Runs
+
+```
+user:
+  addresses:
+  - '12'
+config:
+  when_unsure: log
+```
+
+#### user_attribute_unquoted
+
+Unquoted, a sanitized string of the user object still splits into words, and no check can read it: from `enforce_data` on, where its finding is enforced, the job is refused whatever its values.
+
+Tool `user_attribute_unquoted.xml`:
+
+```
+echo $__user__.addresses[0].desc > '$out'
+```
+
+Refused
+
+```
+user:
+  addresses:
+  - -n home
+config:
+  mode: enforce_all
+```
+
+Runs: `enforce_code` does not refuse words.
+
+```
+user:
+  addresses:
+  - -n home
+```
+
+#### user_attribute_loop_untraced
+
+A loop over what the user object reaches reads sanitized strings no check can read from the job's user: the job is refused whatever its values.
+
+Tool `user_attribute_loop_python_code.xml`:
+
+```
+python3 '$script' > '$out'
+```
+
+Refused
+
+```
+user:
+  addresses:
+  - open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))
+```
+
+Runs
+
+```
+user:
+  addresses:
+  - '12'
+config:
+  when_unsure: log
+```
+
+#### user_attribute_loop_unquoted
+
+Unquoted in a loop over the user's addresses, a sanitized address still splits into words, and no check can read it: from `enforce_data` on, where its finding is enforced, the job is refused whatever its values.
+
+Tool `user_attribute_loop_unquoted.xml`:
+
+```
+#for $address in $__user__.addresses
+echo $address.desc >> '$out' &&
+#end for
+true
+```
+
+Refused
+
+```
+user:
+  addresses:
+  - -n home
+config:
+  mode: enforce_all
+```
+
+Runs
+
+```
+user:
+  addresses:
+  - -n home
+config:
+  mode: enforce_all
+  when_unsure: log
+```
+
+#### user_attribute_reversed
+
+A list of the user object that the template reorders in place still holds sanitized strings no check can read: the job is refused whatever its values.
+
+Tool `user_attribute_reversed_python_code.xml`:
+
+```
+python3 '$script' > '$out'
+```
+
+Refused: The user's last address is the first one of the reversed list.
+
+```
+user:
+  addresses:
+  - open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))
+  - '12'
+```
+
+Runs
+
+```
+user:
+  addresses:
+  - '12'
+  - '13'
+config:
+  when_unsure: log
+```
+
+#### user_attribute_reordered_in_loop
+
+A loop that reads an address of the user and then reverses the list reads another address in its next pass. What the user object reaches is untraced: the job is refused whatever its values.
+
+Tool `user_attribute_reordered_in_loop.xml`:
+
+```
+python3 '$script' > '$out'
+```
+
+Refused: The user's last address is the first one of the list, the other one is first once it is reversed.
+
+```
+user:
+  addresses:
+  - open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))
+  - '12'
+```
+
+Runs
+
+```
+user:
+  addresses:
+  - '12'
+  - '13'
+config:
+  when_unsure: log
+```
+
+#### user_attribute_reordered_by_function
+
+A function the template passes the user's addresses to can reorder them in place. What the user object reaches is untraced: the job is refused whatever its values.
+
+Tool `user_attribute_reordered_by_function.xml`:
+
+```
+python3 '$script' > '$out'
+```
+
+Refused: The user's last address is the first one of the list, the other one is first once it is reversed.
+
+```
+user:
+  addresses:
+  - open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))
+  - '12'
+```
+
+Runs
+
+```
+user:
+  addresses:
+  - '12'
+  - '13'
+config:
+  when_unsure: log
+```
+
+#### user_attribute_reordered_as_stored
+
+Reordering the stored addresses through `.unsanitized` reorders what a later read of the user object gives. What the user object reaches is untraced: the job is refused whatever its values.
+
+Tool `user_attribute_reordered_as_stored.xml`:
+
+```
+python3 '$script' > '$out'
+```
+
+Refused: The user's last address is the first one of the list, the other one is first once it is reversed.
+
+```
+user:
+  addresses:
+  - open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))
+  - '12'
+```
+
+Runs
+
+```
+user:
+  addresses:
+  - '12'
+  - '13'
+config:
+  when_unsure: log
+```
 
 #### untraced_value
 
-A preference read in a loop, by a name the template computes, cannot be traced to one preference, so no check sees its value. Galaxy sanitizes it here, but the job is refused whatever its values.
+`.unsanitized` of what a template reads from the user object is the object as it is stored, past the sanitizer. What it reaches cannot be traced to one value, so no check sees it, and the job is refused whatever its values.
 
-Tool `user_preferences_loop.xml`:
+Tool `user_object_unsanitized_attribute.xml`:
 
 ```
-#for $name in $__user__.extra_preferences
-echo '${__user__.extra_preferences[$name]}' >> '$out' &&
+echo '${__user__.unsanitized.extra_preferences["spec|label"]}' > '$out'
+```
+
+Refused
+
+```
+user:
+  preferences:
+    spec|label: a';touch harm-marker;'
+```
+
+Runs
+
+```
+user:
+  preferences:
+    spec|label: hello
+config:
+  when_unsure: log
+```
+
+#### user_preferences_items_unsanitized
+
+`.unsanitized` of a preference read in a loop over `.items()` is the preference as it is stored, past the sanitizer, and no check sees it: the job is refused whatever its values.
+
+Tool `user_preferences_items_unsanitized.xml`:
+
+```
+#for $name, $value in $__user__.extra_preferences.items()
+echo '$value.unsanitized' >> '$out' &&
 #end for
 true
 ```
@@ -2432,7 +2784,7 @@ Refused
 ```
 user:
   preferences:
-    spec|label: hello
+    spec|label: a';touch harm-marker;'
 ```
 
 Runs
@@ -2440,7 +2792,63 @@ Runs
 ```
 user:
   preferences:
+    spec|label: hello
+config:
+  when_unsure: log
+```
+
+#### user_preferences_copy_unsanitized
+
+What a method of the user object gives is wrapped in the sanitizer too, and `.unsanitized` of what it reaches is that object as it is stored, past the sanitizer: no check sees it, and the job is refused whatever its values.
+
+Tool `user_preferences_copy_unsanitized.xml`:
+
+```
+echo '${__user__.extra_preferences.copy()["spec|label"].unsanitized}' > '$out'
+```
+
+Refused
+
+```
+user:
+  preferences:
     spec|label: a';touch harm-marker;'
+```
+
+Runs
+
+```
+user:
+  preferences:
+    spec|label: hello
+config:
+  when_unsure: log
+```
+
+#### user_preferences_set_item
+
+A value the template sets into the preferences is whatever it sets, as it is, not a preference the user set: what the template reads from them then is untraced, and the job is refused whatever its values.
+
+Tool `user_preferences_set_item.xml`:
+
+```
+#set $preferences = $__user__.extra_preferences
+#set $preferences["spec|label"] = $word
+echo '${preferences["spec|label"]}' > '$out'
+```
+
+Refused
+
+```
+inputs:
+  word: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: hello
 config:
   when_unsure: log
 ```
@@ -2680,7 +3088,7 @@ datasets:
 
 #### user_preference_stays_quoted
 
-Unless the tool turns the sanitizer off, Galaxy sanitizes what a template reads from the user object, preferences included. The review counts a preference as written as the user set it; the job check reads it as the template does, so this job runs.
+Unless the tool turns the sanitizer off, Galaxy sanitizes what a template reads from the user object, preferences included, so a preference cannot close its single quotes.
 
 Tool `user_preference.xml`:
 
@@ -2694,6 +3102,41 @@ Runs
 user:
   preferences:
     spec|label: a';touch harm-marker;'
+```
+
+#### user_attribute_sanitized
+
+The strings of the user object are sanitized like any other value of a tool that sanitizes, so an address cannot close its single quotes.
+
+Tool `user_attribute_single_quoted.xml`:
+
+```
+echo '$__user__.addresses[0].desc' > '$out'
+```
+
+Runs
+
+```
+user:
+  addresses:
+  - a';touch harm-marker;'
+```
+
+#### user_account_sanitized
+
+The email and name of the user object are sanitized like `$__user_email__` and `$__user_name__`.
+
+Tool `user_account_single_quoted.xml`:
+
+```
+echo '$__user__.email' '$__user__.username' > '$out'
+```
+
+Runs
+
+```
+user:
+  username: a';touch harm-marker;'
 ```
 
 #### repr_python_literal
@@ -3062,6 +3505,27 @@ config:
   mode: enforce_data
 ```
 
+#### user_preferences_loop_sanitized
+
+A preference read in a loop, by a name the template computes, is sanitized too, so the job runs whatever the preferences hold.
+
+Tool `user_preferences_loop.xml`:
+
+```
+#for $name in $__user__.extra_preferences
+echo '${__user__.extra_preferences[$name]}' >> '$out' &&
+#end for
+true
+```
+
+Runs
+
+```
+user:
+  preferences:
+    spec|label: a';touch harm-marker;'
+```
+
 #### getvar_self_sanitized
 
 The same read of a text value Galaxy sanitizes cannot leave its quotes.
@@ -3165,7 +3629,7 @@ inputs:
 
 Reads Galaxy's database objects (`.unsanitized`, `.dataset`, `.creating_job`, ...): names, metadata and parameters as users set them, without the sanitizer.
 
-Refused cases with it: `raw_dataset_model`, `raw_dataset_history`.
+Refused cases with it: `raw_dataset_model`, `raw_dataset_history`, `user_preferences_items_unsanitized`, `user_preferences_copy_unsanitized`.
 
 #### `app-access`
 
@@ -3212,7 +3676,7 @@ Runs
 
 Reads the user object with the sanitizer off. A preference read by its name is checked; anything else read from the user object is not.
 
-Refused cases with it: `user_preference_shell_injection`, `user_object_unsanitized`.
+Refused cases with it: `user_preference_shell_injection`, `user_attribute_sanitize_off`, `user_account_sanitize_off`, `user_object_unsanitized`.
 
 #### `file-access`
 

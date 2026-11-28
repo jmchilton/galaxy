@@ -228,6 +228,7 @@ class SpecJobRunner:
             self.app.model.session.add(user)
             self._users[key] = user
         user.preferences["extra_user_preferences"] = json.dumps(job_case.user.preferences)
+        user.addresses = [_address(desc) for desc in job_case.user.addresses]
         return user
 
     def _hda(
@@ -275,6 +276,12 @@ class SpecJobRunner:
         )
         self.app.model.session.add(hdca)
         return hdca
+
+
+def _address(desc: str) -> model.UserAddress:
+    return model.UserAddress(
+        desc=desc, name="spec", address="spec", city="spec", state="spec", postal_code="0", country="spec"
+    )
 
 
 def _broken(*args, **kwds):

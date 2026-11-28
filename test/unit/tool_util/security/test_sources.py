@@ -72,7 +72,12 @@ def refs(report: Report) -> set[SourceRef]:
         ("echo '$input.unsanitized.metadata.get('x')'", "", SourceRef(OPAQUE, "input")),
         ("echo '$__user__.username'", "", SourceRef(SPECIAL, None, "__user_name__")),
         ("echo '$__user__.email'", "", SourceRef(SPECIAL, None, "__user_email__")),
-        ("echo '$__user__.addresses'", "", SourceRef(OPAQUE)),
+        # What the sanitized user object reaches is sanitized, and no check can read it.
+        ("echo '$__user__.addresses[0].desc'", "", SourceRef(OPAQUE)),
+        ("echo '$__user__.addresses'", UNSANITIZED, SourceRef(OPAQUE)),
+        # `.unsanitized` of what the sanitized user object reaches is the object as it is stored.
+        ("echo '$__user__.unsanitized.addresses'", "", SourceRef(OPAQUE)),
+        ("echo '$__user__.email.unsanitized'", "", SourceRef(OPAQUE)),
         ("echo '${opts.adv.deep.element_identifier}'", "", SourceRef(ELEMENT_IDENTIFIER, "opts.adv.deep")),
         ("#for $r in $rows\necho '${r.label.value}'\n#end for", "", SourceRef(RAW, "rows.label")),
     ],
@@ -796,7 +801,8 @@ def test_escaped_quote_stays_in_the_word_of_a_nested_program(tmp_path, command):
 
 
 def test_user_preference_is_checkable(tmp_path):
-    finding = high(review(tmp_path, """echo "${__user__.extra_preferences.get('account|name', '')}" """))
+    command = """echo "${__user__.extra_preferences.get('account|name', '')}" """
+    finding = high(review(tmp_path, command, extra=UNSANITIZED))
     assert finding.refs == (SourceRef(USER_PREFERENCE, None, "account|name"),)
     assert finding.checkable
 

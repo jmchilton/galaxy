@@ -1,0 +1,8 @@
+<tool id="spec_user_attribute_unquoted" name="Unquoted user attribute" version="1.0" profile="24.0">
+    <description>writes an address the user set, unquoted</description>
+    <command><![CDATA[echo $__user__.addresses[0].desc > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

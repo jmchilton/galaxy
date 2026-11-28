@@ -356,6 +356,10 @@ class Node:
     def element(self) -> AV | None:
         return None
 
+    def called(self) -> AV | None:
+        """What calling the node gives; None when it is as trustworthy as the node."""
+        return None
+
     def sources(self, names: frozenset[str]) -> Iterator[SourceRef]:
         """The user-controlled sources the node can give a template that mentions ``names``."""
         return iter(())
@@ -563,6 +567,15 @@ def gets_attribute(receiver: AV, args: list[AV], keywords: list[AV], nodes: list
     return attribute(receiver, name) if isinstance(name, str) else None
 
 
+# Methods that add to a list, set or dict in place.
+MUTATORS = frozenset(
+    (
+        "append extend add insert update setdefault appendleft extendleft symmetric_difference_update __setitem__"
+        " __iadd__ __ior__ __ixor__"
+    ).split()
+)
+# Methods that reorder or take away the items of a list, dict, set or deque in place.
+REORDERS = frozenset("reverse sort pop popitem remove discard clear rotate __delitem__".split())
 # Methods of the dict a conditional or a section is, which reach its parameters by name.
 GROUP_DICT_METHODS = frozenset(("get", "values", "items", "keys"))
 # Every method of the dict a conditional or a section is: the read ones above, and those that change or copy it.

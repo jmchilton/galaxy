@@ -1,0 +1,8 @@
+<tool id="spec_user_account_single_quoted" name="User account in single quotes" version="1.0" profile="24.0">
+    <description>writes the user's email and name from the user object</description>
+    <command><![CDATA[echo '$__user__.email' '$__user__.username' > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

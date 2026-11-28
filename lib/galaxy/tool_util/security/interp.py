@@ -72,8 +72,10 @@ from .values import (
     introduced,
     join,
     joins_arguments,
+    MUTATORS,
     raw,
     recording,
+    REORDERS,
     REPR_PUNCTUATION,
     shell_escaping,
     stringify,
@@ -90,12 +92,6 @@ class _BudgetExceeded(Exception):
     pass
 
 
-MUTATORS = frozenset(
-    (
-        "append extend add insert update setdefault appendleft extendleft symmetric_difference_update __setitem__"
-        " __iadd__ __ior__ __ixor__"
-    ).split()
-)
 # Mutators whose argument is a collection of the new items.
 _EXTENDERS = frozenset(
     ("extend", "update", "extendleft", "symmetric_difference_update", "__iadd__", "__ior__", "__ixor__")
@@ -311,8 +307,6 @@ def _breakout(
 _STRING_FUNCTIONS = frozenset(("str", "unicode", "repr", "format", "basestring"))
 _CONTAINER_FUNCTIONS = frozenset(("list", "tuple", "set", "frozenset", "sorted", "reversed", "iter", "next"))
 _NONE_METHODS = frozenset(("reverse", "sort", "clear", "remove"))
-# Methods that reorder or take away the items of a list, dict, set or deque in place.
-REORDERS = frozenset("reverse sort pop popitem remove discard clear rotate __delitem__".split())
 # str methods whose result keeps the escaping of the text when their literal arguments hold no quote.
 _ESCAPE_KEEPING_METHODS = frozenset(
     ("strip", "lstrip", "rstrip", "replace", "lower", "upper", "title", "capitalize", "casefold")
@@ -975,6 +969,13 @@ class TemplateAnalysis:
             return self.block(stmt.finalbody, out, env)
         if isinstance(stmt, ast.With):
             return self.block(stmt.body, states, env)
+        if isinstance(stmt, ast.Delete):
+            for target in stmt.targets:
+                if isinstance(target, ast.Subscript):
+                    # `#del a[0]` is `a.__delitem__(0)`.
+                    attribute(self.ev(target.value, env), "__delitem__")
+                    self._unorder(target.value, env)
+            return states
         if isinstance(stmt, ast.Return) and stmt.value is not None and self._returns:
             self._returns[-1].append(self.ev(stmt.value, env))
         return states
@@ -1185,8 +1186,11 @@ class TemplateAnalysis:
                 env.assured = env.assured | {key}
                 for narrowed in _keys_of(env.local, key):
                     del env.local[narrowed]
-            elif name := self._local_name(base, env):
-                env.assign(name, AV(elem=join(value, self.ev(target.slice, env))), weak=True)
+            else:
+                # `#set a[k] = v` is `a.__setitem__(k, v)`.
+                attribute(self.ev(base, env), "__setitem__")
+                if name := self._local_name(base, env):
+                    env.assign(name, AV(elem=join(value, self.ev(target.slice, env))), weak=True)
 
     # -- writes --------------------------------------------------------------------------------
 
@@ -2042,8 +2046,11 @@ class TemplateAnalysis:
             # A function the analysis does not know can turn the value into anything.
             self._introduce(contents(value))
         if callee.nodes:
-            # Calling an attribute of an opaque object: the result is as trustworthy as the object.
-            return join(stringify(callee), *(contents(a) for a in args))
+            # Calling an attribute of an opaque object: the result is as trustworthy as the object, or what
+            # the object says calling it gives.
+            results = [node.called() for node in callee.nodes]
+            uncalled = dataclasses.replace(callee, nodes=tuple(n for n, r in zip(callee.nodes, results) if r is None))
+            return join(stringify(uncalled), *(r for r in results if r is not None), *(contents(a) for a in args))
         return join(*(contents(a) for a in args + keywords))
 
     def _unorder(self, target: ast.expr | None, env: Env) -> None:

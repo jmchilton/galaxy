@@ -272,13 +272,12 @@ dataset_content_shell_injection:
 user_preference_stays_quoted:
   doc: >-
     Unless the tool turns the sanitizer off, Galaxy sanitizes what a template reads from the user object,
-    preferences included. The review counts a preference as written as the user set it; the job check reads
-    it as the template does, so this job runs.
+    preferences included, so a preference cannot close its single quotes.
   tool: user_preference.xml
   review:
-    serious_rules: [shell-injection]
-    findings:
-      - {rule: shell-injection, accessor: user_preference, key: "spec|label", checkable: true}
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, accessor: user_preference}
   green:
     - user: {preferences: {"spec|label": "a';touch harm-marker;'"}}
       harm: true
@@ -312,6 +311,256 @@ user_preference_shell_injection:
       user: {preferences: {"spec|label": "a;b|c && d", label: "a;b|c && d"}}
       harm: true
       expect: {rejected: false}
+
+user_attribute_sanitized:
+  doc: >-
+    The strings of the user object are sanitized like any other value of a tool that sanitizes, so an
+    address cannot close its single quotes.
+  tool: user_attribute_single_quoted.xml
+  review:
+    serious_rules: []
+  green:
+    - user: {addresses: ["a';touch harm-marker;'"]}
+      harm: true
+      expect: {rejected: false}
+
+user_attribute_sanitize_off:
+  doc: >-
+    With the tool's sanitizer off, the strings of the user object are written as the user set them. An
+    address is no value the job check reads, so the job is refused whatever its values.
+  tool: user_attribute_sanitize_off.xml
+  code: uncheckable-untraced-value
+  review:
+    patterns: [user-object]
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, accessor: opaque, checkable: false}
+  red:
+    - user: {addresses: ["a';touch harm-marker;'"]}
+      harm: true
+      expect:
+        rejected: true
+        codes: [uncheckable-template-code, uncheckable-untraced-value]
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+  green:
+    - config: {when_unsure: log}
+      user: {addresses: [home]}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-template-code, uncheckable-untraced-value]}
+
+user_account_sanitized:
+  doc: >-
+    The email and name of the user object are sanitized like `$__user_email__` and `$__user_name__`.
+  tool: user_account_single_quoted.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, accessor: special}
+  green:
+    - user: {username: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+
+user_account_sanitize_off:
+  doc: >-
+    With the tool's sanitizer off, the email and name of the user object are written as they are stored,
+    and the job check reads them as `$__user_email__` and `$__user_name__`.
+  tool: user_account_sanitize_off.xml
+  code: shell-injection
+  review:
+    patterns: [user-object]
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, accessor: special, key: __user_email__, checkable: true}
+      - {rule: shell-injection, accessor: special, key: __user_name__, checkable: true}
+  red:
+    - user: {username: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["your user name contains the characters [' ;]"]
+  green:
+    - doc: Command characters stay inside the quotes when no quote closes them.
+      user: {username: "a;b|c && d"}
+      harm: true
+      expect: {rejected: false}
+
+user_attribute_python_code:
+  doc: >-
+    A string the user object reaches is sanitized, but written as Python code a sanitized value can still call
+    functions. No check can read it from the job's user, so the job is refused whatever its values.
+  tool: user_attribute_python_code.xml
+  code: uncheckable-untraced-value
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, severity: high, location: "configfile:script", accessor: opaque,
+         checkable: false}
+  red:
+    - user: {addresses: ["open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))"]}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["it writes values it cannot trace to an input (configfile:script)"]
+  green:
+    - config: {when_unsure: log}
+      user: {addresses: ["12"]}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-untraced-value]}
+
+user_attribute_unquoted:
+  doc: >-
+    Unquoted, a sanitized string of the user object still splits into words, and no check can read it: from
+    `enforce_data` on, where its finding is enforced, the job is refused whatever its values.
+  tool: user_attribute_unquoted.xml
+  code: uncheckable-untraced-value
+  review:
+    findings:
+      - {rule: argument-injection, severity: medium, accessor: opaque, checkable: false}
+  red:
+    - config: {mode: enforce_all}
+      user: {addresses: ["-n home"]}
+      expect:
+        rejected: true
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+  green:
+    - doc: "`enforce_code` does not refuse words."
+      user: {addresses: ["-n home"]}
+      expect: {rejected: false}
+
+user_attribute_loop_untraced:
+  doc: >-
+    A loop over what the user object reaches reads sanitized strings no check can read from the job's user: the
+    job is refused whatever its values.
+  tool: user_attribute_loop_python_code.xml
+  code: uncheckable-untraced-value
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, location: "configfile:script", accessor: opaque, checkable: false}
+  red:
+    - user: {addresses: ["open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))"]}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["it writes values it cannot trace to an input (configfile:script)"]
+  green:
+    - config: {when_unsure: log}
+      user: {addresses: ["12"]}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-untraced-value]}
+
+user_attribute_loop_unquoted:
+  doc: >-
+    Unquoted in a loop over the user's addresses, a sanitized address still splits into words, and no check
+    can read it: from `enforce_data` on, where its finding is enforced, the job is refused whatever its values.
+  tool: user_attribute_loop_unquoted.xml
+  code: uncheckable-untraced-value
+  review:
+    findings:
+      - {rule: argument-injection, severity: medium, accessor: opaque, checkable: false}
+  red:
+    - config: {mode: enforce_all}
+      user: {addresses: ["-n home"]}
+      expect:
+        rejected: true
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+  green:
+    - config: {mode: enforce_all, when_unsure: log}
+      user: {addresses: ["-n home"]}
+      expect: {rejected: false, warns: [uncheckable-untraced-value]}
+
+user_attribute_reversed:
+  doc: >-
+    A list of the user object that the template reorders in place still holds sanitized strings no check can
+    read: the job is refused whatever its values.
+  tool: user_attribute_reversed_python_code.xml
+  code: uncheckable-untraced-value
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, location: "configfile:script", accessor: opaque, checkable: false}
+  red:
+    - doc: The user's last address is the first one of the reversed list.
+      user: {addresses: ["open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))", "12"]}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["it writes values it cannot trace to an input (configfile:script)"]
+  green:
+    - config: {when_unsure: log}
+      user: {addresses: ["12", "13"]}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-untraced-value]}
+
+user_attribute_reordered_in_loop:
+  doc: >-
+    A loop that reads an address of the user and then reverses the list reads another address in its next
+    pass. What the user object reaches is untraced: the job is refused whatever its values.
+  tool: user_attribute_reordered_in_loop.xml
+  code: uncheckable-untraced-value
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, location: "configfile:script", accessor: opaque, checkable: false}
+  red:
+    - doc: The user's last address is the first one of the list, the other one is first once it is reversed.
+      user: {addresses: ["open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))", "12"]}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["it writes values it cannot trace to an input (configfile:script)"]
+  green:
+    - config: {when_unsure: log}
+      user: {addresses: ["12", "13"]}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-untraced-value]}
+
+user_attribute_reordered_by_function:
+  doc: >-
+    A function the template passes the user's addresses to can reorder them in place. What the user object
+    reaches is untraced: the job is refused whatever its values.
+  tool: user_attribute_reordered_by_function.xml
+  code: uncheckable-untraced-value
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, location: "configfile:script", accessor: opaque, checkable: false}
+  red:
+    - doc: The user's last address is the first one of the list, the other one is first once it is reversed.
+      user: {addresses: ["open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))", "12"]}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["it writes values it cannot trace to an input (configfile:script)"]
+  green:
+    - config: {when_unsure: log}
+      user: {addresses: ["12", "13"]}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-untraced-value]}
+
+user_attribute_reordered_as_stored:
+  doc: >-
+    Reordering the stored addresses through `.unsanitized` reorders what a later read of the user object
+    gives. What the user object reaches is untraced: the job is refused whatever its values.
+  tool: user_attribute_reordered_as_stored.xml
+  code: uncheckable-untraced-value
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, location: "configfile:script", accessor: opaque, checkable: false}
+  red:
+    - doc: The user's last address is the first one of the list, the other one is first once it is reversed.
+      user: {addresses: ["open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))", "12"]}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["it writes values it cannot trace to an input (configfile:script)"]
+  green:
+    - config: {when_unsure: log}
+      user: {addresses: ["12", "13"]}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-untraced-value]}
 
 stray_quote:
   doc: >-
@@ -1671,19 +1920,129 @@ user_object_unsanitized:
 
 untraced_value:
   doc: >-
-    A preference read in a loop, by a name the template computes, cannot be traced to one preference, so no
-    check sees its value. Galaxy sanitizes it here, but the job is refused whatever its values.
-  tool: user_preferences_loop.xml
+    `.unsanitized` of what a template reads from the user object is the object as it is stored, past the
+    sanitizer. What it reaches cannot be traced to one value, so no check sees it, and the job is refused
+    whatever its values.
+  tool: user_object_unsanitized_attribute.xml
   code: uncheckable-untraced-value
   review:
     findings:
       - {rule: shell-injection, accessor: opaque, checkable: false}
   red:
-    - user: {preferences: {"spec|label": "hello"}}
+    - user: {preferences: {"spec|label": "a';touch harm-marker;'"}}
+      harm: true
       expect: {rejected: true, message_contains: ["it writes values it cannot trace to an input (command)"]}
   green:
     - config: {when_unsure: log}
-      user: {preferences: {"spec|label": "a';touch harm-marker;'"}}
+      user: {preferences: {"spec|label": "hello"}}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-untraced-value]}
+
+user_preferences_loop_sanitized:
+  doc: >-
+    A preference read in a loop, by a name the template computes, is sanitized too, so the job runs
+    whatever the preferences hold.
+  tool: user_preferences_loop.xml
+  review:
+    serious_rules: []
+  green:
+    - user: {preferences: {"spec|label": "a';touch harm-marker;'"}}
+      harm: true
+      expect: {rejected: false}
+
+user_preferences_loop_python_code:
+  doc: >-
+    Read in a loop, a preference and its name are sanitized, and written as Python code they can still call
+    functions. The job check reads every preference of the job's user and every name of one.
+  tool: user_preferences_loop_python_code.xml
+  code: configfile-injection
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, severity: high, location: "configfile:script", accessor: user_preference,
+         checkable: true}
+  red:
+    - user: {preferences: {"1": "open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))"}}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["one of your preferences contains the characters [( )]"]
+    - user: {preferences: {"open(chr(104)+chr(97)+chr(114)+chr(109)+chr(45)+chr(109)+chr(97)+chr(114)+chr(107)+chr(101)+chr(114),chr(119))": "1"}}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["one of your preferences contains the characters [( )]"]
+  green:
+    - doc: Numbers are plain Python.
+      user: {preferences: {"1": "2"}}
+      harm: true
+      expect: {rejected: false}
+
+user_preferences_items_unsanitized:
+  doc: >-
+    `.unsanitized` of a preference read in a loop over `.items()` is the preference as it is stored, past the
+    sanitizer, and no check sees it: the job is refused whatever its values.
+  tool: user_preferences_items_unsanitized.xml
+  code: uncheckable-untraced-value
+  review:
+    patterns: [model-access]
+    findings:
+      - {rule: shell-injection, accessor: opaque, checkable: false}
+  red:
+    - user: {preferences: {"spec|label": "a';touch harm-marker;'"}}
+      harm: true
+      expect:
+        rejected: true
+        codes: [uncheckable-template-code, uncheckable-untraced-value]
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+  green:
+    - config: {when_unsure: log}
+      user: {preferences: {"spec|label": "hello"}}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-template-code, uncheckable-untraced-value]}
+
+user_preferences_copy_unsanitized:
+  doc: >-
+    What a method of the user object gives is wrapped in the sanitizer too, and `.unsanitized` of what it reaches
+    is that object as it is stored, past the sanitizer: no check sees it, and the job is refused whatever its
+    values.
+  tool: user_preferences_copy_unsanitized.xml
+  code: uncheckable-untraced-value
+  review:
+    patterns: [model-access]
+    findings:
+      - {rule: shell-injection, accessor: opaque, checkable: false}
+  red:
+    - user: {preferences: {"spec|label": "a';touch harm-marker;'"}}
+      harm: true
+      expect:
+        rejected: true
+        codes: [uncheckable-template-code, uncheckable-untraced-value]
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+  green:
+    - config: {when_unsure: log}
+      user: {preferences: {"spec|label": "hello"}}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-template-code, uncheckable-untraced-value]}
+
+user_preferences_set_item:
+  doc: >-
+    A value the template sets into the preferences is whatever it sets, as it is, not a preference the user set:
+    what the template reads from them then is untraced, and the job is refused whatever its values.
+  tool: user_preferences_set_item.xml
+  code: uncheckable-untraced-value
+  review:
+    findings:
+      - {rule: shell-injection, accessor: opaque, checkable: false}
+  red:
+    - inputs: {word: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["it writes values it cannot trace to an input (command)"]
+  green:
+    - config: {when_unsure: log}
+      inputs: {word: hello}
       harm: true
       expect: {rejected: false, warns: [uncheckable-untraced-value]}
 

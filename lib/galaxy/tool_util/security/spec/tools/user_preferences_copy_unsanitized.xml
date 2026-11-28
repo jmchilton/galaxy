@@ -1,0 +1,8 @@
+<tool id="spec_user_preferences_copy_unsanitized" name="Copied user preference past its sanitizer" version="1.0" profile="24.0">
+    <description>writes a preference of a copy of the user's preferences as it is stored</description>
+    <command><![CDATA[echo '${__user__.extra_preferences.copy()["spec|label"].unsanitized}' > '$out']]></command>
+    <inputs/>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

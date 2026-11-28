@@ -15,7 +15,7 @@ is pure. Its body reads only:
   (:data:`PURE_NAMES`), where the template binds no local or import of that name.
 
 It changes nothing: no ``:=``, no method that adds to its object, reorders it or takes from it in place
-(:data:`~.interp.MUTATORS`, :data:`~.interp.REORDERS`), no attribute that starts with ``_``, no comprehension
+(:data:`~.values.MUTATORS`, :data:`~.values.REORDERS`), no attribute that starts with ``_``, no comprehension
 target but names. A lambda in it follows the same rules. The defaults of the lambda's own arguments are evaluated
 where the lambda is made, as the analysis reads them, and can be anything.
 
@@ -42,9 +42,7 @@ from collections.abc import (
 from typing import Callable
 
 from .interp import (
-    MUTATORS,
     PY_NAMES,
-    REORDERS,
     TEMPLATE_NAMES,
 )
 from .template import (
@@ -53,6 +51,10 @@ from .template import (
     NAME_MAPPER,
     NAMESPACE_LOOKUPS,
     template_attributes,
+)
+from .values import (
+    MUTATORS,
+    REORDERS,
 )
 
 # The names of PY_NAMES a pure lambda may use. Not those that reach objects by name or act (getattr, open,

@@ -1,0 +1,14 @@
+<tool id="spec_user_preferences_set_item" name="Value set into the user preferences" version="1.0" profile="24.0">
+    <description>sets a text value into the user's preferences and writes that preference</description>
+    <command><![CDATA[#set $preferences = $__user__.extra_preferences
+#set $preferences["spec|label"] = $word
+echo '${preferences["spec|label"]}' > '$out']]></command>
+    <inputs>
+        <param name="word" type="text">
+            <sanitizer sanitize="false"/>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

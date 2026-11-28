@@ -18,6 +18,7 @@ from typing import Iterator
 from .charsets import (
     Chars,
     default_chars,
+    DEFAULT_SANITIZED,
     PROBE,
 )
 from .report import (
@@ -39,6 +40,7 @@ from .values import (
     CLEAN,
     contents,
     join,
+    MUTATORS,
     Node,
     returns_receiver,
     source,
@@ -435,6 +437,10 @@ def dataset_content(datasets: tuple[Data, ...]) -> AV:
 
 
 _USER_OBJECT = tainted(PROBE, source("attribute of the $__user__ object (not sanitized)", OPAQUE))
+# Unless the tool turns the sanitizer off, Galaxy wraps the user object in the default sanitizer.
+_SANITIZED_USER_OBJECT = tainted(DEFAULT_SANITIZED, source("attribute of the $__user__ object", OPAQUE))
+# Any preference, sanitized: the job check reads each one the user has.
+_SANITIZED_PREFERENCES = tainted(DEFAULT_SANITIZED, source("a user preference", USER_PREFERENCE))
 
 
 # The attributes of the user object that Galaxy also puts into the namespace as account values.
@@ -442,21 +448,69 @@ USER_ACCOUNT_ATTRIBUTES = {"email": "__user_email__", "username": "__user_name__
 
 
 @dataclass(eq=False)
+class SanitizedObject(Opaque):
+    """What the user object reaches when Galaxy wraps it in the default sanitizer: its strings are sanitized, as is
+    what its methods give, and `.unsanitized` of anything it reaches is that object as it is stored.
+
+    No value of it is traced to one the job check can read. Once the template adds to it in place, it holds
+    what the template added, as it is.
+    """
+
+    def attr(self, name: str) -> AV | None:
+        if name == "unsanitized":
+            return AV(nodes=(Opaque(f"{self.path}.unsanitized", _USER_OBJECT),))
+        if name in MUTATORS:
+            self.value = _USER_OBJECT
+        return self._reach(f"{self.path}.{name}")
+
+    def element(self) -> AV | None:
+        return self._reach(self.path)
+
+    def called(self) -> AV | None:
+        return self._reach(f"{self.path}()")
+
+    def _reach(self, path: str) -> AV:
+        if self.value is _USER_OBJECT:
+            return AV(nodes=(Opaque(path, _USER_OBJECT),))
+        return sanitized_user_object(path)
+
+
+def sanitized_user_object(path: str) -> AV:
+    return AV(nodes=(SanitizedObject(path, _SANITIZED_USER_OBJECT),))
+
+
+def _sanitized_user_string(path: str, text: AV) -> AV:
+    """A string read from the user object through the default sanitizer: ``text``, and `.unsanitized` the string
+    as it is stored."""
+    return AV(nodes=(Value(path, "user", as_text=text, as_raw=_USER_OBJECT, wrapped=False),))
+
+
+@dataclass(eq=False)
 class User(Node):
-    """``$__user__``: the user's model object. Its preferences are the user's to set."""
+    """``$__user__``: the user's model object. Its preferences are the user's to set.
+
+    Unless the tool turns the sanitizer off (``sanitize``), Galaxy wraps it in the default sanitizer.
+    """
 
     path: str = "__user__"
+    sanitize: bool = True
 
     def text(self) -> AV:
         return CLEAN
 
     def attr(self, name: str) -> AV | None:
         if name == "extra_preferences":
-            return AV(nodes=(UserPreferences("__user__.extra_preferences"),))
+            path = f"{self.path}.extra_preferences"
+            if self.sanitize:
+                return AV(nodes=(UserPreferences(path),))
+            return AV(nodes=(UserPreferences(path, _USER_OBJECT, sanitize=False),))
         if name in USER_ACCOUNT_ATTRIBUTES:
             key = USER_ACCOUNT_ATTRIBUTES[name]
-            return tainted(PROBE, source(f"${key}", SPECIAL, key=key))
-        return AV(nodes=(Opaque(f"__user__.{name}", _USER_OBJECT),))
+            text = tainted(default_chars(self.sanitize), source(f"${key}", SPECIAL, key=key))
+            return _sanitized_user_string(f"{self.path}.{name}", text) if self.sanitize else text
+        if self.sanitize and name != "unsanitized":
+            return sanitized_user_object(f"{self.path}.{name}")
+        return AV(nodes=(Opaque(f"{self.path}.{name}", _USER_OBJECT),))
 
 
 _DICT_ATTRIBUTES = frozenset(dir(dict))
@@ -464,28 +518,67 @@ _DICT_ATTRIBUTES = frozenset(dir(dict))
 
 @dataclass(eq=False)
 class UserPreferences(Opaque):
-    """``$__user__.extra_preferences``: ``.get(name)``, ``[name]`` and ``.name`` are one preference."""
+    """``$__user__.extra_preferences``: ``.get(name)``, ``[name]`` and ``.name`` are one preference.
 
-    value: AV = field(default_factory=lambda: _USER_OBJECT)
+    Unless the tool turns the sanitizer off (``sanitize``), each preference and each name of one is sanitized.
+    """
+
+    value: AV = field(default_factory=lambda: _SANITIZED_PREFERENCES)
+    sanitize: bool = True
+    # The template added to the preferences in place: what it reads from them is not only what the user set.
+    changed: bool = False
 
     def attr(self, name: str) -> AV | None:
+        if name in MUTATORS:
+            self.changed = True
+        if self.changed:
+            return AV(nodes=(Opaque(f"{self.path}.{name}", _USER_OBJECT),))
         if name == "get":
-            return AV(bound=(AV(nodes=(self,)), gets_preference))
+            return AV(bound=(AV(nodes=(self,)), self._get))
+        if self.sanitize and name in ("items", "values", "keys"):
+            return AV(bound=(AV(nodes=(self,)), self._items if name == "items" else self._values))
         if name not in _DICT_ATTRIBUTES:
             # A subscript, or a Cheetah name that is not a dict method, reads the preference of that name.
-            return user_preference(name)
+            return self.preference(name)
+        if name == "copy":
+            # A copy holds the same preferences.
+            copy = UserPreferences(f"{self.path}.copy()", self.value, sanitize=self.sanitize, changed=self.changed)
+            return AV(bound=(AV(nodes=(copy,)), returns_receiver))
+        if self.sanitize:
+            return sanitized_user_object(f"{self.path}.{name}")
         return super().attr(name)
 
+    def element(self) -> AV | None:
+        # A name of a preference, or a preference by a name the template computes.
+        return self._any() if self.sanitize and not self.changed else super().element()
 
-def gets_preference(receiver: AV, args: list[AV], keywords: list[AV], nodes: list[ast.expr]) -> AV:
-    """`$__user__.extra_preferences.get('name', default)`: that preference, or the default."""
-    name = nodes[0].value if nodes and isinstance(nodes[0], ast.Constant) else None
-    found = user_preference(name) if isinstance(name, str) else stringify(receiver)
-    return join(found, *(contents(a) for a in args[1:] + keywords))
+    def preference(self, name: str) -> AV:
+        if self.changed:
+            return AV(nodes=(Opaque(f"{self.path}.{name}", _USER_OBJECT),))
+        if not self.sanitize:
+            return tainted(PROBE, source(f"user preference '{name}' (not sanitized)", USER_PREFERENCE, key=name))
+        text = tainted(DEFAULT_SANITIZED, source(f"user preference '{name}'", USER_PREFERENCE, key=name))
+        return _sanitized_user_string(f"{self.path}.{name}", text)
 
+    def _any(self) -> AV:
+        if self.changed:
+            return AV(nodes=(Opaque(f"{self.path}[]", _USER_OBJECT),))
+        return _sanitized_user_string(f"{self.path}[]", self.value)
 
-def user_preference(name: str) -> AV:
-    return tainted(PROBE, source(f"user preference '{name}' (not sanitized)", USER_PREFERENCE, key=name))
+    def _get(self, receiver: AV, args: list[AV], keywords: list[AV], nodes: list[ast.expr]) -> AV:
+        """`$__user__.extra_preferences.get('name', default)`: that preference, or the default."""
+        name = nodes[0].value if nodes and isinstance(nodes[0], ast.Constant) else None
+        if isinstance(name, str):
+            found = self.preference(name)
+        else:
+            found = self._any() if self.sanitize or self.changed else stringify(receiver)
+        return join(found, *(contents(a) for a in args[1:] + keywords))
+
+    def _values(self, receiver: AV, args: list[AV], keywords: list[AV], nodes: list[ast.expr]) -> AV:
+        return AV(elem=self._any())
+
+    def _items(self, receiver: AV, args: list[AV], keywords: list[AV], nodes: list[ast.expr]) -> AV:
+        return AV(elem=AV(items=(self._any(), self._any())))
 
 
 def file_content() -> AV:
