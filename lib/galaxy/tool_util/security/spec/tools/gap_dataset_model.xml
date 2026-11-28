@@ -1,7 +1,7 @@
-<tool id="spec_gap_dataset_model" name="The dataset model behind an input" version="1.0" profile="24.0">
-    <description>writes an attribute of the model dataset behind an input</description>
+<tool id="spec_gap_dataset_model" name="The model objects behind an input" version="1.0" profile="24.0">
+    <description>writes attributes of the model dataset and history behind an input</description>
     <command><![CDATA[
-echo '${input.dataset.id}' > '$out'
+echo '${input.dataset.id} ${input.history.name}' > '$out'
     ]]></command>
     <inputs>
         <param name="input" type="data" format="txt"/>

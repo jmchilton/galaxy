@@ -70,9 +70,9 @@ each uncheckable code, and what the designs that enforce the review do with an u
 
 ## When the review is unsure
 
-For every rule the review reports, path traversal included, each place a user value reaches gets exactly one of three results. A finding says the value can cause the rule's harm there. Clean is a claim: the review can show that the value cannot cause that harm there. Unsure means the review cannot show it, and it says so with an uncheckable code. Silence is not a fourth result. A known gap, a shape inside a rule's scope that the review does not handle yet, has to come out as unsure until it is fixed, never as clean. Each known gap is listed below with the spec case that pins it. The review is silent only about harms outside its claims, and those are listed at the end of this section.
+For every rule the review reports, path traversal included, each place a user value reaches gets exactly one of three results, and so does each place a tool does what a capability rule names. A finding says the harm can happen there. Clean is a claim: the review can show that it cannot. Unsure means the review cannot show it. Silence is not a fourth result. A known gap, a shape inside a rule's scope that the review does not handle yet, has to come out as unsure, never as clean. Today the known gaps listed below are silent, and the spec case of each pins that until the review gives the result it should. The review is silent by design only about harms outside its claims, which are listed at the end of this section.
 
-Unsure comes in two strengths. At an unchecked location no character test decides, and only a check that every value the template reads is plain can vet a job there. An uncheckable code says that not even that check helps, because the review cannot decide the tool from its templates. Today the review gives a code only for the second. A location that is unchecked only because parts of it were not analysed gets the `NOTE unchecked` line and no code, which is a known gap of the definition. A tool the review failed to review is unsure as a whole.
+The review reports unsure as an unchecked location, an uncheckable code, or both, and unsure comes in two strengths. At an unchecked location no character test decides, and only a check that every value the template reads is plain can vet a job there. An uncheckable code says that not even that check helps, because the review cannot decide the tool from its templates. A location that is unchecked only because parts of it were not analysed gets the `NOTE unchecked` line and no code. The definition asks for a code there too (`uncheckable-not-analysed`, which does not exist yet), so that is a known gap. A tool the review failed to review is unsure as a whole.
 
 ### Terms
 
@@ -265,7 +265,7 @@ Template code is not unsure by itself. Where the review follows what the code pr
 
 ### Known gaps
 
-Each case below is a shape inside a rule's scope that the review gives no finding and no code for today. The case pins that, with what the review should give: the rule's finding, or an uncheckable code that does not exist yet. Its test fails once the review gives either, and then the case is changed to expect what the review reports. A known gap is never an example of a clean result on this page or the findings page. Until a gap is closed, the per-job check and the refusal after patching treat it as clean, and its jobs run.
+Each case below is a shape inside a rule's scope that the review gives no finding and no code for today. The case pins that, with what the review should give: the rule's finding, or an uncheckable code that does not exist yet. Its test fails once the review gives either, and then the case is changed to expect what the review reports. A known gap is never an example of a clean result on this page or the findings page. Until a silent gap is closed, the per-job check and the refusal after patching treat it as clean, and its jobs run. `mutator_passed_on` is not silent: the per-job check gives it the strict check, and the refusal after patching runs it.
 
 **Known gap: `mutator_passed_on`.** The review follows a method that changes a list where the template calls it on the list, or maps it over values. Passed on to anything else, here `filter`, what it adds is not followed, and the review lists the template as unchecked.
 
@@ -372,17 +372,17 @@ echo missing > '$out'
 
 The review reports nothing.
 
-**Known gap: `gap_dataset_model`.** `.dataset` reaches the model dataset behind an input, a Galaxy database object. The review gives no finding, while `.creating_job` and `.unsanitized` get `template-model-access`.
+**Known gap: `gap_dataset_model`.** `.dataset` and `.history` reach the model dataset and history behind an input, Galaxy database objects. The review gives no `template-model-access`, while `.creating_job` and `.unsanitized` get one.
 
-Scope: `template-model-access`. It should give `template-model-access`. The review does not list `.dataset` among the attributes that reach database objects.
+Scope: `template-model-access`. It should give `template-model-access`. The review does not list `.dataset` and `.history` among the attributes that reach database objects.
 
 `gap_dataset_model.xml`:
 
 ```xml
-<tool id="spec_gap_dataset_model" name="The dataset model behind an input" version="1.0" profile="24.0">
-    <description>writes an attribute of the model dataset behind an input</description>
+<tool id="spec_gap_dataset_model" name="The model objects behind an input" version="1.0" profile="24.0">
+    <description>writes attributes of the model dataset and history behind an input</description>
     <command><![CDATA[
-echo '${input.dataset.id}' > '$out'
+echo '${input.dataset.id} ${input.history.name}' > '$out'
     ]]></command>
     <inputs>
         <param name="input" type="data" format="txt"/>
@@ -393,7 +393,11 @@ echo '${input.dataset.id}' > '$out'
 </tool>
 ```
 
-The review reports nothing.
+The review reports:
+
+```text
+LOW      option-injection       command:2          attribute 'history' of dataset 'input' is written inside single quotes, in an argument of `echo` (`${input.history.name}`) and can begin with a dash and be read as an option. Characters that get through: -
+```
 
 **Known gap: `gap_env_dump`.** `env` with no arguments prints the job's environment, as `printenv` does. `export -p`, `declare -p` and `set` print it too. The review is silent.
 
@@ -441,7 +445,7 @@ echo QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJ
 
 The review reports nothing.
 
-**Known gap: `gap_process_substitution`.** `bash <(...)` runs the text of a process substitution as a script, like text piped into a shell. The review is silent.
+**Known gap: `gap_process_substitution`.** `bash <(...)` runs the text of a process substitution as a script, like text piped into a shell, and a value in that text is code whatever its characters. The review is silent.
 
 Scope: `capability-pipe-to-shell`. It should give `capability-pipe-to-shell`. The review recognises only a pipe into a shell.
 
@@ -449,12 +453,12 @@ Scope: `capability-pipe-to-shell`. It should give `capability-pipe-to-shell`. Th
 
 ```xml
 <tool id="spec_gap_process_substitution" name="A shell reading a process substitution" version="1.0" profile="24.0">
-    <description>runs text given to bash through a process substitution</description>
+    <description>runs text with a value given to bash through a process substitution</description>
     <command><![CDATA[
-bash <(echo 'sort "$1"') '$input' > '$out'
+bash <(echo "echo '$word'") > '$out'
     ]]></command>
     <inputs>
-        <param name="input" type="data" format="txt"/>
+        <param name="word" type="text"/>
     </inputs>
     <outputs>
         <data name="out" format="txt"/>
@@ -464,17 +468,63 @@ bash <(echo 'sort "$1"') '$input' > '$out'
 
 The review reports nothing.
 
-**Known gap: `gap_pipe_to_interpreter`.** Text piped into `python` runs as a program, like text piped into a shell. The review is silent.
+**Known gap: `gap_here_string`.** A here-string (`sh <<< "..."`) gives a shell its script as standard input, like a pipe, and a value in that text is code whatever its characters. The review is silent.
 
-Scope: `capability-pipe-to-shell`. It should give `capability-pipe-to-shell`. The rule names shells only. Another interpreter that reads its program from standard input does the same.
+Scope: `capability-pipe-to-shell`. It should give `capability-pipe-to-shell`. The review recognises only a pipe into a shell, not a here-string or a here-document.
+
+`gap_here_string.xml`:
+
+```xml
+<tool id="spec_gap_here_string" name="A here-string into a shell" version="1.0" profile="24.0">
+    <description>runs text with a value given to sh as a here-string</description>
+    <command><![CDATA[
+sh <<< "echo '$word'" > '$out'
+    ]]></command>
+    <inputs>
+        <param name="word" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+**Known gap: `gap_pipe_to_interpreter`.** Text piped into `python` is its program, and a value in that text is written into the program of another interpreter. The review is silent.
+
+Scope: `nested-interpreter`. It should give `nested-interpreter`. The review reads the programs of interpreters given with `-c` or `-e`, not those read from standard input.
 
 `gap_pipe_to_interpreter.xml`:
 
 ```xml
 <tool id="spec_gap_pipe_to_interpreter" name="Text piped into python" version="1.0" profile="24.0">
-    <description>pipes a fixed program into python</description>
+    <description>pipes a program with a value into python</description>
     <command><![CDATA[
-echo 'print(1)' | python > '$out'
+echo "print('$word')" | python > '$out'
+    ]]></command>
+    <inputs>
+        <param name="word" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>
+```
+
+The review reports nothing.
+
+**Known gap: `gap_setuid`.** `chmod u+s` sets the setuid bit, so the file runs with its owner's privileges. The review is silent, while `chown` gets `capability-privilege`.
+
+Scope: `capability-privilege`. It should give `capability-privilege`. The review knows programs that change privileges, not the modes of `chmod` that do.
+
+`gap_setuid.xml`:
+
+```xml
+<tool id="spec_gap_setuid" name="chmod u+s" version="1.0" profile="24.0">
+    <description>sets the setuid bit on a file the job writes</description>
+    <command><![CDATA[
+cp /bin/true '$out' && chmod u+s '$out'
     ]]></command>
     <inputs>
 
@@ -491,7 +541,7 @@ The review reports nothing.
 
 The review makes no claim about these harms, and is silent about them by design. A tool without findings can still do them.
 
-- What a program or script the job runs does with its input: the tool's own script files, the programs it calls, and Python or R code given with `-c` or `-e` beyond the values written into it.
+- What a program or script the job runs does with its input: the tool's own script files and the programs it calls. For code given with `-c` or `-e`, the review reads how a value is written into the program, not what the rest of the program does.
 - A tool that misuses a data input it declares, such as one that runs a dataset as a program or reads paths listed inside a dataset.
 - Values Galaxy sets itself, such as dataset paths and the job's directories, and job parameters of Galaxy's own tools.
 - The content of the packages and container images the job runs, and what the job's environment allows beyond what the templates name (network access, file permissions).
@@ -3251,6 +3301,8 @@ head -n 1 -- '$word' > '$out'
 Review:
 
 ```
+serious_rules: []
+codes: []
 known_gap:
   rule: path-traversal
   expect: uncheckable-file-operand
@@ -3270,6 +3322,8 @@ sort -o '$word' '$input' && cp '$input' '$out'
 Review:
 
 ```
+serious_rules: []
+codes: []
 known_gap:
   rule: path-traversal
   expect: uncheckable-file-operand
@@ -3294,6 +3348,8 @@ echo missing > '$out'
 Review:
 
 ```
+serious_rules: []
+codes: []
 known_gap:
   rule: template-file-io
   expect: template-file-io
@@ -3302,21 +3358,23 @@ known_gap:
 
 ### gap_dataset_model
 
-`.dataset` reaches the model dataset behind an input, a Galaxy database object. The review gives no finding, while `.creating_job` and `.unsanitized` get `template-model-access`.
+`.dataset` and `.history` reach the model dataset and history behind an input, Galaxy database objects. The review gives no `template-model-access`, while `.creating_job` and `.unsanitized` get one.
 
 Tool `gap_dataset_model.xml`:
 
 ```
-echo '${input.dataset.id}' > '$out'
+echo '${input.dataset.id} ${input.history.name}' > '$out'
 ```
 
 Review:
 
 ```
+serious_rules: []
+codes: []
 known_gap:
   rule: template-model-access
   expect: template-model-access
-  why: The review does not list `.dataset` among the attributes that reach database objects.
+  why: The review does not list `.dataset` and `.history` among the attributes that reach database objects.
 ```
 
 ### gap_env_dump
@@ -3332,6 +3390,8 @@ env > '$out'
 Review:
 
 ```
+serious_rules: []
+codes: []
 known_gap:
   rule: capability-environment
   expect: capability-environment
@@ -3351,6 +3411,8 @@ echo QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJ
 Review:
 
 ```
+serious_rules: []
+codes: []
 known_gap:
   rule: capability-obfuscation
   expect: capability-obfuscation
@@ -3359,40 +3421,86 @@ known_gap:
 
 ### gap_process_substitution
 
-`bash <(...)` runs the text of a process substitution as a script, like text piped into a shell. The review is silent.
+`bash <(...)` runs the text of a process substitution as a script, like text piped into a shell, and a value in that text is code whatever its characters. The review is silent.
 
 Tool `gap_process_substitution.xml`:
 
 ```
-bash <(echo 'sort "$1"') '$input' > '$out'
+bash <(echo "echo '$word'") > '$out'
 ```
 
 Review:
 
 ```
+serious_rules: []
+codes: []
 known_gap:
   rule: capability-pipe-to-shell
   expect: capability-pipe-to-shell
   why: The review recognises only a pipe into a shell.
 ```
 
-### gap_pipe_to_interpreter
+### gap_here_string
 
-Text piped into `python` runs as a program, like text piped into a shell. The review is silent.
+A here-string (`sh <<< "..."`) gives a shell its script as standard input, like a pipe, and a value in that text is code whatever its characters. The review is silent.
 
-Tool `gap_pipe_to_interpreter.xml`:
+Tool `gap_here_string.xml`:
 
 ```
-echo 'print(1)' | python > '$out'
+sh <<< "echo '$word'" > '$out'
 ```
 
 Review:
 
 ```
+serious_rules: []
+codes: []
 known_gap:
   rule: capability-pipe-to-shell
   expect: capability-pipe-to-shell
-  why: The rule names shells only. Another interpreter that reads its program from standard input does the same.
+  why: The review recognises only a pipe into a shell, not a here-string or a here-document.
+```
+
+### gap_pipe_to_interpreter
+
+Text piped into `python` is its program, and a value in that text is written into the program of another interpreter. The review is silent.
+
+Tool `gap_pipe_to_interpreter.xml`:
+
+```
+echo "print('$word')" | python > '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+codes: []
+known_gap:
+  rule: nested-interpreter
+  expect: nested-interpreter
+  why: The review reads the programs of interpreters given with `-c` or `-e`, not those read from standard input.
+```
+
+### gap_setuid
+
+`chmod u+s` sets the setuid bit, so the file runs with its owner's privileges. The review is silent, while `chown` gets `capability-privilege`.
+
+Tool `gap_setuid.xml`:
+
+```
+cp /bin/true '$out' && chmod u+s '$out'
+```
+
+Review:
+
+```
+serious_rules: []
+codes: []
+known_gap:
+  rule: capability-privilege
+  expect: capability-privilege
+  why: The review knows programs that change privileges, not the modes of `chmod` that do.
 ```
 
 ## Access patterns

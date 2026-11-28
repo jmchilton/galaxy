@@ -1,0 +1,12 @@
+<tool id="spec_gap_setuid" name="chmod u+s" version="1.0" profile="24.0">
+    <description>sets the setuid bit on a file the job writes</description>
+    <command><![CDATA[
+cp /bin/true '$out' && chmod u+s '$out'
+    ]]></command>
+    <inputs>
+
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

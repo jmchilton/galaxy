@@ -391,6 +391,13 @@ def _shape_text(shape: str) -> str:
     return shape
 
 
+def _shows(shape: str, text: str) -> bool:
+    """Whether ``text`` holds ``shape`` as a whole word where it starts or ends with a letter or digit."""
+    before = r"(?<![\w.])" if re.match(r"\w", shape) else ""
+    after = r"(?!\w)" if re.search(r"\w$", shape) else ""
+    return re.search(before + re.escape(shape) + after, text) is not None
+
+
 def _claim_problems(code: str, doc: FindingDoc, cases: dict[str, SpecCase]) -> list[str]:
     shapes = named_shapes(DESCRIPTIONS[code])
     problems = [
@@ -404,7 +411,7 @@ def _claim_problems(code: str, doc: FindingDoc, cases: dict[str, SpecCase]) -> l
             problems.append(f"{code}: {case_id} is a known gap, not an example")
         elif not reviewed(case.tool).reports(code):
             problems.append(f"{code}: the review of {case_id}, which shows `{shape}`, does not report it")
-        elif _shape_text(shape) not in _tool_text(case.tool) + case.doc:
+        elif not _shows(_shape_text(shape), _tool_text(case.tool) + "\n" + case.doc):
             problems.append(f"{code}: {case_id} does not show `{shape}`")
     return problems
 
@@ -434,8 +441,11 @@ def findings_markdown(docs: dict[str, FindingDoc], cases: dict[str, SpecCase]) -
 def _finding(code: str, doc: FindingDoc, cases: dict[str, SpecCase]) -> list[str]:
     lines = [f"### `{code}`", "", DESCRIPTIONS[code], ""]
     if doc.claims:
-        shown = ", ".join(f"`{shape}` (`{case_id}`)" for shape, case_id in doc.claims.items())
-        lines += [f"The shapes the description names, each with the case that shows it: {shown}.", ""]
+        by_case: dict[str, list[str]] = {}
+        for shape, case_id in doc.claims.items():
+            by_case.setdefault(case_id, []).append(f"`{shape}`")
+        shown = ", ".join(f"{' and '.join(shapes)} (`{case_id}`)" for case_id, shapes in by_case.items())
+        lines += [f"The shapes the description names, with the cases that show them: {shown}.", ""]
     lines += [doc.meaning, ""]
     if doc.severity:
         lines += ["**Severity.**", ""]
@@ -530,6 +540,10 @@ def unsure_problems(unsure: UnsureDocs, docs: dict[str, FindingDoc], cases: dict
             for condition, kinds in FAILS_ON.items():
                 if result.fails_on(condition) != (result.kind() in kinds):
                     problems.append(f"unsure: --fail-on {condition} does not match the kind of {case_id}")
+    for case_id in unsure.examples:
+        if case_id not in missing and (gap := cases[case_id].review.known_gap) is not None:
+            if gap.rule is not None or case_id in unsure.followed:
+                problems.append(f"unsure: {case_id} is a known gap, not an example")
     for case_id in unsure.followed:
         if result := review_of(case_id):
             if result.classification.unchecked_locations:

@@ -5,20 +5,21 @@
 
 definition: >-
   For every rule the review reports, path traversal included, each place a user value reaches gets exactly one
-  of three results. A finding says the value can cause the rule's harm there. Clean is a claim: the review can
-  show that the value cannot cause that harm there. Unsure means the review cannot show it, and it says so with
-  an uncheckable code. Silence is not a fourth result. A known gap, a shape inside a rule's scope that the
-  review does not handle yet, has to come out as unsure until it is fixed, never as clean. Each known gap is
-  listed below with the spec case that pins it. The review is silent only about harms outside its claims, and
-  those are listed at the end of this section.
+  of three results, and so does each place a tool does what a capability rule names. A finding says the harm
+  can happen there. Clean is a claim: the review can show that it cannot. Unsure means the review cannot show
+  it. Silence is not a fourth result. A known gap, a shape inside a rule's scope that the review does not
+  handle yet, has to come out as unsure, never as clean. Today the known gaps listed below are silent, and the
+  spec case of each pins that until the review gives the result it should. The review is silent by design only
+  about harms outside its claims, which are listed at the end of this section.
 
 intro: >-
-  Unsure comes in two strengths. At an unchecked location no character test decides, and only a check that
-  every value the template reads is plain can vet a job there. An uncheckable code says that not even that check
-  helps, because the review cannot decide the tool from its templates. Today the review gives a code only for
-  the second. A location that is unchecked only because parts of it were not analysed gets the `NOTE unchecked`
-  line and no code, which is a known gap of the definition. A tool the review failed to review is unsure as
-  a whole.
+  The review reports unsure as an unchecked location, an uncheckable code, or both, and unsure comes in two
+  strengths. At an unchecked location no character test decides, and only a check that every value the
+  template reads is plain can vet a job there. An uncheckable code says that not even that check helps, because
+  the review cannot decide the tool from its templates. A location that is unchecked only because parts of it
+  were not analysed gets the `NOTE unchecked` line and no code. The definition asks for a code there too
+  (`uncheckable-not-analysed`, which does not exist yet), so that is a known gap. A tool the review failed to
+  review is unsure as a whole.
 
 terms:
   - term: Plain value
@@ -126,7 +127,9 @@ gaps_intro: >-
   case pins that, with what the review should give: the rule's finding, or an uncheckable code that does not
   exist yet. Its test fails once the review gives either, and then the case is changed to expect what the
   review reports. A known gap is never an example of a clean result on this page or the findings page. Until a
-  gap is closed, the per-job check and the refusal after patching treat it as clean, and its jobs run.
+  silent gap is closed, the per-job check and the refusal after patching treat it as clean, and its jobs run.
+  `mutator_passed_on` is not silent: the per-job check gives it the strict check, and the refusal after patching
+  runs it.
 
 outside_claims_intro: >-
   The review makes no claim about these harms, and is silent about them by design. A tool without findings can
@@ -134,8 +137,9 @@ outside_claims_intro: >-
 
 outside_claims:
   - >-
-    What a program or script the job runs does with its input: the tool's own script files, the programs it
-    calls, and Python or R code given with `-c` or `-e` beyond the values written into it.
+    What a program or script the job runs does with its input: the tool's own script files and the programs
+    it calls. For code given with `-c` or `-e`, the review reads how a value is written into the program, not
+    what the rest of the program does.
   - >-
     A tool that misuses a data input it declares, such as one that runs a dataset as a program or reads paths
     listed inside a dataset.

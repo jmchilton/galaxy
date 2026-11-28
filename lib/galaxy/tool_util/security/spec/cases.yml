@@ -1150,6 +1150,8 @@ gap_read_operand:
     any file the job can read. The review is silent.
   tool: gap_read_operand.xml
   review:
+    serious_rules: []
+    codes: []
     known_gap:
       rule: path-traversal
       expect: uncheckable-file-operand
@@ -1164,6 +1166,8 @@ gap_write_option:
     review is silent.
   tool: gap_write_option.xml
   review:
+    serious_rules: []
+    codes: []
     known_gap:
       rule: path-traversal
       expect: uncheckable-file-operand
@@ -1175,21 +1179,23 @@ gap_os_path:
     finding, while `os.stat` gets a medium `template-file-io`.
   tool: gap_os_path.xml
   review:
+    serious_rules: []
+    codes: []
     known_gap:
       rule: template-file-io
-      expect: template-file-io
       why: The review counts `os.path` as a module that only computes values, but its calls read the filesystem.
 
 gap_dataset_model:
   doc: >-
-    `.dataset` reaches the model dataset behind an input, a Galaxy database object. The review gives no
-    finding, while `.creating_job` and `.unsanitized` get `template-model-access`.
+    `.dataset` and `.history` reach the model dataset and history behind an input, Galaxy database objects.
+    The review gives no `template-model-access`, while `.creating_job` and `.unsanitized` get one.
   tool: gap_dataset_model.xml
   review:
+    serious_rules: []
+    codes: []
     known_gap:
       rule: template-model-access
-      expect: template-model-access
-      why: The review does not list `.dataset` among the attributes that reach database objects.
+      why: The review does not list `.dataset` and `.history` among the attributes that reach database objects.
 
 gap_env_dump:
   doc: >-
@@ -1197,9 +1203,10 @@ gap_env_dump:
     `set` print it too. The review is silent.
   tool: gap_env_dump.xml
   review:
+    serious_rules: []
+    codes: []
     known_gap:
       rule: capability-environment
-      expect: capability-environment
       why: The review knows only `printenv` as a program that prints the environment.
 
 gap_base64_blob:
@@ -1208,28 +1215,56 @@ gap_base64_blob:
     hex escapes gets `capability-obfuscation`.
   tool: gap_base64_blob.xml
   review:
+    serious_rules: []
+    codes: []
     known_gap:
       rule: capability-obfuscation
-      expect: capability-obfuscation
       why: The review reads shell words only up to a length shorter than the base64 blobs it looks for.
 
 gap_process_substitution:
   doc: >-
-    `bash <(...)` runs the text of a process substitution as a script, like text piped into a shell. The
-    review is silent.
+    `bash <(...)` runs the text of a process substitution as a script, like text piped into a shell, and a
+    value in that text is code whatever its characters. The review is silent.
   tool: gap_process_substitution.xml
   review:
+    serious_rules: []
+    codes: []
     known_gap:
       rule: capability-pipe-to-shell
-      expect: capability-pipe-to-shell
       why: The review recognises only a pipe into a shell.
+
+gap_here_string:
+  doc: >-
+    A here-string (`sh <<< "..."`) gives a shell its script as standard input, like a pipe, and a value in that
+    text is code whatever its characters. The review is silent.
+  tool: gap_here_string.xml
+  review:
+    serious_rules: []
+    codes: []
+    known_gap:
+      rule: capability-pipe-to-shell
+      why: The review recognises only a pipe into a shell, not a here-string or a here-document.
 
 gap_pipe_to_interpreter:
   doc: >-
-    Text piped into `python` runs as a program, like text piped into a shell. The review is silent.
+    Text piped into `python` is its program, and a value in that text is written into the program of another
+    interpreter. The review is silent.
   tool: gap_pipe_to_interpreter.xml
   review:
+    serious_rules: []
+    codes: []
     known_gap:
-      rule: capability-pipe-to-shell
-      expect: capability-pipe-to-shell
-      why: The rule names shells only. Another interpreter that reads its program from standard input does the same.
+      rule: nested-interpreter
+      why: The review reads the programs of interpreters given with `-c` or `-e`, not those read from standard input.
+
+gap_setuid:
+  doc: >-
+    `chmod u+s` sets the setuid bit, so the file runs with its owner's privileges. The review is silent, while
+    `chown` gets `capability-privilege`.
+  tool: gap_setuid.xml
+  review:
+    serious_rules: []
+    codes: []
+    known_gap:
+      rule: capability-privilege
+      why: The review knows programs that change privileges, not the modes of `chmod` that do.

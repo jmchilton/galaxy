@@ -52,10 +52,12 @@ include src/galaxy/tool_util/security/spec/tools/galaxy_url_regular.xml
 include src/galaxy/tool_util/security/spec/tools/gap_base64_blob.xml
 include src/galaxy/tool_util/security/spec/tools/gap_dataset_model.xml
 include src/galaxy/tool_util/security/spec/tools/gap_env_dump.xml
+include src/galaxy/tool_util/security/spec/tools/gap_here_string.xml
 include src/galaxy/tool_util/security/spec/tools/gap_os_path.xml
 include src/galaxy/tool_util/security/spec/tools/gap_pipe_to_interpreter.xml
 include src/galaxy/tool_util/security/spec/tools/gap_process_substitution.xml
 include src/galaxy/tool_util/security/spec/tools/gap_read_operand.xml
+include src/galaxy/tool_util/security/spec/tools/gap_setuid.xml
 include src/galaxy/tool_util/security/spec/tools/gap_write_option.xml
 include src/galaxy/tool_util/security/spec/tools/getvar_request_parameter.xml
 include src/galaxy/tool_util/security/spec/tools/getvar_user_name.xml

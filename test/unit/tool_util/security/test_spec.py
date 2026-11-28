@@ -67,6 +67,23 @@ def test_a_closed_known_gap_is_a_problem():
     ]
 
 
+def test_a_known_gap_closes_on_its_code():
+    gap = KnownGap(expect="uncheckable-letters-are-code", why="")
+    case = SpecCase(doc="", tool="command_position.xml", review=ReviewExpectation(known_gap=gap))
+    closed = "the known gap is closed, the review gives uncheckable-letters-are-code"
+    assert review_problems(case) == [f"{closed}: replace known_gap with what it reports"]
+
+
+def test_a_known_gap_expects_its_rule_by_default():
+    assert KnownGap(rule="path-traversal", why="").expect == "path-traversal"
+
+
+@pytest.mark.parametrize("gap", [{"why": ""}, {"rule": "path-traversal", "expect": "path-traversl", "why": ""}])
+def test_spec_rejects_a_known_gap_without_a_result(gap):
+    with pytest.raises(ValidationError):
+        KnownGap(**gap)
+
+
 def test_spec_rejects_an_unknown_rule():
     with pytest.raises(ValidationError):
         FindingExpectation(rule="shell-injektion")

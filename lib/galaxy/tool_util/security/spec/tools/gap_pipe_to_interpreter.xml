@@ -1,10 +1,10 @@
 <tool id="spec_gap_pipe_to_interpreter" name="Text piped into python" version="1.0" profile="24.0">
-    <description>pipes a fixed program into python</description>
+    <description>pipes a program with a value into python</description>
     <command><![CDATA[
-echo 'print(1)' | python > '$out'
+echo "print('$word')" | python > '$out'
     ]]></command>
     <inputs>
-
+        <param name="word" type="text"/>
     </inputs>
     <outputs>
         <data name="out" format="txt"/>

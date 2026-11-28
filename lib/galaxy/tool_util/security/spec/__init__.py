@@ -15,6 +15,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     field_validator,
+    model_validator,
 )
 
 from galaxy.tool_util.parser import get_tool_source
@@ -70,8 +71,19 @@ class KnownGap(_Model):
     """
 
     rule: Rule | None = None
-    expect: str
+    # The rule when not given.
+    expect: str | None = None
     why: str
+
+    @model_validator(mode="after")
+    def _expects_a_result(self) -> KnownGap:
+        if self.expect is None:
+            if self.rule is None:
+                raise ValueError("a known gap of every rule needs the uncheckable code it should give")
+            self.expect = self.rule.value
+        elif self.expect not in set(Rule) and not self.expect.startswith("uncheckable-"):
+            raise ValueError(f"{self.expect} is neither a rule nor an uncheckable code")
+        return self
 
 
 class ReviewExpectation(_Model):

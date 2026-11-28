@@ -1,10 +1,10 @@
 <tool id="spec_gap_process_substitution" name="A shell reading a process substitution" version="1.0" profile="24.0">
-    <description>runs text given to bash through a process substitution</description>
+    <description>runs text with a value given to bash through a process substitution</description>
     <command><![CDATA[
-bash <(echo 'sort "$1"') '$input' > '$out'
+bash <(echo "echo '$word'") > '$out'
     ]]></command>
     <inputs>
-        <param name="input" type="data" format="txt"/>
+        <param name="word" type="text"/>
     </inputs>
     <outputs>
         <data name="out" format="txt"/>

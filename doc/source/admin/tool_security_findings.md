@@ -241,7 +241,7 @@ LOW      option-injection       command:1          file param 'f' is written ins
 
 A value is written into the program of another interpreter (`bash -c`, `sed`, `perl -e`, ...) and can change what that program does.
 
-The shapes the description names, each with the case that shows it: `bash -c` (`nested_shell`), `sed` (`sed_program`), `perl -e` (`nested_interpreter_backslash`).
+The shapes the description names, with the cases that show them: `bash -c` (`nested_shell`), `sed` (`sed_program`), `perl -e` (`nested_interpreter_backslash`).
 
 A value is written into the program text of another interpreter that the command runs: `bash -c '...'`, a `sed` script, `perl -e`, `python -c`, `awk`. The outer shell's quotes hold, but inside them the value is code of the inner program. A `sed` program can run a shell command with GNU sed's `e`.
 
@@ -642,7 +642,7 @@ The review reports nothing.
 
 A value names the shell variable that is set, such as `BASH_ENV`, `PATH` or `LD_PRELOAD`: letters alone can be code.
 
-The shapes the description names, each with the case that shows it: `BASH_ENV` (`export_name`), `PATH` (`export_name`), `LD_PRELOAD` (`export_name`).
+The shapes the description names, with the cases that show them: `BASH_ENV` and `PATH` and `LD_PRELOAD` (`export_name`).
 
 A value names the shell variable that `export`, `declare` or an assignment sets. Letters alone are enough to set `PATH`, `BASH_ENV` or `LD_PRELOAD`, which change what later commands run.
 
@@ -711,7 +711,7 @@ The review reports nothing.
 
 A value is written as a path a command writes or reads (a redirection, an argument of `cp`, `ln`, `mv`, ...) and can name a file outside the job's directory.
 
-The shapes the description names, each with the case that shows it: `cp` (`path_traversal`), `ln` (`path_traversal_ln_mv`), `mv` (`path_traversal_ln_mv`).
+The shapes the description names, with the cases that show them: `cp` (`path_traversal`), `ln` and `mv` (`path_traversal_ln_mv`).
 
 A value is written as a path that a command reads or writes: a redirection, or an argument of `cp`, `mv`, `ln` and similar commands. A `/` in the value can name a file outside the job's directory, and `..` can climb out of it.
 
@@ -983,7 +983,7 @@ LOW      argument-injection     command:1          text param 'word' is written 
 
 A value is passed to template Python that runs a command or opens a file (`subprocess`, `os.system`, `open()`, ...) in the Galaxy server process.
 
-The shapes the description names, each with the case that shows it: `subprocess` (`server_python_command`), `os.system` (`server_os_system`), `open()` (`server_open`).
+The shapes the description names, with the cases that show them: `subprocess` (`server_python_command`), `os.system` (`server_os_system`), `open()` (`server_open`).
 
 A value is passed to template Python that runs a command (`subprocess`, `os.system`) or opens a file (`open()`). Templates run in the Galaxy server process while the job's command is built, so the value decides what the server runs or opens, before any job starts.
 
@@ -1139,7 +1139,7 @@ CRITICAL template-compile-exec  command:2          Uses the Cheetah directive #c
 
 Runs Python that can start processes or load code (`exec`, `eval`, `subprocess`, `os.system`, ...).
 
-The shapes the description names, each with the case that shows it: `exec` (`template_exec_eval`), `eval` (`template_exec_eval`), `subprocess` (`subprocess_line_count`), `os.system` (`server_os_system`).
+The shapes the description names, with the cases that show them: `exec` and `eval` (`template_exec_eval`), `subprocess` (`subprocess_line_count`), `os.system` (`server_os_system`).
 
 Template Python can start processes or load code: it imports `subprocess`, `ctypes` or `importlib`, or calls `exec`, `eval`, `os.system`, `os.popen`. It runs in the Galaxy server process while the command is built, with the server's rights.
 
@@ -1436,7 +1436,7 @@ The review does not report `template-import` here, but it does report `shell-inj
 
 Reaches objects by name (`getattr`, `getVar` with a computed name, Python or Cheetah internals).
 
-The shapes the description names, each with the case that shows it: `getattr` (`reflection_bypass`), `getVar` (`getvar_user_name`).
+The shapes the description names, with the cases that show them: `getattr` (`reflection_bypass`), `getVar` (`getvar_user_name`).
 
 Template Python reaches objects by a name it computes: `getattr`, `getVar` of a name that is not fixed, `__class__` and other internals of Python or Cheetah. The review cannot tell what such a read gives, so a value read this way is written without a finding about it.
 
@@ -1605,7 +1605,7 @@ The review does not report `template-reflection` here, but it does report `shell
 
 Reads the server's environment (`os.environ`, `os.getenv`, ...).
 
-The shapes the description names, each with the case that shows it: `os.environ` (`server_getenv`), `os.getenv` (`server_getenv`).
+The shapes the description names, with the cases that show them: `os.environ` and `os.getenv` (`server_getenv`).
 
 Template Python reads the Galaxy server's environment (`os.environ`, `os.getenv`). The server's environment can hold its database password and other secrets, and the template can write them into the job.
 
@@ -1674,7 +1674,7 @@ The review reports nothing.
 
 Reads, writes or inspects files or process state of the server (`open()`, `os.stat`, `time.sleep`, ...).
 
-The shapes the description names, each with the case that shows it: `open()` (`dataset_content_shell_injection`), `os.stat` (`template_stat`), `time.sleep` (`template_sleep`).
+The shapes the description names, with the cases that show them: `open()` (`dataset_content_shell_injection`), `os.stat` (`template_stat`), `time.sleep` (`template_sleep`).
 
 Template Python reads, writes or inspects files or process state of the Galaxy server: `open()`, `os.remove`, `os.stat`, `time.sleep`. The review follows `open()` of an input dataset as the dataset's content and checks where that content is written.
 
@@ -1774,7 +1774,7 @@ MEDIUM   template-file-io       command:2          Calls `os.stat`: inspects the
 
 Uses `#include` of anything but a template macro (a file, fixed text, a value): reads in template code the review does not follow.
 
-The shapes the description names, each with the case that shows it: `#include` (`include_fixed_file`).
+The shapes the description names, with the cases that show them: `#include` (`include_fixed_file`).
 
 The template uses `#include` of a file, of fixed text or of a value. Cheetah reads the included text in as template code. The review does not follow it, so it cannot tell what that code does. Including a dataset or a param runs the user's text as template code in the server.
 
@@ -2092,7 +2092,7 @@ The review does not report `template-lambda` here, but it does report `shell-inj
 
 Reads Galaxy's application object (`$__app__`) or the user object (`$__user__`).
 
-The shapes the description names, each with the case that shows it: `$__app__` (`app_model_read`), `$__user__` (`user_preference_shell_injection`).
+The shapes the description names, with the cases that show them: `$__app__` (`app_model_read`), `$__user__` (`user_preference_shell_injection`).
 
 Both objects are Galaxy's own, not values of the job: the review flags the read and follows no value of the application object. It traces a preference read by its name, but still flags the read. The review allows one read of the configuration: `$__app__.config.output_size_limit`, which the data source tools pass to their script.
 
@@ -2207,7 +2207,7 @@ The review reports nothing.
 
 Reaches Galaxy's database objects (`.unsanitized`, `.creating_job`, ...).
 
-The shapes the description names, each with the case that shows it: `.unsanitized` (`raw_dataset_model`), `.creating_job` (`job_metadata_read`).
+The shapes the description names, with the cases that show them: `.unsanitized` (`raw_dataset_model`), `.creating_job` (`job_metadata_read`).
 
 The template reaches Galaxy's database objects behind the wrappers, such as `.unsanitized` and `.creating_job`. They hold names, metadata and parameters as users set them, without the sanitizer, and they lead on to histories, tags and other users' data.
 
@@ -2277,7 +2277,7 @@ LOW      option-injection       command:1          name of dataset 'input' is wr
 
 Starts a process in the background (`&`).
 
-The shapes the description names, each with the case that shows it: `&` (`background_process`).
+The shapes the description names, with the cases that show them: `&` (`background_process`).
 
 The command starts a process in the background with `&`. A process left running can outlive the job and keep using the machine after Galaxy thinks the job is done.
 
@@ -2413,7 +2413,7 @@ The review does not report `capability-pipe-to-shell` here, but it does report `
 
 Can reach the network: runs a network program (`curl`, `git`, `pip`, ...), names a URL, or is a data source or interactive tool.
 
-The shapes the description names, each with the case that shows it: `curl` (`job_download`), `git` (`network_programs`), `pip` (`network_programs`).
+The shapes the description names, with the cases that show them: `curl` (`job_download`), `git` and `pip` (`network_programs`).
 
 The job can reach the network: the command runs a network program (`curl`, `wget`, `git`, `pip`, ...) or names a URL, or the tool is a data source or an interactive tool.
 
@@ -2450,7 +2450,7 @@ INFO     capability-network     command            Names the URL `https://exampl
 
 Runs a program that changes privileges or ownership (`sudo`, `chown`, `mount`, ...).
 
-The shapes the description names, each with the case that shows it: `sudo` (`privilege_programs`), `chown` (`change_owner`), `mount` (`privilege_programs`).
+The shapes the description names, with the cases that show them: `sudo` and `mount` (`privilege_programs`), `chown` (`change_owner`).
 
 The command runs a program that changes privileges or ownership: `sudo`, `su`, `chown`, `setcap`, `mount`, `chroot`, `unshare`.
 
@@ -2487,7 +2487,7 @@ HIGH     capability-privilege   command            Runs `chown`, which changes p
 
 Runs a program that can outlive the job (`nohup`, `crontab`, `screen`, ...).
 
-The shapes the description names, each with the case that shows it: `nohup` (`nohup_command`), `crontab` (`persistence_programs`), `screen` (`persistence_programs`).
+The shapes the description names, with the cases that show them: `nohup` (`nohup_command`), `crontab` and `screen` (`persistence_programs`).
 
 The command runs a program that can keep a process running after the job ends: `nohup`, `setsid`, `crontab`, `at`, `screen`, `tmux`, `systemctl`.
 
@@ -2524,7 +2524,7 @@ MEDIUM   capability-persistence command            Runs `nohup`, which can outli
 
 Runs a program that prints the job's environment (`printenv`).
 
-The shapes the description names, each with the case that shows it: `printenv` (`print_environment`).
+The shapes the description names, with the cases that show them: `printenv` (`print_environment`).
 
 The command runs `printenv`, which writes the job's whole environment. The environment can hold credentials, such as an API key the tool asks Galaxy to inject.
 
@@ -2559,7 +2559,7 @@ LOW      capability-environment command            Runs `printenv`, which prints
 
 Opens a network socket from the shell (`/dev/tcp/...`).
 
-The shapes the description names, each with the case that shows it: `/dev/tcp/...` (`shell_socket`).
+The shapes the description names, with the cases that show them: `/dev/tcp/...` (`shell_socket`).
 
 The command opens a network socket from the shell with a `/dev/tcp/<host>/<port>` or `/dev/udp/...` redirection. Tools have no ordinary use for it, and it is how a remote shell is often set up.
 
@@ -2594,7 +2594,7 @@ HIGH     capability-reverse-shell command            Opens a network socket from
 
 Names a credential or system file (`/etc/passwd`, `.ssh`, `galaxy.yml`, ...).
 
-The shapes the description names, each with the case that shows it: `/etc/passwd` (`system_file`), `.ssh` (`sensitive_paths`), `galaxy.yml` (`sensitive_paths`).
+The shapes the description names, with the cases that show them: `/etc/passwd` (`system_file`), `.ssh` and `galaxy.yml` (`sensitive_paths`).
 
 The command names a credential or system file: `/etc/passwd`, `/etc/shadow`, `.ssh`, `.aws`, `galaxy.yml` and others. A job has no ordinary use for the machine's accounts or Galaxy's own configuration.
 
@@ -2771,7 +2771,7 @@ INFO     capability-container   tool               Runs in the container image `
 
 Runs Python of the tool in the Galaxy server process (a `<code>` file, `dynamic_options`).
 
-The shapes the description names, each with the case that shows it: `<code>` (`code_file`), `dynamic_options` (`dynamic_options_code`).
+The shapes the description names, with the cases that show them: `<code>` (`code_file`), `dynamic_options` (`dynamic_options_code`).
 
 The tool loads a Python file of its own into the Galaxy server process (`<code file="...">`), or computes options with `dynamic_options`. That Python runs with the server's rights whenever the tool form or a job of the tool is built, and the review does not read it.
 
