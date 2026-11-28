@@ -52,6 +52,9 @@ The review reports two kinds of findings:
 
 [Rules](#rules) below lists every rule, with the spec cases that show it.
 
+[Tool security review findings](tool_security_findings.md) explains each rule and uncheckable code: what it means,
+its severity and how to fix it, with example tools, what the review reports for them, and their fixes.
+
 A report also lists the parts of the templates the review could not follow, or that pipe text into a shell to
 run (`unchecked_locations`), and the template code that rewrites values in ways that can bring back
 characters the sanitizer took out (`rewrites`). A finding is `checkable` when the characters of a concrete

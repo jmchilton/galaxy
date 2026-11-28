@@ -14,6 +14,7 @@ include src/galaxy/tool_util/client/landing_library.catalog.yml
 include src/galaxy/tool_util/upgrade/upgrade_codes.json
 include src/galaxy/tool_util/linters/datatypes_conf.xml.sample
 include src/galaxy/tool_util/security/spec/cases.yml
+include src/galaxy/tool_util/security/spec/finding_docs.yml
 include src/galaxy/tool_util/security/spec/tools/api_key_environment.xml
 include src/galaxy/tool_util/security/spec/tools/app_model.xml
 include src/galaxy/tool_util/security/spec/tools/background_process.xml

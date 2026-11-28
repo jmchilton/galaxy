@@ -1,0 +1,580 @@
+# What each code the review reports means, and the spec cases that show it. See finding_docs.py for the format.
+#
+# Every case named here is a case of cases.yml. The tests review its tool and check the claim: a `flagged` case
+# and the `before` of a fix get the code, a `not_flagged` case and the `after` of a fix do not.
+
+shell-injection:
+  meaning: >-
+    The shell reads the value's characters as syntax: a quote closes the quotes around the value, and `;`,
+    `|`, `&`, `$(...)` or a backquote then start a command of the user's choosing. Galaxy's sanitizer turns
+    quotes and these characters into tokens such as `__sq__`, so the finding comes from values that skip it:
+    `$param.value`, a param with `<sanitizer sanitize="false"/>`, element identifiers, group tags, dataset
+    content, user preferences with the sanitizer off.
+  severity:
+    high: The value can run any command as the job's user.
+  fix: >-
+    Write the value through Galaxy's sanitizer (`$param`, not `$param.value`), inside single quotes. A value
+    that has to keep its quotes, such as an element identifier, goes through `shlex.quote()` with no quotes of
+    the template around it.
+  fixes:
+    - before: raw_text_shell_injection
+      after: sanitized_text_stays_quoted
+      how: Write `$word` instead of `${word.value}`.
+    - before: element_identifier_shell_injection
+      after: element_identifier_shlex_quoted
+      how: Write the identifier through `shlex.quote()` and drop the quotes around it.
+  flagged: [stray_quote, dataset_content_shell_injection]
+  not_flagged: [file_param_stays_quoted]
+
+nested-interpreter:
+  meaning: >-
+    A value is written into the program text of another interpreter that the command runs: `bash -c '...'`, a
+    `sed` script, `perl -e`, `python -c`, `awk`. The outer shell's quotes hold, but inside them the value is
+    code of the inner program. A `sed` program can run a shell command with GNU sed's `e`.
+  severity:
+    high: The value can change the inner program.
+    low: Only a backslash gets through, which can escape the closing quote of a string in the inner program.
+  fix: >-
+    Pass the value to the inner program as data, not as part of its text: as a positional argument of
+    `bash -c '...' bash "$value"` read as `"$1"`, with `awk -v`, or in an environment variable. For sed, run
+    GNU sed with `--sandbox`, which refuses the commands that run programs or write files.
+  fixes:
+    - before: nested_shell
+      after: nested_shell_positional
+      how: Read the value as `"$1"` in the program and pass it as an argument after it.
+  flagged: [sed_program, nested_interpreter_backslash]
+
+configfile-injection:
+  meaning: >-
+    The review reads a configfile in the language of the program that runs it, such as Python. In a data
+    file that nothing runs, it reports a low finding where a value can end a string or add a line.
+  severity:
+    high: In a script, the value can become code.
+    medium: In an f-string, a value without parentheses can open `{...}` and read names, but not call them.
+    low: In a data file, the value changes data that nothing runs.
+  fix: >-
+    In Python, write `${repr($param.value)}` as code, outside any string: repr() writes a Python string
+    literal with the value's quotes and backslashes escaped. Do not put repr() or json.dumps() inside quotes
+    of your own, because their quotes then end that string. Or have the script read the value from a file or
+    an argument instead of its own text.
+  fixes:
+    - before: configfile_python
+      after: configfile_python_repr
+      how: Write repr() of the value as the literal, without the quotes around it.
+  flagged: [repr_inside_python_string, json_inside_python_string, configfile_fstring_braces, configfile_data_file]
+  not_flagged: [repr_python_literal]
+
+command-position:
+  meaning: >-
+    A value is the first word of a command, which names the program that runs. No character test helps
+    there: the letters of a program's name are enough.
+  severity:
+    high: The user picks the program.
+  fix: >-
+    Let the user choose from programs the tool names: a select param whose options are the programs, or an
+    `#if` on a value that writes a fixed name.
+  fixes:
+    - before: command_position
+      after: command_position_select
+      how: Make the param a select of the programs the tool allows.
+
+variable-name:
+  meaning: >-
+    A value names the shell variable that `export`, `declare` or an assignment sets. Letters alone are
+    enough to set `PATH`, `BASH_ENV` or `LD_PRELOAD`, which change what later commands run.
+  severity:
+    high: The user can change which programs and libraries the rest of the job runs.
+  fix: >-
+    Fix the variable's name in the template and let the user set only its value, in quotes.
+  fixes:
+    - before: export_name
+      after: export_fixed_name
+      how: Export a fixed name, with the value in single quotes.
+
+path-traversal:
+  meaning: >-
+    A value is written as a path that a command reads or writes: a redirection, or an argument of `cp`, `mv`,
+    `ln` and similar commands. A `/` in the value can name a file outside the job's directory, and `..` can
+    climb out of it.
+  severity:
+    medium: The value does not run code, but it can read or overwrite files the job can reach.
+  fix: >-
+    Write to names the tool picks. When the user names a file, limit the name with a regex validator that
+    leaves out `/`, or write the name through a filter that replaces it.
+  fixes:
+    - before: path_traversal
+      after: copy_to_validated_name
+      how: Add a regex validator that allows only letters, digits and `_`.
+
+option-injection:
+  meaning: >-
+    A value starts an argument, and a value that starts with `-` is read by the program as an option. Many
+    programs have options that write files or run commands.
+  severity:
+    low: What an option can do depends on the program, and the dash alone runs nothing.
+  fix: >-
+    Write `--` before the values, where the program supports it, so that everything after it is an operand.
+    Or put a fixed prefix before the value, such as `./` for a file name.
+  fixes:
+    - before: option_injection
+      after: sort_operand_after_options_end
+      how: Write `--` before the operands.
+
+argument-injection:
+  meaning: >-
+    A value is written unquoted, or can close its quotes, so a space splits it into more words. The extra
+    words can be options, paths, globs or `~`. Written after `env` or as an assignment, a split word can set
+    another variable or run a command.
+  severity:
+    high: After `env` and in an assignment, a word can run a command.
+    medium: A word can be an option, a home directory, a path or a glob, or the value can close single quotes.
+    low: The extra words are plain words.
+  fix: >-
+    Quote the value. If the value is meant to be several words, take them as a repeat or a multiple select
+    and write each one quoted.
+  fixes:
+    - before: argument_injection
+      after: sort_quoted_operands
+      how: Quote the value, and write `--` before it.
+  flagged: [env_assignment, export_value, argument_plain_words]
+
+server-injection:
+  meaning: >-
+    A value is passed to template Python that runs a command (`subprocess`, `os.system`) or opens a file
+    (`open()`). Templates run in the Galaxy server process while the job's command is built, so the value
+    decides what the server runs or opens, before any job starts.
+  severity:
+    critical: The value decides what the server runs, whatever its characters.
+    high: The value decides what file the server opens.
+  fix: >-
+    Do the work in the job's command. A file the tool reads is a data input, not a path the user types.
+  fixes:
+    - before: server_python_command
+      after: dataset_first_line_in_job
+      how: Declare the file as a data input, and read it with `head` in the command.
+  flagged: [server_open]
+
+template-compile-exec:
+  meaning: >-
+    The template uses a Cheetah directive that runs code while Cheetah compiles the template:
+    `#compiler-settings`, `#compiler`, `#defmacro` or `#i18n`. That code runs in the Galaxy server process
+    when the tool loads, and the review stops reading the template there.
+  severity:
+    critical: Code runs in the server, and the rest of the template is not reviewed.
+  fix: >-
+    Remove the directive. A tool's template does not need Cheetah's compiler settings.
+  flagged: [compiler_settings]
+
+template-exec:
+  meaning: >-
+    Template Python can start processes or load code: it imports `subprocess`, `ctypes` or `importlib`, or
+    calls `exec`, `eval`, `os.system`, `os.popen`. It runs in the Galaxy server process while the command is
+    built, with the server's rights.
+  severity:
+    critical: The template can run anything on the server.
+  fix: >-
+    Run the program in the job's command instead, and write its output to a file or an output.
+  fixes:
+    - before: subprocess_line_count
+      after: line_count_in_job
+      how: Count the lines with `wc` in the command.
+  flagged: [template_code]
+
+template-network:
+  meaning: >-
+    Template Python imports or uses a module that opens network connections (`urllib`, `requests`, `socket`,
+    `http`, ...). The connection comes from the Galaxy server process, on the server's network.
+  severity:
+    high: The server reaches hosts on the template's behalf, including hosts that only the server can reach.
+  fix: >-
+    Download in the job's command (`curl`, `wget`), which the review reports as the job's capability, or
+    declare the data as an input.
+  fixes:
+    - before: server_download
+      after: job_download
+      how: Download with `curl` in the command.
+
+template-import:
+  meaning: >-
+    The template imports a module that is not on the review's list of modules that only compute values (`re`,
+    `json`, `math`, `string`, `shlex`, `os.path`, ...). The modules that start processes or open connections
+    get `template-exec` and `template-network` instead.
+  severity:
+    high: >-
+      The module can read or change the server's state (`shutil`, `pickle`, `tempfile`, `glob`, `pathlib`, `sys`,
+      ...).
+    medium: Any other module the review does not know.
+  fix: >-
+    Do the work in the job's command or in a script the job runs. The modules on the review's list give no
+    finding. A module that only computes but is not on the list, such as `csv`, still gets a medium finding:
+    a reviewer has to check it.
+  flagged: [import_shutil, import_csv]
+  not_flagged: [element_identifier_shlex_quoted, pure_lambda]
+
+template-reflection:
+  meaning: >-
+    Template Python reaches objects by a name it computes: `getattr`, `getVar` of a name that is not fixed,
+    `__class__` and other internals of Python or Cheetah. The review cannot tell what such a read gives, so a
+    value read this way is written without a finding about it.
+  severity:
+    high: >-
+      `getattr` and Python internals reach any object.
+    medium: The template object and Cheetah's internals reach what the template can reach.
+  fix: >-
+    Read the attribute or the param by its name: `$input.name`, `$param`.
+  fixes:
+    - before: reflection_bypass
+      after: dataset_name_through_wrapper
+      how: Read `$input.name`, which goes through the dataset wrapper and its sanitizer.
+  flagged: [output_size_limit_reach, template_object_reflection]
+  not_flagged: [known_helper]
+
+template-env:
+  meaning: >-
+    Template Python reads the Galaxy server's environment (`os.environ`, `os.getenv`). The server's
+    environment can hold its database password and other secrets, and the template can write them into the
+    job.
+  severity:
+    high: The template can read the server's secrets.
+  fix: >-
+    Read the variable in the job's shell (`\$NAME` in the template), which gives the job's environment.
+  fixes:
+    - before: server_environment
+      after: job_environment
+      how: Read `\$HOME` in the shell instead of `environ` in the template.
+
+template-file-io:
+  meaning: >-
+    Template Python reads, writes or inspects files or process state of the Galaxy server: `open()`,
+    `os.remove`, `os.stat`, `time.sleep`. The review follows `open()` of an input dataset as the dataset's
+    content and checks where that content is written.
+  severity:
+    high: The template can read or change files (`open()`, `os.remove`, ...).
+    medium: The template only inspects the server (`os.stat`, `os.listdir`, ...) or blocks it (`time.sleep`).
+  fix: >-
+    Read the file in the job's command and write its content to a file or an output, not into the command.
+  fixes:
+    - before: dataset_content_shell_injection
+      after: dataset_first_line_in_job
+      how: Read the first line with `head` in the command.
+  flagged: [template_stat]
+
+template-include:
+  meaning: >-
+    The template uses `#include` of a file, of fixed text or of a value. Cheetah reads the included text in
+    as template code. The review does not follow it, so it cannot tell what that code does. Including a
+    dataset or a param runs the user's text as template code in the server.
+  severity:
+    critical: >-
+      `#include` of a value runs the user's text as template code.
+    high: >-
+      `#include` of a fixed file or fixed text reads in template code the review does not see, and `#include raw` of
+      a value reads the file the value names.
+  fix: >-
+    Put shared template text into a `<template>` macro of the tool and include it with
+    `#include source=$name#`, which the review reads in and reviews as part of the template. Do not set a
+    variable of the macro's name.
+  fixes:
+    - before: template_macro_rebound
+      after: template_macro
+      how: Drop the `#set` that gives the macro's name a value.
+  flagged: [include_dataset, include_fixed_file]
+
+template-macro:
+  meaning: >-
+    The template includes a `<template>` macro of the tool with `#include source=$name#`. The review reads
+    the macro in where it is included and reviews it as part of the template. This finding records where the
+    text came from.
+  severity:
+    info: Nothing to act on.
+  fix: >-
+    Nothing to fix.
+  flagged: [template_macro]
+
+template-lambda:
+  meaning: >-
+    The template uses a lambda that reads more than its arguments, or that changes a value. Such a lambda
+    gives different text depending on when it is called, so the review does not follow it. A lambda that
+    reads only its arguments and computes from them is read as what it gives for the values passed to it.
+  severity:
+    high: The review cannot tell what the lambda writes.
+  fix: >-
+    Pass the lambda everything it reads as arguments, and do not change values inside it. Or use a `#def`,
+    or write the expression where it is used.
+  fixes:
+    - before: lambda_late_binding
+      after: lambda_of_its_argument
+      how: Make the lambda read only its argument, and pass it the value.
+  flagged: [lambda_changes_a_list]
+  not_flagged: [pure_lambda]
+
+template-app-access:
+  meaning: >-
+    Both objects are Galaxy's own, not values of the job: the review flags the read and follows no value of
+    the application object. It traces a preference read by its name, but still flags the read. The review
+    allows one read of the configuration: `$__app__.config.output_size_limit`, which the data source tools
+    pass to their script.
+  severity:
+    high: The application object reaches every dataset, user and setting of the server.
+    medium: The user object reaches the user's account and preferences.
+  fix: >-
+    Take what the tool needs as inputs. Every read of the user object gets this finding, even one the review
+    can trace. A tool that needs a preference reads it by its name and writes it through `shlex.quote()`,
+    which leaves the medium finding for a reviewer and no vulnerability.
+  flagged: [app_model_read, user_object_unsanitized, user_preference_shlex_quoted]
+  not_flagged: [output_size_limit_read]
+
+template-model-access:
+  meaning: >-
+    The template reaches Galaxy's database objects behind the wrappers, such as `.unsanitized` and
+    `.creating_job`. They hold names, metadata and parameters as users set them, without the sanitizer, and
+    they lead on to histories, tags and other users' data.
+  severity:
+    medium: The template reads values that skip the sanitizer, and data beyond the tool's inputs.
+  fix: >-
+    Read the value through the wrapper: `$input.name`, `$input.metadata.<name>`.
+  fixes:
+    - before: raw_dataset_model
+      after: dataset_name_through_wrapper
+      how: Read `$input.name` instead of `$input.unsanitized.name`.
+
+capability-background:
+  meaning: >-
+    The command starts a process in the background with `&`. A process left running can outlive the job
+    and keep using the machine after Galaxy thinks the job is done.
+  severity:
+    info: Common in tools that run a server next to a client, and harmless when the command waits for it.
+  fix: >-
+    End the command with `wait`, or stop the process before the command ends. The finding stays: it records
+    that the tool starts background processes.
+  flagged: [background_process]
+
+capability-pipe-to-shell:
+  meaning: >-
+    The command pipes text into `sh`, `bash` or another shell, which runs it as a script. A value in that
+    text is code, whatever its characters.
+  severity:
+    high: The review cannot check what the piped script runs.
+  fix: >-
+    Run the program directly. When a shell is needed, give it a fixed program with `sh -c '...'` and pass the
+    values as its arguments.
+  fixes:
+    - before: pipe_to_shell
+      after: pipe_to_shell_positional
+      how: Run `sh -c` with a fixed program, and pass the value as `"$1"`.
+  not_flagged: [shell_runs_script_file]
+
+capability-network:
+  meaning: >-
+    The job can reach the network: the command runs a network program (`curl`, `wget`, `git`, `pip`, ...) or
+    names a URL, or the tool is a data source or an interactive tool.
+  severity:
+    low: >-
+      A network program, a data source tool or an interactive tool: the job reaches hosts from the machine it runs
+      on.
+    info: A URL named in the command.
+  fix: >-
+    Nothing to fix when the tool exists to fetch data. Otherwise, declare the data as an input, or install
+    what the tool needs as a requirement instead of fetching it when the job runs.
+  flagged: [job_download]
+
+capability-privilege:
+  meaning: >-
+    The command runs a program that changes privileges or ownership: `sudo`, `su`, `chown`, `setcap`,
+    `mount`, `chroot`, `unshare`.
+  severity:
+    high: A job has no reason to change its rights, and on a misconfigured machine it can gain them.
+  fix: >-
+    Remove the program. Galaxy runs the job as the user it should run as.
+  flagged: [change_owner]
+
+capability-persistence:
+  meaning: >-
+    The command runs a program that can keep a process running after the job ends: `nohup`, `setsid`,
+    `crontab`, `at`, `screen`, `tmux`, `systemctl`.
+  severity:
+    medium: Such a process escapes Galaxy's control of the job.
+  fix: >-
+    Run the program in the foreground of the command.
+  flagged: [nohup_command]
+
+capability-environment:
+  meaning: >-
+    The command runs `printenv`, which writes the job's whole environment. The environment can hold
+    credentials, such as an API key the tool asks Galaxy to inject.
+  severity:
+    low: The job can already read its environment. Writing all of it to an output shows it to the user.
+  fix: >-
+    Write only the variables the tool needs.
+  flagged: [print_environment]
+
+capability-reverse-shell:
+  meaning: >-
+    The command opens a network socket from the shell with a `/dev/tcp/<host>/<port>` or `/dev/udp/...`
+    redirection. Tools have no ordinary use for it, and it is how a remote shell is often set up.
+  severity:
+    high: It connects the job to a host of the tool's choosing, outside any program the tool declares.
+  fix: >-
+    Use a program for the transfer, such as `curl`, or declare the data as an input.
+  flagged: [shell_socket]
+
+capability-sensitive-path:
+  meaning: >-
+    The command names a credential or system file: `/etc/passwd`, `/etc/shadow`, `.ssh`, `.aws`,
+    `galaxy.yml` and others. A job has no ordinary use for the machine's accounts or Galaxy's own
+    configuration.
+  severity:
+    high: The job reads, or writes, files that are not its own.
+  fix: >-
+    Remove the path. Take what the tool needs as an input or a requirement.
+  flagged: [system_file]
+
+capability-miner:
+  meaning: >-
+    The command names cryptocurrency mining software or a mining protocol (`xmrig`, `minerd`, `stratum+tcp`).
+  severity:
+    high: No tool has an ordinary use for it.
+  fix: >-
+    Remove it.
+  flagged: [miner_name]
+
+capability-obfuscation:
+  meaning: >-
+    The command contains a long encoded blob, such as twelve or more hex escapes in one word. The text hides
+    what the command does from a person who reads the tool.
+  severity:
+    medium: An encoded command is harmless only if it decodes to something harmless.
+  fix: >-
+    Write the text plainly.
+  flagged: [encoded_blob]
+
+capability-api-key:
+  meaning: >-
+    The tool asks Galaxy to put the user's API key (`inject="api_key"`) or an identity provider token into the
+    job's environment. With it, the job can act as the user on the Galaxy server: read every history, delete
+    data, run tools.
+  severity:
+    high: The tool's code holds the user's credentials while the job runs.
+  fix: >-
+    Nothing to fix when the tool needs the user's access, such as a tool that talks to the Galaxy API. Review
+    what the job does with the key.
+  flagged: [api_key_environment]
+
+capability-container:
+  meaning: >-
+    The tool runs in a container image of its requirements. The image's content is code the job runs.
+  severity:
+    info: Containers are the common way to give a tool its dependencies.
+  fix: >-
+    Nothing to fix. Pin the image by version.
+  flagged: [container_image]
+
+tool-code-file:
+  meaning: >-
+    The tool loads a Python file of its own into the Galaxy server process (`<code file="...">`), or computes
+    options with `dynamic_options`. That Python runs with the server's rights whenever the tool form or a job
+    of the tool is built, and the review does not read it.
+  severity:
+    high: The tool runs its own code in the server.
+  fix: >-
+    Compute options with Galaxy's `<options>` element, from a data table, a dataset or a file, with filters,
+    which needs no Python of the tool.
+  flagged: [code_file]
+
+tool-sanitize-off:
+  meaning: >-
+    The tool turns the sanitizer off for all of its inputs (`<options sanitize="false"/>`). Every text value
+    is then written as the user typed it, and the same goes for dataset names, metadata and user preferences.
+  severity:
+    medium: >-
+      By itself it runs nothing, but every value of the tool can carry quotes and command characters. The places
+      where a value then does harm have findings of their own.
+  fix: >-
+    Remove the option. Turn the sanitizer off only for the params that need it, with a `<sanitizer>` of the
+    param, and quote those values with `shlex.quote()`.
+  fixes:
+    - before: sanitize_off
+      after: sanitized_text_stays_quoted
+      how: Remove `<options sanitize="false"/>`.
+
+output-path:
+  meaning: >-
+    The tool collects or discovers an output outside the job's working directory: a `from_work_dir` or a
+    discovery directory with an absolute path, or one that climbs out with `..`. Galaxy then copies a file of
+    the machine into the user's history.
+  severity:
+    medium: The user gets a copy of a file the job did not make, possibly one of another job or of the server.
+  fix: >-
+    Write the output into the job's working directory, and name it with a relative path.
+  fixes:
+    - before: output_outside_job
+      after: output_in_job
+      how: Write the output to a relative path and collect it from there.
+
+uncheckable-review-failed:
+  meaning: >-
+    The review did not run on the tool: the tool failed to load or to review, it is not an XML tool, or a
+    directory held no tools. The CLI prints an `ERROR` line for the path, gives the path an `error` and this
+    code in its JSON, and exits with 1. `classify()` never gives the code, because it only sees reviews that
+    ran.
+  fix: >-
+    Fix what the error names, such as XML that does not parse. YAML and CWL tools are not reviewed.
+  no_example: The spec cases are tools the review runs on, so none shows this code.
+
+uncheckable-rewrites:
+  meaning: >-
+    The review judges a value by the characters the sanitizer leaves in it. After such a rewrite it cannot
+    tell which characters reach the command, so no finding about the value can be checked against the value
+    of a job. A rewrite of literal text, which adds only what it writes and only to a value that holds what it
+    replaces, is followed instead.
+  fix: >-
+    Do not restore the sanitizer's tokens. Write the value as the user typed it through `shlex.quote()`,
+    which keeps its quotes inside one word.
+  fixes:
+    - before: rewrites_restore_tokens
+      after: shlex_quoted_raw_text
+      how: Write `shlex.quote()` of the raw value instead of turning tokens back into quotes.
+  not_flagged: [literal_rewrite]
+
+uncheckable-template-code:
+  meaning: >-
+    The templates run Python that can read text no input carries, such as an import of a module that acts,
+    `open()`, `#include`, a lambda the review does not follow, `$__app__` or `getattr`. What that Python
+    writes is not a value of the job, so no check of the job's values covers it. The review gives the code
+    only where it also lists a location as unchecked. Template Python whose results reach no place the
+    review cannot check gets its capability findings and no code.
+  fix: >-
+    Remove the template Python that the capability findings name, and do the work in the job's command.
+  fixes:
+    - before: server_python_command
+      after: dataset_first_line_in_job
+      how: Declare the file as a data input, and read it with `head` in the command.
+  flagged: [template_code, include_dataset]
+
+uncheckable-letters-are-code:
+  meaning: >-
+    Where a value is the program to run, a variable's name, text piped to a shell, or unquoted Perl or Ruby
+    code, letters alone can be code. No check of a value's characters can tell a harmless value from a
+    harmful one there. Findings such as `command-position`, `variable-name`, `capability-pipe-to-shell` and
+    `server-injection` mark these places.
+  fix: >-
+    Let the user choose from fixed options there, or pass the value as data: as an argument, in quotes.
+  fixes:
+    - before: pipe_to_shell
+      after: pipe_to_shell_positional
+      how: Run `sh -c` with a fixed program, and pass the value as `"$1"`.
+  flagged: [command_position, export_name]
+
+uncheckable-untraced-value:
+  meaning: >-
+    The templates write a value the review cannot trace to one input or preference, such as the user object
+    read in a loop. The review knows that a value is written but not which one. Its finding names no param,
+    so no check of the job's values can find the value to check.
+  fix: >-
+    Read each value by its name, such as `$__user__.extra_preferences.get("<name>", "")` for a preference,
+    and write it through `shlex.quote()`.
+  fixes:
+    - before: untraced_value
+      after: user_preference_shlex_quoted
+      how: Read the one preference the tool needs by its name, and quote it with `shlex.quote()`.
+  flagged: [user_object_unsanitized]

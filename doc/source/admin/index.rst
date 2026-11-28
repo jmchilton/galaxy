@@ -12,6 +12,7 @@ Galaxy Deployment & Administration
    data
    security
    tool_security_review
+   tool_security_findings
    nginx
    apache
    scaling
