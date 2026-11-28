@@ -1,4 +1,5 @@
-"""The findings page: its claims hold for the review of the spec tools, and the committed page is current."""
+"""The findings page and the account of what the review is unsure about: their claims hold for the review of the
+spec tools, and the committed docs are current."""
 
 import os
 
@@ -6,16 +7,25 @@ import pytest
 
 from galaxy.tool_util.security.spec import load_cases
 from galaxy.tool_util.security.spec.finding_docs import (
+    current_unsure_section,
     doc_problems,
     FindingDoc,
     findings_markdown,
     FixExample,
     load_finding_docs,
+    load_unsure_docs,
+    replace_unsure_section,
+    UNSURE_BEGIN,
+    UNSURE_END,
+    unsure_markdown,
+    unsure_problems,
 )
 from galaxy.util import galaxy_directory
 
 CASES = load_cases()
 DOCS = load_finding_docs()
+UNSURE = load_unsure_docs()
+ADMIN_DOCS = os.path.join(galaxy_directory(), "doc", "source", "admin")
 
 
 def test_claims_hold():
@@ -75,7 +85,7 @@ def test_every_code_needs_docs():
 
 
 def test_page_is_current():
-    path = os.path.join(galaxy_directory(), "doc", "source", "admin", "tool_security_findings.md")
+    path = os.path.join(ADMIN_DOCS, "tool_security_findings.md")
     if not os.path.exists(path):
         pytest.skip("Galaxy's docs are not next to this package")
     with open(path) as fh:
@@ -90,3 +100,97 @@ def test_finding_docs_are_packaged():
         pytest.skip("Galaxy's packages are not next to this package")
     with open(path) as fh:
         assert "include src/galaxy/tool_util/security/spec/finding_docs.yml\n" in fh.read()
+
+
+def test_unsure_claims_hold():
+    assert unsure_problems(UNSURE, DOCS, CASES) == []
+
+
+NOT_ANALYSED = "parts of it were not analysed"
+
+
+def _unsure(**changes):
+    return UNSURE.model_copy(update=changes)
+
+
+def _reason(why, examples):
+    reason = next(r for r in UNSURE.reasons if r.why == NOT_ANALYSED)
+    return reason.model_copy(update={"why": why, "examples": examples})
+
+
+@pytest.mark.parametrize(
+    "changes, problems",
+    [
+        # SANITIZED gets no unchecked location; template_code gets one, not analysed, and uncheckable-template-code.
+        (
+            {"reasons": [_reason(NOT_ANALYSED, [SANITIZED]), *UNSURE.reasons[1:]]},
+            [f"the review of {SANITIZED} lists no location as unchecked for {NOT_ANALYSED!r}"],
+        ),
+        ({"reasons": UNSURE.reasons[1:]}, [f"no entry for the reason {NOT_ANALYSED!r}"]),
+        (
+            {"reasons": [_reason("it was too long", ["template_code"]), *UNSURE.reasons[1:]]},
+            [
+                f"no entry for the reason {NOT_ANALYSED!r}",
+                "'it was too long' is not a reason the review gives",
+                "the review of template_code lists no location as unchecked for 'it was too long'",
+            ],
+        ),
+        ({"reasons": [_reason(NOT_ANALYSED, []), *UNSURE.reasons[1:]]}, [f"no case shows {NOT_ANALYSED!r}"]),
+        (
+            {"codes": {**UNSURE.codes, "uncheckable-rewrites": ["template_code"]}},
+            ["the review of template_code does not give uncheckable-rewrites"],
+        ),
+        (
+            {"codes": {**UNSURE.codes, "uncheckable-rewrites": []}},
+            ["no case gives uncheckable-rewrites, and its finding docs do not say why"],
+        ),
+        (
+            {"codes": {code: found for code, found in UNSURE.codes.items() if code != "uncheckable-rewrites"}},
+            ["no entry for uncheckable-rewrites"],
+        ),
+        (
+            {"codes": {**UNSURE.codes, "uncheckable-everything": []}},
+            [
+                "uncheckable-everything is not an uncheckable code",
+                "no case gives uncheckable-everything, and its finding docs do not say why",
+            ],
+        ),
+        (
+            {"followed": ["template_code", SANITIZED]},
+            [
+                "the review of template_code lists a location as unchecked",
+                f"the review of {SANITIZED} reports no template code",
+            ],
+        ),
+        ({"followed": ["no_such_case"]}, ["no case no_such_case"]),
+        (
+            {"kinds": {kind: row for kind, row in UNSURE.kinds.items() if kind != "sure"}},
+            ["no kind sure"],
+        ),
+    ],
+)
+def test_false_unsure_claims_are_problems(changes, problems):
+    assert sorted(unsure_problems(_unsure(**changes), DOCS, CASES)) == sorted(f"unsure: {p}" for p in problems)
+
+
+def test_unsure_section_is_current():
+    path = os.path.join(ADMIN_DOCS, "tool_security_review.md")
+    if not os.path.exists(path):
+        pytest.skip("Galaxy's docs are not next to this package")
+    with open(path) as fh:
+        assert current_unsure_section(fh.read()) == unsure_markdown(UNSURE, DOCS, CASES), (
+            "regenerate with python -m galaxy.tool_util.security.spec.finding_docs --unsure " + path
+        )
+
+
+def test_replace_unsure_section_keeps_the_rest():
+    text = f"before\n{UNSURE_BEGIN}\nold\n{UNSURE_END}\nafter\n"
+    assert replace_unsure_section(text, "new") == "before\nnew\nafter\n"
+
+
+def test_unsure_docs_are_packaged():
+    path = os.path.join(galaxy_directory(), "packages", "tool_util", "MANIFEST.in")
+    if not os.path.exists(path):
+        pytest.skip("Galaxy's packages are not next to this package")
+    with open(path) as fh:
+        assert "include src/galaxy/tool_util/security/spec/unsure_docs.yml\n" in fh.read()
