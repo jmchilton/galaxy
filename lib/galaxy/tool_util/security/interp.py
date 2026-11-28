@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import builtins
 import dataclasses
+import operator
 import re
 from dataclasses import (
     dataclass,
@@ -17,6 +18,7 @@ from dataclasses import (
 )
 from typing import (
     Any,
+    Callable,
     FrozenSet,
 )
 
@@ -578,6 +580,45 @@ def _template_path(node: ast.expr) -> str | None:
     return None
 
 
+# Comparisons of literals that an #if test can fold: their result does not depend on how Python stores the values.
+_FOLDED_COMPARISONS: dict[type, Callable[[Any, Any], bool]] = {
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.In: lambda a, b: a in b,
+    ast.NotIn: lambda a, b: a not in b,
+}
+
+
+def _folded_test(test: ast.expr) -> bool | None:
+    """Whether an #if test that compares literals alone is true; None for any other test.
+
+    Cheetah writes no placeholder in a string literal of a directive: `#if '$p' == 'x'` compares the text `$p`.
+    """
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        inner = _folded_test(test.operand)
+        return None if inner is None else not inner
+    if not isinstance(test, ast.Compare):
+        return None
+    try:
+        operands = [ast.literal_eval(node) for node in (test.left, *test.comparators)]
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return None
+    for op, left, right in zip(test.ops, operands, operands[1:]):
+        compare = _FOLDED_COMPARISONS.get(type(op))
+        if compare is None:
+            return None
+        try:
+            if not compare(left, right):
+                return False
+        except TypeError:
+            return None
+    return True
+
+
 def _constrained(value: AV, constraint: Any) -> AV:
     """A value a test showed to be accepted by a regular expression."""
     text = stringify(value)
@@ -899,6 +940,9 @@ class TemplateAnalysis:
             if self._is_placeholder_write(stmt):
                 pending, self._pending = self._pending, None
                 return self.write_placeholder(pending, self._raw_expr(stmt), states, env)
+            if (folded := _folded_test(stmt.test)) is not None:
+                # Only one side of the #if ever renders.
+                return self.block(stmt.body if folded else stmt.orelse, states, env)
             self.ev(stmt.test, env)
             then_env, else_env = env.copy(), env.copy()
             when_true, when_false = self.narrowing(stmt.test, env)

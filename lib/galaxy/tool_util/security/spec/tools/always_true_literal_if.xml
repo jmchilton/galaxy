@@ -1,0 +1,12 @@
+<tool id="spec_always_true_literal_if" name="Inequality of literals" version="1.0" profile="24.0">
+    <description>writes a raw value in a branch whose test is always true</description>
+    <command><![CDATA[#if '$p' != 'x'
+echo ${p.value} > '$out'
+#end if]]></command>
+    <inputs>
+        <param name="p" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

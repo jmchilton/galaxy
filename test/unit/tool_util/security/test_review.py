@@ -1798,6 +1798,48 @@ def test_narrowing_does_not_hide_raw_values(tmp_path, command, expected):
 
 
 @pytest.mark.parametrize(
+    "test,renders",
+    [
+        # Cheetah writes no placeholder in a string of a directive: these compare the text `$text`.
+        ("'$text' == 'x'", False),
+        ("\"$text\" == 'x'", False),
+        ("'''${text}''' == 'x'", False),
+        ("r'$text' in ['x', 'y']", False),
+        ("'$text' != 'x'", True),
+        ("'$text' not in ['x', 'y']", True),
+        ("'$text' == '$text'", True),
+        ("not '$text' == 'x'", True),
+        ("'a' < '$text' < 'b'", False),
+        ("'a' < 'b' < 'c'", True),
+        # Anything but a comparison of literals is not folded.
+        ("$text == 'x'", True),
+        ("$getVar('text') == 'x'", True),
+        ("'$text' + '' == 'x'", True),
+        ("'x' is 'y'", True),
+        ("'a' < 1", True),
+    ],
+)
+def test_comparison_of_literals_has_one_side(tmp_path, test, renders):
+    command = f"#if {test}\ntool ${{text.value}}\n#else\ntool '$text'\n#end if"
+    assert (("shell-injection", "high") in rules(review(tmp_path, command))) is renders
+
+
+@pytest.mark.parametrize(
+    "command,reported",
+    [
+        ("#if $count == 1\ntool a\n#elif '$text' == 'x'\ntool ${text.value}\n#else\ntool b\n#end if", False),
+        ("#if $count == 1\ntool a\n#elif '$text' != 'x'\ntool ${text.value}\n#else\ntool b\n#end if", True),
+        ("#if '$text' == 'x'\ntool a\n#elif $count == 1\ntool ${text.value}\n#end if", True),
+        ("#unless '$text' == 'x'\ntool ${text.value}\n#end unless", True),
+        # A local is not a literal, whatever it was set to.
+        ("#set $a = 'y'\n#if $a == 'x'\ntool ${text.value}\n#end if", True),
+    ],
+)
+def test_comparison_of_literals_in_a_chain(tmp_path, command, reported):
+    assert (("shell-injection", "high") in rules(review(tmp_path, command))) is reported
+
+
+@pytest.mark.parametrize(
     "command,checkable",
     [
         ("#import re\ntool '${re.sub('[;]', ' ', str($free))}'", True),

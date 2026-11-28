@@ -629,6 +629,32 @@ config:
   when_unsure: log
 ```
 
+#### literal_inequality_branch_always_renders
+
+The `!=` form is always true, so its body always renders.
+
+Tool `always_true_literal_if.xml`:
+
+```
+#if '$p' != 'x'
+echo ${p.value} > '$out'
+#end if
+```
+
+Refused
+
+```
+inputs:
+  p: a;touch harm-marker
+```
+
+Runs
+
+```
+inputs:
+  p: abc
+```
+
 #### literal_rewrite
 
 A rewrite with literal text of a value as the job carries it adds what it writes only to a value that holds what it replaces, so the job check judges each job with it. Escaping the double quote of a value that a string method reads past its sanitizer leaves `$` and backticks live.
@@ -3817,6 +3843,34 @@ datasets:
   input: {}
 config:
   mode: enforce_data
+```
+
+#### literal_comparison_branch_is_dead
+
+Cheetah writes no placeholder in a string of a directive, so `#if '$p' == 'x'` compares the text `$p` and is always false: its body never renders, and the else side always does.
+
+Tool `dead_literal_if.xml`:
+
+```
+#if '$p' == 'x'
+echo ${p.value} > '$out'
+#else
+echo '$p' > '$out'
+#end if
+```
+
+Runs
+
+```
+inputs:
+  p: a;touch harm-marker
+```
+
+Runs: Even the literal itself does not take the branch.
+
+```
+inputs:
+  p: x
 ```
 
 #### user_preferences_loop_sanitized

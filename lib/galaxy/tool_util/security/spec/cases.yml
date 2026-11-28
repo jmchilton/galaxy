@@ -1977,6 +1977,43 @@ subshell_value_is_a_command:
       harm: true
       expect: {rejected: false, warns: [uncheckable-letters-are-code]}
 
+literal_comparison_branch_is_dead:
+  doc: >-
+    Cheetah writes no placeholder in a string of a directive, so `#if '$p' == 'x'` compares the text `$p` and is
+    always false: its body never renders, and the else side always does.
+  tool: dead_literal_if.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, param: p}
+  green:
+    - inputs: {p: "a;touch harm-marker"}
+      harm: true
+      expect: {rejected: false}
+    - doc: Even the literal itself does not take the branch.
+      inputs: {p: "x"}
+      harm: true
+      expect: {rejected: false}
+
+literal_inequality_branch_always_renders:
+  doc: The `!=` form is always true, so its body always renders.
+  tool: always_true_literal_if.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: raw, param: p, checkable: true}
+  red:
+    - inputs: {p: "a;touch harm-marker"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'p' contains the characters"]
+  green:
+    - inputs: {p: "abc"}
+      harm: true
+      expect: {rejected: false}
+
 rewrites_restore_tokens:
   doc: A template that turns the sanitizer's tokens back into quotes and redirects undoes the sanitizer.
   tool: rewrites_restore_tokens.xml
