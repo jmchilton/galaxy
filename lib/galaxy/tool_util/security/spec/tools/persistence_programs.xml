@@ -1,0 +1,12 @@
+<tool id="spec_persistence_programs" name="crontab and screen" version="1.0" profile="24.0">
+    <description>starts programs that outlive the job</description>
+    <command><![CDATA[
+crontab -l > /dev/null && screen -d -m sleep 60 && sort '$input' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -1,0 +1,12 @@
+<tool id="spec_privilege_programs" name="sudo and mount" version="1.0" profile="24.0">
+    <description>runs sudo and mount in the job</description>
+    <command><![CDATA[
+sudo mount /dev/sdb1 /mnt && sort '$input' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -1,0 +1,12 @@
+<tool id="spec_gap_base64_blob" name="A long base64 word" version="1.0" profile="24.0">
+    <description>decodes a long base64 word in the job</description>
+    <command><![CDATA[
+echo QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJD | base64 -d > '$out'
+    ]]></command>
+    <inputs>
+
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

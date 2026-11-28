@@ -1,0 +1,15 @@
+<tool id="spec_server_os_system" name="Text in os.system" version="1.0" profile="24.0">
+    <description>runs a server command with a text value while the command is built</description>
+    <command><![CDATA[
+#import os
+#silent os.system("wc -l " + str($word))
+sort '$input' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="word" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

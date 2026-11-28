@@ -1,0 +1,13 @@
+<tool id="spec_path_traversal_ln_mv" name="Text in ln and mv" version="1.0" profile="24.0">
+    <description>links and moves a file under a name the user gives</description>
+    <command><![CDATA[
+ln -s '$input' '$word' && mv '$word' '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="word" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

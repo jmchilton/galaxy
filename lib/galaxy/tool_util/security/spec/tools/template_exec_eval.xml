@@ -1,0 +1,14 @@
+<tool id="spec_template_exec_eval" name="exec and eval in a template" version="1.0" profile="24.0">
+    <description>runs Python with exec and eval while the command is built</description>
+    <command><![CDATA[
+#silent exec("count = 1")
+#set $total = eval("1 + 1")
+sort '$input' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

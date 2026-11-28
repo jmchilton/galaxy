@@ -1,0 +1,12 @@
+<tool id="spec_gap_dataset_model" name="The dataset model behind an input" version="1.0" profile="24.0">
+    <description>writes an attribute of the model dataset behind an input</description>
+    <command><![CDATA[
+echo '${input.dataset.id}' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

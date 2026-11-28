@@ -1,0 +1,14 @@
+<tool id="spec_template_sleep" name="time.sleep in a template" version="1.0" profile="24.0">
+    <description>sleeps in the server while the command is built</description>
+    <command><![CDATA[
+#import time
+#silent time.sleep(1)
+sort '$input' > '$out'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

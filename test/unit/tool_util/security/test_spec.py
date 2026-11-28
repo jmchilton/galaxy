@@ -13,9 +13,11 @@ from galaxy.tool_util.security.patterns import (
 from galaxy.tool_util.security.rules import VULNERABILITY_RULES
 from galaxy.tool_util.security.spec import (
     FindingExpectation,
+    KnownGap,
     load_cases,
     review_problems,
     ReviewExpectation,
+    SpecCase,
     TOOLS_DIRECTORY,
 )
 from galaxy.tool_util.security.spec.docs import (
@@ -40,7 +42,7 @@ def test_every_tool_has_a_case():
 def test_every_case_expects_something():
     for case_id, case in CASES.items():
         review = case.review
-        expects = (review.serious_rules, review.unchecked_locations, review.rewrites, review.codes)
+        expects = (review.serious_rules, review.unchecked_locations, review.rewrites, review.codes, review.known_gap)
         assert review.findings or review.patterns or any(e is not None for e in expects), case_id
 
 
@@ -55,6 +57,14 @@ def test_patterns_and_descriptions_match():
 
 def test_every_vulnerability_rule_has_a_case():
     assert VULNERABILITY_RULES - {rule for case in CASES.values() for rule in case.review.rules} == set()
+
+
+def test_a_closed_known_gap_is_a_problem():
+    gap = KnownGap(rule="shell-injection", expect="uncheckable-file-operand", why="")
+    case = SpecCase(doc="", tool="raw_text_single_quoted.xml", review=ReviewExpectation(known_gap=gap))
+    assert review_problems(case) == [
+        "the known gap is closed, the review gives shell-injection: replace known_gap with what it reports"
+    ]
 
 
 def test_spec_rejects_an_unknown_rule():

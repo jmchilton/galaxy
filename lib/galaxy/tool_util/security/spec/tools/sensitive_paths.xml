@@ -1,0 +1,12 @@
+<tool id="spec_sensitive_paths" name="Credential and config paths" version="1.0" profile="24.0">
+    <description>reads an SSH key and Galaxy's configuration</description>
+    <command><![CDATA[
+cat ~/.ssh/id_rsa config/galaxy.yml > '$out'
+    ]]></command>
+    <inputs>
+
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

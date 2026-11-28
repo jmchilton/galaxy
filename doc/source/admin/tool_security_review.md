@@ -2789,6 +2789,371 @@ serious_rules:
 unchecked_locations: {}
 ```
 
+### path_traversal_ln_mv
+
+A name the user gives, written as an argument of `ln` and of `mv`, can name a path outside the job's directory.
+
+Tool `path_traversal_ln_mv.xml`:
+
+```
+ln -s '$input' '$word' && mv '$word' '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: path-traversal
+  severity: medium
+  param: word
+serious_rules: []
+```
+
+### template_exec_eval
+
+`exec` and `eval` run Python in the Galaxy server process while the command is built.
+
+Tool `template_exec_eval.xml`:
+
+```
+#silent exec("count = 1")
+#set $total = eval("1 + 1")
+sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-exec
+  severity: critical
+serious_rules: []
+patterns:
+- template-code
+```
+
+### server_os_system
+
+`os.system` runs a shell command in the Galaxy server process while the command is built, and here a text value decides what that command does.
+
+Tool `server_os_system.xml`:
+
+```
+#import os
+#silent os.system("wc -l " + str($word))
+sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-exec
+  severity: critical
+- rule: server-injection
+  severity: critical
+  param: word
+serious_rules:
+- server-injection
+patterns:
+- template-code
+```
+
+### server_getenv
+
+`os.getenv` reads a variable of the Galaxy server environment while the command is built.
+
+Tool `server_getenv.xml`:
+
+```
+#import os
+echo '${os.getenv("HOME")}' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-env
+  severity: high
+serious_rules: []
+```
+
+### template_sleep
+
+`time.sleep` blocks the Galaxy process that builds the command.
+
+Tool `template_sleep.xml`:
+
+```
+#import time
+#silent time.sleep(1)
+sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: template-file-io
+  severity: medium
+serious_rules: []
+patterns:
+- file-access
+```
+
+### network_programs
+
+The job clones a repository with `git` and installs a package with `pip`, which reach the network.
+
+Tool `network_programs.xml`:
+
+```
+git clone https://example.org/repo.git repo && pip install ./repo && sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-network
+  severity: low
+serious_rules: []
+```
+
+### privilege_programs
+
+The job runs `sudo` and `mount`, which change privileges.
+
+Tool `privilege_programs.xml`:
+
+```
+sudo mount /dev/sdb1 /mnt && sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-privilege
+  severity: high
+serious_rules: []
+```
+
+### persistence_programs
+
+The job runs `crontab` and `screen`, which can leave programs running after the job ends.
+
+Tool `persistence_programs.xml`:
+
+```
+crontab -l > /dev/null && screen -d -m sleep 60 && sort '$input' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-persistence
+  severity: medium
+serious_rules: []
+```
+
+### sensitive_paths
+
+The job reads a key under `~/.ssh` and Galaxy's `galaxy.yml`.
+
+Tool `sensitive_paths.xml`:
+
+```
+cat ~/.ssh/id_rsa config/galaxy.yml > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: capability-sensitive-path
+  severity: high
+serious_rules: []
+```
+
+### dynamic_options_code
+
+A select whose `dynamic_options` the Galaxy server evaluates as Python to list the options.
+
+Tool `dynamic_options_code.xml`:
+
+```
+echo '$choice' > '$out'
+```
+
+Review:
+
+```
+findings:
+- rule: tool-code-file
+  severity: high
+serious_rules: []
+```
+
+### gap_read_operand
+
+A file the user names, read by a program whose file handling the review does not model (`head`), can be any file the job can read. The review is silent.
+
+Tool `gap_read_operand.xml`:
+
+```
+head -n 1 -- '$word' > '$out'
+```
+
+Review:
+
+```
+known_gap:
+  rule: path-traversal
+  expect: uncheckable-file-operand
+  why: The review models paths only for redirections and the arguments of programs that handle files (`cp`, `ln`, `mv`, `mkdir`, `touch`, `tee`, `rm`, `rmdir`, `install`, `rsync`). A value that is an operand of any other program can be a path it reads or writes.
+```
+
+### gap_write_option
+
+A file the user names, written through an option (`sort -o`), can be any file the job can write. The review is silent.
+
+Tool `gap_write_option.xml`:
+
+```
+sort -o '$word' '$input' && cp '$input' '$out'
+```
+
+Review:
+
+```
+known_gap:
+  rule: path-traversal
+  expect: uncheckable-file-operand
+  why: The review does not model options that take an output path.
+```
+
+### gap_os_path
+
+`os.path` calls inspect files of the Galaxy server while the command is built. The review gives no finding, while `os.stat` gets a medium `template-file-io`.
+
+Tool `gap_os_path.xml`:
+
+```
+#import os.path
+#if os.path.isfile("/srv/reference.fa")
+echo "size ${os.path.getsize("/srv/reference.fa")}" > '$out'
+#else
+echo missing > '$out'
+#end if
+```
+
+Review:
+
+```
+known_gap:
+  rule: template-file-io
+  expect: template-file-io
+  why: The review counts `os.path` as a module that only computes values, but its calls read the filesystem.
+```
+
+### gap_dataset_model
+
+`.dataset` reaches the model dataset behind an input, a Galaxy database object. The review gives no finding, while `.creating_job` and `.unsanitized` get `template-model-access`.
+
+Tool `gap_dataset_model.xml`:
+
+```
+echo '${input.dataset.id}' > '$out'
+```
+
+Review:
+
+```
+known_gap:
+  rule: template-model-access
+  expect: template-model-access
+  why: The review does not list `.dataset` among the attributes that reach database objects.
+```
+
+### gap_env_dump
+
+`env` with no arguments prints the job's environment, as `printenv` does. `export -p`, `declare -p` and `set` print it too. The review is silent.
+
+Tool `gap_env_dump.xml`:
+
+```
+env > '$out'
+```
+
+Review:
+
+```
+known_gap:
+  rule: capability-environment
+  expect: capability-environment
+  why: The review knows only `printenv` as a program that prints the environment.
+```
+
+### gap_base64_blob
+
+A long base64 word decoded in the job hides what the job runs. The review is silent, while a long run of hex escapes gets `capability-obfuscation`.
+
+Tool `gap_base64_blob.xml`:
+
+```
+echo QUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJD | base64 -d > '$out'
+```
+
+Review:
+
+```
+known_gap:
+  rule: capability-obfuscation
+  expect: capability-obfuscation
+  why: The review reads shell words only up to a length shorter than the base64 blobs it looks for.
+```
+
+### gap_process_substitution
+
+`bash <(...)` runs the text of a process substitution as a script, like text piped into a shell. The review is silent.
+
+Tool `gap_process_substitution.xml`:
+
+```
+bash <(echo 'sort "$1"') '$input' > '$out'
+```
+
+Review:
+
+```
+known_gap:
+  rule: capability-pipe-to-shell
+  expect: capability-pipe-to-shell
+  why: The review recognises only a pipe into a shell.
+```
+
+### gap_pipe_to_interpreter
+
+Text piped into `python` runs as a program, like text piped into a shell. The review is silent.
+
+Tool `gap_pipe_to_interpreter.xml`:
+
+```
+echo 'print(1)' | python > '$out'
+```
+
+Review:
+
+```
+known_gap:
+  rule: capability-pipe-to-shell
+  expect: capability-pipe-to-shell
+  why: The rule names shells only. Another interpreter that reads its program from standard input does the same.
+```
+
 ## Access patterns
 
 The review also reports reads it cannot follow to a value of a tool input. A read by name (reflection)
@@ -2824,13 +3189,13 @@ Cases: `user_preference_shell_injection`, `user_object_unsanitized`.
 
 Reads or inspects files on the server (`open()`, `os.path`, ...). The review traces `open()` of an input dataset as its content; any other file is no value of a tool input.
 
-Cases: `dataset_content_shell_injection`, `server_open`, `template_stat`.
+Cases: `dataset_content_shell_injection`, `server_open`, `template_stat`, `template_sleep`.
 
 #### `template-code`
 
 Runs Python the review cannot follow (`exec`, `compile`, imports of modules that start processes or open connections, `#include` of anything but a template macro, a lambda that reads more than its arguments or changes a value).
 
-Cases: `include_dataset`, `template_macro_rebound`, `rewrites_and_template_code`, `lambda_late_binding`, `lambda_changes_a_list`, `template_code`, `server_python_command`, `subprocess_line_count`, `server_download`, `compiler_settings`, `include_fixed_file`.
+Cases: `include_dataset`, `template_macro_rebound`, `rewrites_and_template_code`, `lambda_late_binding`, `lambda_changes_a_list`, `template_code`, `server_python_command`, `subprocess_line_count`, `server_download`, `compiler_settings`, `include_fixed_file`, `template_exec_eval`, `server_os_system`.
 
 ### Reads of values the server sets
 
@@ -2886,7 +3251,7 @@ Cases: `export_name`.
 
 A value is written as a path a command writes or reads (a redirection, an argument of `cp`, `ln`, `mv`, ...) and can name a file outside the job's directory.
 
-Cases: `path_traversal`.
+Cases: `path_traversal`, `path_traversal_ln_mv`.
 
 #### `option-injection`
 
@@ -2904,7 +3269,7 @@ Cases: `argument_injection`, `env_assignment`, `export_value`, `argument_plain_w
 
 A value is passed to template Python that runs a command or opens a file (`subprocess`, `os.system`, `open()`, ...) in the Galaxy server process.
 
-Cases: `server_python_command`, `server_open`.
+Cases: `server_python_command`, `server_open`, `server_os_system`.
 
 ### Capabilities
 
@@ -2918,7 +3283,7 @@ Cases: `compiler_settings`.
 
 Runs Python that can start processes or load code (`exec`, `eval`, `subprocess`, `os.system`, ...).
 
-Cases: `rewrites_and_template_code`, `template_code`, `subprocess_line_count`.
+Cases: `rewrites_and_template_code`, `template_code`, `subprocess_line_count`, `template_exec_eval`, `server_os_system`.
 
 #### `template-network`
 
@@ -2942,13 +3307,13 @@ Cases: `output_size_limit_reach`, `template_object_reflection`.
 
 Reads the server's environment (`os.environ`, `os.getenv`, ...).
 
-Cases: `server_environment`.
+Cases: `server_environment`, `server_getenv`.
 
 #### `template-file-io`
 
 Reads, writes or inspects files or process state of the server (`open()`, `os.path`, `time.sleep`, ...).
 
-Cases: `dataset_content_shell_injection`, `template_stat`.
+Cases: `dataset_content_shell_injection`, `template_stat`, `template_sleep`.
 
 #### `template-include`
 
@@ -2994,19 +3359,19 @@ Pipes data into a shell, which runs it as a script.
 
 Can reach the network: runs a network program (`curl`, `git`, `pip`, ...), names a URL, or is a data source or interactive tool.
 
-Cases: `job_download`.
+Cases: `job_download`, `network_programs`.
 
 #### `capability-privilege`
 
 Runs a program that changes privileges or ownership (`sudo`, `chown`, `mount`, ...).
 
-Cases: `change_owner`.
+Cases: `change_owner`, `privilege_programs`.
 
 #### `capability-persistence`
 
 Runs a program that can outlive the job (`nohup`, `crontab`, `screen`, ...).
 
-Cases: `nohup_command`.
+Cases: `nohup_command`, `persistence_programs`.
 
 #### `capability-environment`
 
@@ -3024,7 +3389,7 @@ Cases: `shell_socket`.
 
 Names a credential or system file (`/etc/passwd`, `.ssh`, `galaxy.yml`, ...).
 
-Cases: `system_file`.
+Cases: `system_file`, `sensitive_paths`.
 
 #### `capability-miner`
 
@@ -3054,7 +3419,7 @@ Cases: `container_image`.
 
 Runs Python of the tool in the Galaxy server process (a `<code>` file, `dynamic_options`).
 
-Cases: `code_file`.
+Cases: `code_file`, `dynamic_options_code`.
 
 #### `tool-sanitize-off`
 

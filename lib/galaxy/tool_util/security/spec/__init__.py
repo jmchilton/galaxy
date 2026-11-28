@@ -1,7 +1,9 @@
 """Declarative cases for the tool security review: synthetic tools and what the review reports for them.
 
 ``cases.yml`` maps case ids to a tool of ``tools/`` and the findings, access patterns, unchecked
-locations and uncheckable codes its review must report; :func:`review_problems` compares the two.
+locations and uncheckable codes its review must report; :func:`review_problems` compares the two. A case
+with a ``known_gap`` pins a shape the review is silent about although it is in a rule's scope: the case fails
+once the review reports the rule or the expected code, so the gap is closed by editing the case.
 """
 
 from __future__ import annotations
@@ -60,6 +62,18 @@ class FindingExpectation(_Model):
         return severity
 
 
+class KnownGap(_Model):
+    """A shape in the scope of ``rule`` that the review is silent about today.
+
+    ``expect`` is what the review should give for it: a finding of a rule, or an uncheckable code that may
+    not exist yet.
+    """
+
+    rule: Rule
+    expect: str
+    why: str
+
+
 class ReviewExpectation(_Model):
     findings: list[FindingExpectation] = []
     # Exactly the rules of the high and critical vulnerabilities, when given.
@@ -71,6 +85,7 @@ class ReviewExpectation(_Model):
     patterns: list[PatternCode] = []
     # Exactly the uncheckable codes of classify(), when given.
     codes: list[Uncheckable] | None = None
+    known_gap: KnownGap | None = None
 
     @field_validator("codes")
     @classmethod
@@ -124,6 +139,12 @@ def review_problems(case: SpecCase) -> list[str]:
         codes = classify(report).codes
         if codes != sorted(expected.codes):
             problems.append(f"uncheckable codes are {[c.value for c in codes]}")
+    if (gap := expected.known_gap) is not None:
+        given = {f.rule for f in report.findings} | set(classify(report).codes)
+        if closed := sorted(given & {gap.rule, gap.expect}):
+            problems.append(
+                f"the known gap is closed, the review gives {', '.join(closed)}: replace known_gap with what it reports"
+            )
     return problems
 
 

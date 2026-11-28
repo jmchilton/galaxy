@@ -1047,3 +1047,184 @@ perl_code_letters:
     unchecked_locations: {}
     findings:
       - {rule: nested-interpreter, severity: high, param: count, checkable: false}
+
+path_traversal_ln_mv:
+  doc: >-
+    A name the user gives, written as an argument of `ln` and of `mv`, can name a path outside the job's
+    directory.
+  tool: path_traversal_ln_mv.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: path-traversal, severity: medium, param: word}
+
+template_exec_eval:
+  doc: '`exec` and `eval` run Python in the Galaxy server process while the command is built.'
+  tool: template_exec_eval.xml
+  review:
+    patterns: [template-code]
+    serious_rules: []
+    findings:
+      - {rule: template-exec, severity: critical}
+
+server_os_system:
+  doc: >-
+    `os.system` runs a shell command in the Galaxy server process while the command is built, and here a text
+    value decides what that command does.
+  tool: server_os_system.xml
+  review:
+    patterns: [template-code]
+    serious_rules: [server-injection]
+    findings:
+      - {rule: template-exec, severity: critical}
+      - {rule: server-injection, severity: critical, param: word}
+
+server_getenv:
+  doc: '`os.getenv` reads a variable of the Galaxy server environment while the command is built.'
+  tool: server_getenv.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: template-env, severity: high}
+
+template_sleep:
+  doc: '`time.sleep` blocks the Galaxy process that builds the command.'
+  tool: template_sleep.xml
+  review:
+    patterns: [file-access]
+    serious_rules: []
+    findings:
+      - {rule: template-file-io, severity: medium}
+
+network_programs:
+  doc: The job clones a repository with `git` and installs a package with `pip`, which reach the network.
+  tool: network_programs.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: capability-network, severity: low}
+
+privilege_programs:
+  doc: The job runs `sudo` and `mount`, which change privileges.
+  tool: privilege_programs.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: capability-privilege, severity: high}
+
+persistence_programs:
+  doc: The job runs `crontab` and `screen`, which can leave programs running after the job ends.
+  tool: persistence_programs.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: capability-persistence, severity: medium}
+
+sensitive_paths:
+  doc: The job reads a key under `~/.ssh` and Galaxy's `galaxy.yml`.
+  tool: sensitive_paths.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: capability-sensitive-path, severity: high}
+
+dynamic_options_code:
+  doc: A select whose `dynamic_options` the Galaxy server evaluates as Python to list the options.
+  tool: dynamic_options_code.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: tool-code-file, severity: high}
+
+# Known gaps: shapes in the scope of a rule that the review is silent about today. Each case fails once the
+# review gives its rule or its expected code; then replace known_gap with what the review reports.
+
+gap_read_operand:
+  doc: >-
+    A file the user names, read by a program whose file handling the review does not model (`head`), can be
+    any file the job can read. The review is silent.
+  tool: gap_read_operand.xml
+  review:
+    known_gap:
+      rule: path-traversal
+      expect: uncheckable-file-operand
+      why: >-
+        The review models paths only for redirections and the arguments of programs that handle files
+        (`cp`, `ln`, `mv`, `mkdir`, `touch`, `tee`, `rm`, `rmdir`, `install`, `rsync`). A value that is an
+        operand of any other program can be a path it reads or writes.
+
+gap_write_option:
+  doc: >-
+    A file the user names, written through an option (`sort -o`), can be any file the job can write. The
+    review is silent.
+  tool: gap_write_option.xml
+  review:
+    known_gap:
+      rule: path-traversal
+      expect: uncheckable-file-operand
+      why: The review does not model options that take an output path.
+
+gap_os_path:
+  doc: >-
+    `os.path` calls inspect files of the Galaxy server while the command is built. The review gives no
+    finding, while `os.stat` gets a medium `template-file-io`.
+  tool: gap_os_path.xml
+  review:
+    known_gap:
+      rule: template-file-io
+      expect: template-file-io
+      why: The review counts `os.path` as a module that only computes values, but its calls read the filesystem.
+
+gap_dataset_model:
+  doc: >-
+    `.dataset` reaches the model dataset behind an input, a Galaxy database object. The review gives no
+    finding, while `.creating_job` and `.unsanitized` get `template-model-access`.
+  tool: gap_dataset_model.xml
+  review:
+    known_gap:
+      rule: template-model-access
+      expect: template-model-access
+      why: The review does not list `.dataset` among the attributes that reach database objects.
+
+gap_env_dump:
+  doc: >-
+    `env` with no arguments prints the job's environment, as `printenv` does. `export -p`, `declare -p` and
+    `set` print it too. The review is silent.
+  tool: gap_env_dump.xml
+  review:
+    known_gap:
+      rule: capability-environment
+      expect: capability-environment
+      why: The review knows only `printenv` as a program that prints the environment.
+
+gap_base64_blob:
+  doc: >-
+    A long base64 word decoded in the job hides what the job runs. The review is silent, while a long run of
+    hex escapes gets `capability-obfuscation`.
+  tool: gap_base64_blob.xml
+  review:
+    known_gap:
+      rule: capability-obfuscation
+      expect: capability-obfuscation
+      why: The review reads shell words only up to a length shorter than the base64 blobs it looks for.
+
+gap_process_substitution:
+  doc: >-
+    `bash <(...)` runs the text of a process substitution as a script, like text piped into a shell. The
+    review is silent.
+  tool: gap_process_substitution.xml
+  review:
+    known_gap:
+      rule: capability-pipe-to-shell
+      expect: capability-pipe-to-shell
+      why: The review recognises only a pipe into a shell.
+
+gap_pipe_to_interpreter:
+  doc: >-
+    Text piped into `python` runs as a program, like text piped into a shell. The review is silent.
+  tool: gap_pipe_to_interpreter.xml
+  review:
+    known_gap:
+      rule: capability-pipe-to-shell
+      expect: capability-pipe-to-shell
+      why: The rule names shells only. Another interpreter that reads its program from standard input does the same.
