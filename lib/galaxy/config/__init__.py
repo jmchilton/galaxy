@@ -1023,7 +1023,8 @@ class GalaxyAppConfiguration(GalaxyAppConfigurationAttributes, BaseAppConfigurat
                 f"Unrecognized value for calculate_dataset_hash option: {self.calculate_dataset_hash}"
             )
         severity = self.tool_security_refuse_static_findings_severity
-        if self.tool_security_refuse_static_findings and severity not in STATIC_FINDINGS_SEVERITIES:
+        reviews = self.tool_security_refuse_static_findings or self.tool_security_review_static_findings
+        if reviews and severity not in STATIC_FINDINGS_SEVERITIES:
             raise ConfigurationError(
                 f"tool_security_refuse_static_findings_severity must be one of {', '.join(STATIC_FINDINGS_SEVERITIES)},"
                 f" not '{severity}'"

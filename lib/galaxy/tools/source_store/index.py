@@ -102,7 +102,7 @@ class ToolIndexEntry(BaseModel):
 
     # === Tool patches (None when no patch file matched) ===
     patch: ToolPatchInfo | None = None
-    # Static security review of the stored source (None unless tool_security_refuse_static_findings is on)
+    # Static security review of the stored source (None unless tools are reviewed at load: refusal or report mode)
     static_review: StaticReview | None = None
 
     # === Timestamps ===

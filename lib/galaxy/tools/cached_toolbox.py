@@ -42,7 +42,11 @@ from galaxy.tool_util.deps.requirements import (
 from galaxy.tool_util.ontologies.ontology_data import curated_tool_tags
 from galaxy.tool_util.parameters.data_inputs import ToolDataInput
 from galaxy.tool_util.parser import get_tool_source
-from galaxy.tool_util.patches import patches_as_dicts
+from galaxy.tool_util.patches import (
+    patches_as_dicts,
+    ToolPatchInfo,
+)
+from galaxy.tool_util.security.refusal import StaticReview
 from galaxy.tool_util.toolbox.base import (
     MaterializationReasonName,
     ToolConfRepository,
@@ -349,6 +353,16 @@ class CachedTool:
     @property
     def config_file(self) -> str | None:
         return self._entry.source_path
+
+    @property
+    def patch(self) -> ToolPatchInfo | None:
+        """The tool patch states of the stored source, as ``Tool.patch`` of the materialized tool."""
+        return self._entry.patch
+
+    @property
+    def static_review(self) -> StaticReview | None:
+        """The static review the index keeps; materializing redoes one a read-only store lacks or another version made."""
+        return self._entry.static_review
 
     @property
     def lineage(self) -> ToolLineage | None:

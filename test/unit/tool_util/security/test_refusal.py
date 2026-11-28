@@ -69,3 +69,19 @@ def test_a_stored_review_of_severities_error_and_version_parses() -> None:
     review = StaticReview.model_validate(stored)
     assert review.severities == {"shell-injection": "high"}
     assert review.refused_rules("high") == ["shell-injection"]
+
+
+def test_keeps_the_uncheckable_codes_which_refuse_nothing() -> None:
+    report = Report(
+        findings=[_finding("option-injection", "low")],
+        unchecked_locations={"command": NOT_ANALYSED},
+        rewrites={"command": ["decode"]},
+    )
+    review = StaticReview.of(report, version="1")
+    assert review.codes == ["uncheckable-rewrites"]
+    assert review.refused_rules("high") == []
+    assert StaticReview.model_validate_json(review.model_dump_json()) == review
+
+
+def test_a_stored_review_without_codes_has_none() -> None:
+    assert StaticReview.model_validate({"severities": {}, "error": None, "version": "1"}).codes == []

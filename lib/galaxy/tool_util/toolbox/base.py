@@ -1068,6 +1068,14 @@ class AbstractToolBox(ManagesIntegratedToolPanelMixin):
             if tool is not None:
                 yield tool_id, tool
 
+    def all_tool_versions(self) -> Iterator["Tool"]:
+        """Every loaded version of every tool, where :meth:`tools` gives only each id's default version.
+
+        Snapshotted like :meth:`tools`, so a concurrent shed install can't mutate the registry mid-iteration.
+        """
+        for tool_id in list(self._tool_versions_by_id):
+            yield from list(self._tool_versions_by_id.get(tool_id, {}).values())
+
     def dynamic_confs(self, include_migrated_tool_conf=False) -> list[DynamicToolConfDict]:
         confs = []
         for dynamic_tool_conf_dict in self._dynamic_tool_confs:

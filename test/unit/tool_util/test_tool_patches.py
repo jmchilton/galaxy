@@ -1491,6 +1491,35 @@ def test_changeset_follows_dirstate_rewrites(tmp_path: Path) -> None:
     assert state.path == f"patches/{SHED_PROBE}.yml"
 
 
+@pytest.mark.parametrize("changeset", [NODE_HEX, "ffffffffffff" + NODE_HEX[12:]], ids=["override", "other"])
+def test_explicit_changeset_chooses_the_override_without_a_checkout(tmp_path: Path, changeset: str) -> None:
+    # A tool archived from one changeset of its repository: no .hg above it to read the checkout from.
+    tool = write_tool(tmp_path / "archive" / "probe.xml")
+    root = write_collection(
+        tmp_path / "c", {f"{SHED_PROBE}.yml": security_doc(QUOTE_LABEL), OVERRIDE_REL: security_doc(OVERRIDE_OP)}
+    )
+    db = load_db(root)
+    (without,) = patch_states(db.apply_patches(tool, guid=SHED_GUID))
+    assert without.path == f"patches/{SHED_PROBE}.yml"
+
+    patched = db.apply_patches(tool, guid=SHED_GUID, changeset=changeset)
+
+    (state,) = patch_states(patched)
+    override = changeset == NODE_HEX
+    assert state.path == f"patches/{OVERRIDE_REL if override else SHED_PROBE + '.yml'}"
+    assert patched.patch_state is not None
+    assert patched.patch_state.digest == db.digest_for(SHED_KEY, changeset)
+
+
+def test_explicit_changeset_wins_over_the_checkout(tmp_path: Path) -> None:
+    tool = shed_repo_tool(tmp_path)
+    root = write_collection(
+        tmp_path / "c", {f"{SHED_PROBE}.yml": security_doc(QUOTE_LABEL), OVERRIDE_REL: security_doc(OVERRIDE_OP)}
+    )
+    (state,) = patch_states(load_db(root).apply_patches(tool, guid=SHED_GUID, changeset="f" * 40))
+    assert state.path == f"patches/{SHED_PROBE}.yml"
+
+
 @pytest.mark.parametrize(
     "guid,tool_id,version,key",
     [

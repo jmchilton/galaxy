@@ -115,6 +115,7 @@ class GalaxyAppConfigurationAttributes:
     tool_patch_reproducibility: str
     tool_patch_requirement_changes: bool
     tool_security_refuse_static_findings: bool
+    tool_security_review_static_findings: bool
     tool_security_refuse_static_findings_severity: str
     biotools_use_api: bool
     biotools_service_cache_type: str

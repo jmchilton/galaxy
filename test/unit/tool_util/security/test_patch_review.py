@@ -97,6 +97,21 @@ def test_cleaning_patch_clears_its_finding(tmp_path: Path) -> None:
     assert review.introduced == []
 
 
+def test_per_changeset_override_is_chosen_by_an_explicit_changeset(tmp_path: Path) -> None:
+    shed_key = "owner/repo/identifier_single_unsanitized/1.0.0"
+    changeset = "0123456789ab" + "0" * 28
+    files = {f"{shed_key}.yml": COSMETIC, f"{shed_key}/@{changeset[:12]}.yml": CLEANING}
+    db = load_tool_patch_database([str(write_collection(tmp_path / "c", files))])
+
+    version_file = review_patches(get_tool_source(TOOL), db, GUID)
+    override = review_patches(get_tool_source(TOOL), db, GUID, tool_path=TOOL, changeset=changeset)
+
+    assert [s.path for s in version_file.states] == [f"patches/{shed_key}.yml"]
+    assert version_file.cleared == []
+    assert [s.path for s in override.states] == [f"patches/{shed_key}/@{changeset[:12]}.yml"]
+    assert ("shell-injection", "high") in _rules(override.cleared)
+
+
 def test_findings_match_across_rewritten_template_text(tmp_path: Path) -> None:
     review = _review(tmp_path, COSMETIC)
     assert review.patch is not None and review.patch.states[0].state == "applied"

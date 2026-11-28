@@ -8,6 +8,7 @@ from .charsets import (
     at_or_above,
     worst,
 )
+from .classify import classify
 from .report import Report
 
 # The refusal code of a job of a tool whose static review refuses it.
@@ -15,9 +16,14 @@ STATIC_FINDINGS = "static-findings"
 
 
 class StaticReview(BaseModel):
-    """The worst severity of each rule a tool's review found; ``error`` names what the review raised."""
+    """The worst severity of each rule a tool's review found; ``error`` names what the review raised.
+
+    ``codes`` are the review's uncheckable codes (:func:`~.classify.classify`), kept for the admin pages;
+    they refuse nothing.
+    """
 
     severities: dict[str, str] = {}
+    codes: list[str] = []
     error: str | None = None
     # The Galaxy version that reviewed the tool.
     version: str
@@ -27,7 +33,8 @@ class StaticReview(BaseModel):
         severities: dict[str, str] = {}
         for finding in report.findings:
             severities[finding.rule] = worst(severities.get(finding.rule, finding.severity), finding.severity)
-        return cls(severities=dict(sorted(severities.items())), version=version)
+        codes = [str(code) for code in classify(report).codes]
+        return cls(severities=dict(sorted(severities.items())), codes=codes, version=version)
 
     def refused_rules(self, threshold: str) -> list[str]:
         """The rules with a finding at or above ``threshold``; uncheckable codes and a failed review refuse nothing."""

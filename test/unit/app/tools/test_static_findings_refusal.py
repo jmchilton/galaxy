@@ -24,6 +24,7 @@ from galaxy.tool_util.security.charsets import (
     INFO,
     SEVERITIES,
 )
+from galaxy.tool_util.security.classify import classify
 from galaxy.tool_util.security.refusal import StaticReview
 from galaxy.tool_util.unittest_utils import functional_test_tool_path
 from galaxy.tool_util.unittest_utils.tool_patches import (
@@ -39,7 +40,9 @@ from galaxy.tools.security_refusal import (
 from galaxy.tools.static_findings import (
     check_static_findings,
     patch_and_review_tool_source,
+    refuses_static_findings,
     REVIEW_VERSION,
+    reviews_at_load,
     static_review_is_current,
     with_static_review,
 )
@@ -82,6 +85,7 @@ LOWERING = security_patch(
 class RefusalConfig:
     tool_security_refuse_static_findings: bool = True
     tool_security_refuse_static_findings_severity: str = "high"
+    tool_security_review_static_findings: bool = False
 
 
 @dataclass
@@ -92,8 +96,8 @@ class ReviewedTool:
     version: str = "1.0"
 
 
-def _config(refuse: bool = True, severity: str = "high") -> "GalaxyAppConfiguration":
-    return cast("GalaxyAppConfiguration", RefusalConfig(refuse, severity))
+def _config(refuse: bool = True, severity: str = "high", report: bool = False) -> "GalaxyAppConfiguration":
+    return cast("GalaxyAppConfiguration", RefusalConfig(refuse, severity, report))
 
 
 def _tool(severities: dict[str, str]) -> "Tool":
@@ -126,6 +130,38 @@ def test_reviews_the_patched_source_only_when_refusals_are_on(tmp_path: Path) ->
 
     assert review(_config()) == StaticReview(severities={"nested-interpreter": "medium"}, version=REVIEW_VERSION)
     assert review(_config(refuse=False)) is None
+
+
+def test_report_mode_keeps_the_review_and_refuses_nothing(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger=static_findings.__name__)
+    config = _config(refuse=False, report=True)
+    assert reviews_at_load(config) and not refuses_static_findings(config)
+    tool = patch_and_review_tool_source(config, None, get_tool_source(TOOL), None, TOOL)
+    assert tool.static_review is not None and tool.static_review.refused_rules("high") == ["shell-injection"]
+    assert static_review_is_current(config, tool.static_review, TOOL, _built(TOOL), None)
+    assert not static_review_is_current(config, None, TOOL, _built(TOOL), None)
+    # Refusal reads the same review, so turning it on refuses at once.
+    check_static_findings(cast("Tool", ReviewedTool(tool.static_review)), config)
+    with pytest.raises(ToolInputRejected):
+        check_static_findings(cast("Tool", ReviewedTool(tool.static_review)), _config(report=True))
+    # Report mode says nothing about refusing at INFO.
+    assert _logged(caplog) == []
+
+
+@pytest.mark.parametrize("refuse, report, reviews", [(False, False, False), (True, False, True), (True, True, True)])
+def test_refusal_implies_reviews_at_load(refuse: bool, report: bool, reviews: bool) -> None:
+    assert reviews_at_load(_config(refuse=refuse, report=report)) is reviews
+    assert refuses_static_findings(_config(refuse=refuse, report=report)) is refuse
+
+
+def test_the_review_keeps_its_uncheckable_codes(tmp_path: Path) -> None:
+    tool = tmp_path / "codes.xml"
+    # The value chooses the program to run: letters alone can be code.
+    tool.write_text(AWK_TOOL.replace("awk 'BEGIN { print $x }'", "$x"))
+    review = with_static_review(_config(refuse=False, report=True), get_tool_source(str(tool)), tool).static_review
+    assert classify(review_tool_source(get_tool_source(str(tool)))).codes == ["uncheckable-letters-are-code"]
+    assert review is not None and review.codes == ["uncheckable-letters-are-code"]
+    assert "command-position" in review.refused_rules("high")
 
 
 def _logged(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -256,11 +292,12 @@ def test_failed_review_is_kept_and_refuses_nothing(monkeypatch: pytest.MonkeyPat
     assert review.refused_rules("low") == []
 
 
-def _app_config(refuse: bool, severity: str) -> GalaxyAppConfiguration:
+def _app_config(refuse: bool, severity: str, report: bool = False) -> GalaxyAppConfiguration:
     return GalaxyAppConfiguration(
         override_tempdir=False,
         tool_security_refuse_static_findings=refuse,
         tool_security_refuse_static_findings_severity=severity,
+        tool_security_review_static_findings=report,
     )
 
 
@@ -269,6 +306,9 @@ def test_unknown_severity_is_a_configuration_error(severity: str) -> None:
     _app_config(False, severity)
     with pytest.raises(ConfigurationError, match=f"not '{severity}'"):
         _app_config(True, severity)
+    # Report mode marks the findings that would refuse by the same severity.
+    with pytest.raises(ConfigurationError, match=f"not '{severity}'"):
+        _app_config(False, severity, report=True)
 
 
 def test_configurable_severities_are_the_findings_severities_but_info() -> None:

@@ -1521,6 +1521,24 @@
 :Type: bool
 
 
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``tool_security_review_static_findings``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:Description:
+    Review each tool when it loads, after its tool patches, and keep
+    the findings for the admin pages and API (Admin, Tool Security
+    Review), without refusing its jobs. Implied by
+    `tool_security_refuse_static_findings`. Without either option, the
+    admin pages show tool patch states and review one tool at a time
+    when asked. A review takes a few milliseconds per tool each time
+    the eager toolbox loads; the cached toolbox (`use_cached_toolbox`)
+    keeps reviews in its index, so only changed tools are reviewed
+    again.
+:Default: ``false``
+:Type: bool
+
+
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ``tool_security_refuse_static_findings_severity``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1528,7 +1546,10 @@
 :Description:
     The lowest severity of a static security review finding that
     refuses a tool's jobs when `tool_security_refuse_static_findings`
-    is on. Changing it takes effect without reviewing tools again.
+    is on. In report mode (`tool_security_review_static_findings`),
+    the admin pages mark the findings at or above it as ones that
+    would refuse. Changing it takes effect without reviewing tools
+    again.
 :Default: ``high``
 :Type: str
 

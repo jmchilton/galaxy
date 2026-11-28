@@ -640,6 +640,15 @@ class TestToolBox(BaseToolBoxTestCase):
             (entry,) = [e for e in self.toolbox.to_dict(trans, in_panel=False) if e["id"] == SHED_GUID_V1]
             assert ("patches" in entry) is trans.user_is_admin
 
+    def test_all_tool_versions_lists_every_loaded_version(self):
+        self._init_tool(filename="tool_1.xml", version="1.0")
+        self._init_tool(filename="tool_2.xml", version="2.0")
+        self._add_config('<toolbox><tool file="tool_1.xml"/><tool file="tool_2.xml"/></toolbox>')
+        versions = [(tool.id, tool.version) for tool in self.toolbox.all_tool_versions()]
+        assert sorted(versions) == [("test_tool", "1.0"), ("test_tool", "2.0")]
+        # tools() gives each id's default version only.
+        assert [(tool_id, tool.version) for tool_id, tool in self.toolbox.tools()] == [("test_tool", "2.0")]
+
     def test_tool_patches_parse_from_disk_instead_of_unpatched_store_rows(self):
         self._patch_shed_v1()
         config_file = self.toolbox.get_tool(SHED_GUID_V1, exact=True).config_file

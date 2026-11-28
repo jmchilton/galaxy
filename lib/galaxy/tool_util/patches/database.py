@@ -304,9 +304,17 @@ class ToolPatchDatabase:
         return self.digest_for(key, self.changeset_for(key, tool_path), tool_dir=_tool_dir(tool_path))
 
     def apply_patches(
-        self, tool_source: ToolSource, guid: str | None = None, tool_path: str | None = None
+        self,
+        tool_source: ToolSource,
+        guid: str | None = None,
+        tool_path: str | None = None,
+        changeset: str | None = None,
     ) -> ToolSource:
-        """Patched source (or ``tool_source`` itself when no op applied), with ``patch_state`` set on any match."""
+        """Patched source (or ``tool_source`` itself when no op applied), with ``patch_state`` set on any match.
+
+        Per-changeset overrides are chosen by ``changeset`` when given (a tool archived from a repository, which
+        has no checkout), else by the changeset checked out where ``tool_path`` lies (:meth:`changeset_for`).
+        """
         if not self._active or not isinstance(tool_source, XmlToolSource):
             return tool_source
         key = patch_key(tool_source, guid)
@@ -316,7 +324,8 @@ class ToolPatchDatabase:
         if not matching:
             return tool_source
         tool_path = tool_path or tool_source.source_path
-        changeset = self.changeset_for(key, tool_path)
+        if changeset is None:
+            changeset = self.changeset_for(key, tool_path)
         tool_dir = _tool_dir(tool_path)
         scripts = _ScriptCheck(tool_dir)
         current = _Input(tree=tool_source.xml_tree, text=tool_source.to_string)

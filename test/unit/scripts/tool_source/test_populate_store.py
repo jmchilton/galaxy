@@ -986,7 +986,7 @@ class TestToolPatches:
 class TestStaticReview:
     """With refusals on, index entries keep the static review of the stored, patched source."""
 
-    def _setup(self, tmp_path, refuse: bool = True, interactive: bool = False):
+    def _setup(self, tmp_path, refuse: bool = True, interactive: bool = False, report: bool = False):
         tools_dir = tmp_path / "tools"
         for i in (1, 2):
             _write_tool(tools_dir / f"stest_{i}.xml", f"stest_{i}", command=f"#import subprocess\necho stest_{i}")
@@ -1006,12 +1006,13 @@ class TestStaticReview:
             PATCH_DOC,
         )
         write_collection(tmp_path / "patches", {"_local/stest_2/1.0.yml": unimport})
-        return self._config(tmp_path, refuse)
+        return self._config(tmp_path, refuse, report)
 
-    def _config(self, tmp_path, refuse: bool):
+    def _config(self, tmp_path, refuse: bool, report: bool = False):
         cfg = populate_config(tmp_path, tmp_path / "tool_conf.xml")
         cfg.tool_patch_paths = [str(tmp_path / "patches")]
         cfg.tool_security_refuse_static_findings = refuse
+        cfg.tool_security_review_static_findings = report
         return cfg
 
     def test_entries_keep_the_review_of_the_patched_source(self, tmp_path):
@@ -1074,3 +1075,44 @@ class TestStaticReview:
         on = tool_confs_token(cfg)
         cfg.tool_security_refuse_static_findings_severity = "critical"
         assert off != on == tool_confs_token(cfg)
+
+    def test_freshness_token_follows_report_mode(self, tmp_path):
+        # Report mode keeps the same reviews refusal does, so switching between the two re-populates nothing.
+        cfg = self._setup(tmp_path, refuse=False)
+        off = tool_confs_token(cfg)
+        cfg.tool_security_review_static_findings = True
+        report = tool_confs_token(cfg)
+        cfg.tool_security_refuse_static_findings = True
+        assert off != report == tool_confs_token(cfg)
+
+    def test_report_mode_keeps_the_review_and_its_codes(self, tmp_path):
+        cfg = self._setup(tmp_path, refuse=False, report=True)
+        _write_tool(tmp_path / "tools" / "stest_codes.xml", "stest_codes", command="echo stest_codes | bash")
+        items = '<tool file="stest_1.xml"/><tool file="stest_2.xml"/><tool file="stest_clean.xml"/>'
+        _write_tool_conf(tmp_path / "tool_conf.xml", tmp_path / "tools", items + '<tool file="stest_codes.xml"/>')
+
+        _populate_default(cfg, pattern="stest_")
+
+        _, index = _load_default_index(cfg)
+        review = index.entries["stest_1"].static_review
+        assert review is not None and review.severities == {"template-exec": "critical"}
+        codes = index.entries["stest_codes"].static_review
+        assert codes is not None and codes.codes == ["uncheckable-letters-are-code"]
+
+    def test_turning_report_mode_on_reviews_unchanged_tools_and_refusal_keeps_them(self, tmp_path):
+        cfg = self._setup(tmp_path, refuse=False)
+        _populate_default(cfg, pattern="stest_", incremental=True)
+
+        cfg = self._config(tmp_path, refuse=False, report=True)
+        assert _populate_default(cfg, pattern="stest_", incremental=True)["unchanged"] == 0
+        _, index = _load_default_index(cfg)
+        review = index.entries["stest_1"].static_review
+        assert review is not None and review.severities == {"template-exec": "critical"}
+        # Refusal reads the reviews report mode kept: nothing is reviewed again.
+        cfg = self._config(tmp_path, refuse=True)
+        assert _populate_default(cfg, pattern="stest_", incremental=True)["unchanged"] == 3
+        # Both off drops the reviews.
+        cfg = self._config(tmp_path, refuse=False)
+        assert _populate_default(cfg, pattern="stest_", incremental=True)["unchanged"] == 0
+        _, index = _load_default_index(cfg)
+        assert index.entries["stest_1"].static_review is None

@@ -122,9 +122,19 @@ class PatchReview:
         }
 
 
-def review_patches(tool_source: ToolSource, db: ToolPatchDatabase, guid: str | None = None) -> PatchReview:
-    """Review ``tool_source`` unpatched and as ``db`` patches it; findings are matched by :func:`finding_match`."""
+def review_patches(
+    tool_source: ToolSource,
+    db: ToolPatchDatabase,
+    guid: str | None = None,
+    *,
+    tool_path: str | None = None,
+    changeset: str | None = None,
+) -> PatchReview:
+    """Review ``tool_source`` unpatched and as ``db`` patches it; findings are matched by :func:`finding_match`.
+
+    ``tool_path`` and ``changeset`` choose per-changeset overrides as :meth:`ToolPatchDatabase.apply_patches` does.
+    """
     before = review_tool_source(tool_source)
-    patched = db.apply_patches(tool_source, guid=guid)
+    patched = db.apply_patches(tool_source, guid=guid, tool_path=tool_path, changeset=changeset)
     after = before if patched is tool_source else review_tool_source(patched)
     return PatchReview(before=before, after=after, patched=patched, patch=patched.patch_state)

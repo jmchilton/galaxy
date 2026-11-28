@@ -1701,6 +1701,14 @@ def test_cached_toolbox_caches_patches_for_admins_only():
         assert ("patches" in box.get_tool_to_dict(trans, box.get_tool("tool1"))) is trans.user_is_admin
 
 
+def test_patch_and_static_review_forward_off_the_entry_without_materialise():
+    review = StaticReview(severities={"shell-injection": "high"}, codes=["uncheckable-rewrites"], version="1")
+    stub = _stub(_entry(patch=PATCH_INFO, static_review=review))
+    assert stub.patch == PATCH_INFO
+    assert stub.static_review == review
+    assert (_stub().patch, _stub().static_review) == (None, None)
+
+
 def test_materializing_keeps_a_current_review_and_reviews_an_entry_without_one(tmp_path):
     box = _materializing_box()
     box.app.config.tool_security_refuse_static_findings = True
