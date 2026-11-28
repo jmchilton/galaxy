@@ -100,6 +100,77 @@ message that names the rules of the findings and not their detail, for example
   each tool's review on its index entry: turning the option on, or upgrading Galaxy, re-populates the index.
   A read-only tool source store built without reviews is reviewed as its tools are loaded.
 
+## Reviewing findings and tool patches in the admin pages
+
+Admins see the reviews and the tool patches of the loaded tools under Admin, Tool Management: **Tool
+Security Review** (`/admin/tool_security`) and **Tool Patches** (`/admin/tool_patches`). The pages read the
+admin API under `/api/admin/tool_security` and `/api/admin/tool_patches`. Pages and API are for admins only,
+and regular and anonymous users get 403: outstanding findings and advisories tell an attacker which tools of a
+server are open, so treat them like a security report.
+
+Tools are reviewed when they load in two modes:
+
+- **Refusing** (`tool_security_refuse_static_findings: true`): as described above.
+- **Reporting** (`tool_security_review_static_findings: true`): each tool is reviewed when it loads, after
+  its tool patches, and its review is kept for the admin pages, but no job is refused. Refusal implies it.
+  The cached toolbox keeps the same reviews in either mode, so switching between them reviews nothing again.
+
+With neither option, the pages list each tool's patch states, and each tool can be reviewed from its own page.
+
+### What the list shows
+
+Each loaded tool version gets one **status**:
+
+- `reviewed`: a review of this Galaxy version is kept with the tool.
+- `not_reviewed`: tools are not reviewed at load, or a read-only store kept a review of another Galaxy
+  version or none, and the tool has not been loaded since.
+- `review_failed`: the review raised an error. This refuses nothing.
+- `excluded`: the reviews leave the tool out, with the reason: Galaxy's own tools (unless patched),
+  interactive tools, CWL tools and dynamic tools. Their findings are shown on their pages, marked "not
+  refused".
+
+A finding is **outstanding** when it is left after every tool patch, on a tool the reviews do not leave out.
+Each rule with outstanding findings gets a **disposition**, from its worst severity and
+`tool_security_refuse_static_findings_severity`:
+
+- `refused`: refusal is on, and the rule is at or above the severity, so the tool's jobs are refused;
+- `would_refuse`: refusal is off, and the rule is at or above the severity;
+- `below_threshold`: the rule is below the severity.
+
+A tool patch that only lowers a finding leaves it outstanding at its new severity. The list also shows the
+[uncheckable codes](#uncheckable-codes) of each review, which never refuse, and each tool's **outstanding
+advisories**: the security units of its tool patches that mismatched, and advisories that say the tool is
+vulnerable. A tool with no finding can still have one, because a patch collection can describe holes the
+review cannot see. Filters narrow the list by status, disposition, finding kind, severity, patch state, codes,
+advisories and the tool's id or name.
+
+### A tool's page
+
+A tool's page reviews the tool when it is opened (and again on "Re-run review"): the source the tool runs,
+after its tool patches, and when a patch applied, the tool file before its patches. It lists every finding
+with what its rule means, the codes and unchecked locations the review cannot decide, and for a patched tool
+the findings before patching, those the patches cleared and introduced, and the notes they added. A tool that
+was not reviewed at load gets the dispositions refusal would give it, and refuses nothing. With the cached
+toolbox, opening the page loads the tool from its store.
+
+### The tool patches page
+
+The tool patches page lists the configured collections (name, version, digest, path, how many patch files
+they hold and how many a loaded tool matched), the site policy, the Galaxy release series, and the patch states
+this process reported when it patched tools. Its table lists every patch state of the loaded tools,
+mismatches first, and opens a matched patch file: its ops, upstream changes, advisory and text. Only files a
+loaded tool's patch state names are served. Collections and policy are read at startup, so a change needs a
+restart.
+
+### Costs
+
+Listing reads what each loaded tool already holds and never runs the review, so it stays fast with
+thousands of tools. Opening a tool's page reviews one tool, in milliseconds. Reviewing at load costs a few
+milliseconds per tool each time the eager toolbox loads, so a server with many tools should use the cached
+toolbox (`use_cached_toolbox`), which keeps the reviews in its index and reviews only changed tools. The
+reviews are those of `review_version`, the Galaxy version shown on the page: a store built by another version
+is reviewed again as its tools load.
+
 ## Findings
 
 The review reports two kinds of findings:
