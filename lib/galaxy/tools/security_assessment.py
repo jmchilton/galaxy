@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from galaxy.tool_util.toolbox.base import AbstractToolBox
     from galaxy.tools import Tool
     from galaxy.tools.cached_toolbox import CachedTool
+    from galaxy.tools.source_store.discover import DiscoveredTool
 
 log = logging.getLogger(__name__)
 
@@ -227,12 +228,14 @@ def assess_tool_file(
     guid: str | None = None,
     *,
     detail: bool = False,
+    threshold: str | None = None,
 ) -> ToolAssessment:
     """Parse, patch and review the tool file at ``path`` as Galaxy loads it, without a toolbox.
 
     It patches as the eager toolbox does (:func:`galaxy.tools.patches.apply_tool_patches`, the changeset checked
     out at ``path``) and leaves out what the reviews at load leave out (:func:`review_exclusion` on the patched
-    source).
+    source). ``threshold`` replaces the configured refusal severity in the dispositions. Without ``detail``, a
+    tool left out is not reviewed.
     """
     tool_source = get_tool_source(
         config_file=path, enable_beta_formats=getattr(config, "enable_beta_tool_formats", False)
@@ -249,9 +252,37 @@ def assess_tool_file(
         patch_db=db,
         guid=guid,
         tool_path=os.fspath(path),
-        threshold=config.tool_security_refuse_static_findings_severity,
+        threshold=threshold or config.tool_security_refuse_static_findings_severity,
         refusing=refuses_static_findings(config),
         exclusion=exclusion,
         version=REVIEW_VERSION,
         detail=detail,
     )
+
+
+def assess_discovered_tool(
+    config: "GalaxyAppConfiguration",
+    db: ToolPatchDatabase | None,
+    discovered: "DiscoveredTool",
+    *,
+    detail: bool = False,
+    threshold: str | None = None,
+) -> ToolAssessment:
+    """:func:`assess_tool_file` of a tool that :func:`~galaxy.tools.source_store.discover.discover_tools` found.
+
+    The identity is what the toolbox would load: a Tool Shed tool's id is its guid, with its repository, and a
+    panel tool has its section.
+    """
+    result = assess_tool_file(config, db, discovered.path, discovered.guid, detail=detail, threshold=threshold)
+    if discovered.guid:
+        result.tool_id = discovered.guid
+    if discovered.tool_shed:
+        result.tool_shed_repository = ToolShedRepositoryRef(
+            tool_shed=discovered.tool_shed,
+            owner=discovered.repository_owner,
+            name=discovered.repository_name,
+            changeset_revision=discovered.installed_changeset_revision,
+        )
+    result.panel_section_id = discovered.section_id
+    result.panel_section_name = discovered.section_name
+    return result
