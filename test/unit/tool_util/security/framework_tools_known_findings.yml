@@ -42,7 +42,6 @@ findings:
   - {tool: command_reads_configfile.xml, rule: option-injection, severity: low, count: 1, reason: feature_under_test}
   - {tool: deprecated/simple_constructs_24_2.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
   - {tool: detect_errors.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
-  - {tool: discover_long_name.xml, rule: path-traversal, severity: medium, count: 1, reason: file_named_by_test}
   - {tool: filter_attribute_value_splitter.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
   - {tool: filter_data_table.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
   - {tool: filter_multiple_splitter.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
