@@ -7,18 +7,33 @@ import shutil
 import pytest
 
 from galaxy.tool_util.parser import get_tool_source
+from galaxy.tool_util.patches import load_tool_patch_database
+from galaxy.tool_util.patches.model import REPRODUCIBILITY_LEVELS
 from galaxy.tool_util.security import review_tool_source
 from galaxy.tool_util.security.__main__ import (
     main,
     NOT_XML,
 )
-from galaxy.tool_util.security.classify import READS_BY_NAME
+from galaxy.tool_util.security.classify import (
+    classify,
+    READS_BY_NAME,
+)
+from galaxy.tool_util.security.patch_review import (
+    report_dict,
+    review_patches,
+)
 from galaxy.tool_util.security.report import (
     CAPABILITY,
     NOT_ANALYSED,
     RUNS_TEXT,
 )
 from galaxy.tool_util.security.spec import tool_path
+from galaxy.tool_util.unittest_utils import functional_test_tool_path
+from galaxy.tool_util.unittest_utils.tool_patches import (
+    replace_text_op,
+    security_patch,
+    write_collection,
+)
 
 STRAY_QUOTE = tool_path("stray_quote.xml")
 SANITIZED = tool_path("sanitized_text_single_quoted.xml")
@@ -194,3 +209,41 @@ def test_text_lists_unchecked_locations_and_codes_in_the_note_column(capsys):
     lines = capsys.readouterr().out.splitlines()
     assert f"  NOTE     unchecked command: {READS_BY_NAME}" in lines
     assert any(line.startswith("  NOTE     uncheckable-template-code: its templates") for line in lines)
+
+
+def _expected_json(paths, patch_db=None) -> str:
+    """The review CLI's --json document, built from the library pieces it is defined by."""
+    reports = {}
+    for path in paths:
+        tool_source = get_tool_source(path)
+        if patch_db is None:
+            report, review = review_tool_source(tool_source), None
+        else:
+            review = review_patches(tool_source, patch_db)
+            report = review.after
+        entry = {
+            "tool_id": report.tool_id,
+            "tool_version": tool_source.parse_version(),
+            **report_dict(report, classify(report)),
+        }
+        if review is not None:
+            entry.update(review.to_dict())
+        reports[path] = entry
+    return json.dumps(reports, indent=1)
+
+
+def test_default_json_is_byte_identical_to_its_definition(capsys):
+    main(["--json", STRAY_QUOTE, PIPE, REFLECTION])
+    assert capsys.readouterr().out == _expected_json([STRAY_QUOTE, PIPE, REFLECTION])
+
+
+def test_default_json_with_tool_patches_is_byte_identical_to_its_definition(tmp_path, capsys):
+    tool = functional_test_tool_path("identifier_single_unsanitized.xml")
+    echo = "echo 'identifier $input1.element_identifier' > 'output1';"
+    patch = security_patch(
+        [replace_text_op("command", echo, "echo 'identifier fixed' > 'output1';")], "unusual_inputs", "No identifier."
+    )
+    collection = str(write_collection(tmp_path / "c", {"_local/identifier_single_unsanitized/1.0.0.yml": patch}))
+    db = load_tool_patch_database([collection], reproducibility=REPRODUCIBILITY_LEVELS[-1], requirement_changes=True)
+    main(["--json", tool, STRAY_QUOTE, "--tool-patch-path", collection])
+    assert capsys.readouterr().out == _expected_json([tool, STRAY_QUOTE], db)
