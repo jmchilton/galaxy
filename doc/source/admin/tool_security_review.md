@@ -1490,6 +1490,87 @@ datasets:
     name: reads.txt
 ```
 
+#### echoed_operand_option
+
+What echo writes inside a command substitution is an argument of another command, so a value that begins with a dash is still an option there. With `enforce_data`, a leading dash is refused.
+
+Tool `sort_echoed_operand.xml`:
+
+```
+cp '$input' reads.txt && sort "\$(echo '$file')" reads.txt > '$out'
+```
+
+Refused
+
+```
+inputs:
+  file: -oharm-marker
+datasets:
+  input:
+    name: reads.txt
+config:
+  mode: enforce_data
+```
+
+Refused
+
+```
+inputs:
+  file: -oharm-marker
+datasets:
+  input:
+    name: reads.txt
+config:
+  mode: enforce_all
+```
+
+Runs
+
+```
+inputs:
+  file: reads.txt
+datasets:
+  input:
+    name: reads.txt
+config:
+  mode: enforce_data
+```
+
+#### printf_format_option
+
+printf reads a format that begins with a dash as an option; `-v name` sets that shell variable to what it would write. With `enforce_data`, a leading dash is refused.
+
+Tool `printf_format_option.xml`:
+
+```
+mark=none && printf '$p' harm-marker > '$out' && touch "\$mark"
+```
+
+Refused
+
+```
+inputs:
+  p: -vmark
+config:
+  mode: enforce_data
+```
+
+Runs: A dash inside the value is not an option.
+
+```
+inputs:
+  p: sample-1
+config:
+  mode: enforce_data
+```
+
+Runs: With `enforce_code`, the default, a leading dash is not refused.
+
+```
+inputs:
+  p: -vmark
+```
+
 ### `argument-injection`
 
 A value is written unquoted, or can close its quotes, and can split into more words. From `enforce_data` on, a job is refused when a word can then be an option, a home directory, a path or a glob; with `enforce_all`, also when the words are plain or the value only closes its quotes.
@@ -3487,6 +3568,34 @@ inputs:
     word: b
 ```
 
+#### echo_and_printf_arguments_are_not_options
+
+echo's options only change how it writes its arguments, and printf reads options only before its format, so a value that begins with a dash is written as text.
+
+Tool `echo_printf_arguments.xml`:
+
+```
+mark=none && echo '$p' > '$out' && printf '%s\n' '$p' harm-marker >> '$out' && touch "\$mark"
+```
+
+Runs: With `enforce_all`, a leading dash is not refused.
+
+```
+inputs:
+  p: -vmark
+config:
+  mode: enforce_all
+```
+
+Runs
+
+```
+inputs:
+  p: -n
+config:
+  mode: enforce_all
+```
+
 #### unquoted_quotes_only_regroup_words
 
 An unquoted value of letters, spaces and double quotes only adds or regroups plain words: a quote changes which words are joined, not what they are. A quote that opens a string for the next value is a stray quote.
@@ -3825,7 +3934,7 @@ Tool `map_int_join.xml`:
 
 ```
 #set nums = ' '.join(map(str, map(int, str($p).split(','))))
-echo $nums > '$out'
+dirname $nums > '$out'
 ```
 
 Runs: The template fails on a value that is not a list of numbers, so this job has no harm check.
@@ -3843,7 +3952,7 @@ Tool `map_str_join.xml`:
 
 ```
 #set nums = ' '.join(map(str, str($p).split(',')))
-echo $nums > '$out'
+dirname $nums > '$out'
 ```
 
 Runs

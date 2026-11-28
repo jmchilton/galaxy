@@ -1052,6 +1052,83 @@ option_injection:
       inputs: {file: "-r"}
       expect: {rejected: false}
 
+echo_and_printf_arguments_are_not_options:
+  doc: >-
+    echo's options only change how it writes its arguments, and printf reads options only before its format,
+    so a value that begins with a dash is written as text.
+  tool: echo_printf_arguments.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: option-injection, param: p}
+  green:
+    - doc: With `enforce_all`, a leading dash is not refused.
+      config: {mode: enforce_all}
+      inputs: {p: "-vmark"}
+      harm: true
+      expect: {rejected: false}
+    - config: {mode: enforce_all}
+      inputs: {p: "-n"}
+      harm: true
+      expect: {rejected: false}
+
+echoed_operand_option:
+  doc: >-
+    What echo writes inside a command substitution is an argument of another command, so a value that begins with
+    a dash is still an option there. With `enforce_data`, a leading dash is refused.
+  tool: sort_echoed_operand.xml
+  code: option-injection
+  review:
+    findings:
+      - {rule: option-injection, severity: low, accessor: text, param: file, checkable: true}
+  red:
+    - config: {mode: enforce_data}
+      datasets: {input: {name: reads.txt}}
+      inputs: {file: "-oharm-marker"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'file' contains the characters [a leading -]"]
+    - config: {mode: enforce_all}
+      datasets: {input: {name: reads.txt}}
+      inputs: {file: "-oharm-marker"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'file' contains the characters [a leading -]"]
+  green:
+    - config: {mode: enforce_data}
+      datasets: {input: {name: reads.txt}}
+      inputs: {file: "reads.txt"}
+      harm: true
+      expect: {rejected: false}
+
+printf_format_option:
+  doc: >-
+    printf reads a format that begins with a dash as an option; `-v name` sets that shell variable to what it
+    would write. With `enforce_data`, a leading dash is refused.
+  tool: printf_format_option.xml
+  code: option-injection
+  review:
+    findings:
+      - {rule: option-injection, severity: low, accessor: text, param: p, checkable: true}
+  red:
+    - config: {mode: enforce_data}
+      inputs: {p: "-vmark"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'p' contains the characters [a leading -]"]
+  green:
+    - doc: A dash inside the value is not an option.
+      config: {mode: enforce_data}
+      inputs: {p: "sample-1"}
+      harm: true
+      expect: {rejected: false}
+    - doc: With `enforce_code`, the default, a leading dash is not refused.
+      inputs: {p: "-vmark"}
+      expect: {rejected: false}
+
 argument_injection:
   doc: >-
     An unquoted value splits into words. With `enforce_data`, a job is refused when a word can be an option, a home

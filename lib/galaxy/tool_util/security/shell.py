@@ -64,6 +64,8 @@ _GREP_NO_LINES = re.compile(r"^(-[A-Za-z]*[cLlq][A-Za-z]*|--(count|files-with(ou
 # grep options that give the pattern in the next word, and in the same word.
 _GREP_PATTERN_NEXT = re.compile(r"^(-[A-Za-z]*[ef]|--regexp|--file)$")
 _GREP_PATTERN = re.compile(r"^(-[A-Za-z]*[ef].+|--(regexp|file)=.*)$")
+# Commands whose options only change how they write their arguments: -n, -e and -E, or --help alone.
+NO_OPTIONS = frozenset(("echo",))
 # Commands whose arguments name files to create or replace.
 FILE_COMMANDS = frozenset(("ln", "cp", "mv", "mkdir", "touch", "tee", "rm", "rmdir", "install", "rsync"))
 
@@ -146,6 +148,7 @@ class Frame(NamedTuple):
     pending: tuple[tuple[str, str], ...] = ()  # read by the current word, if it is nothing but the dataset's path
     no_lines: bool = False  # the command writes a count, or writes to a file: not the lines it reads
     operands: bool = False  # `--` ended the options of the command
+    formatted: bool = False  # printf has its format: it reads no more options
 
 
 class ShellState(NamedTuple):
@@ -358,6 +361,12 @@ class _Lexer:
                 self.set(content=(), no_lines=True)
         elif cmd == "sort" and text.startswith(("-o", "--output")):
             self.set(content=(), no_lines=True)
+        elif cmd == "printf" and not self.top.formatted:
+            # bash's printf reads options until its format: `-v name` sets the variable to what it writes.
+            if text == "-v":
+                self.set(expect="optarg", after_option=False)
+            elif not text.startswith("-"):
+                self.set(formatted=True)
         language = language_of(cmd)
         inline = _INLINE_CODE.get(language or "")
         # After its script operand, an interpreter passes every word to the script: `perl x.pl -e 1`.
@@ -428,6 +437,7 @@ class _Lexer:
             sandbox=False,
             no_lines=False,
             operands=False,
+            formatted=False,
         )
 
     # -- characters ----------------------------------------------------------------------------
@@ -631,7 +641,10 @@ class _Lexer:
             else:
                 assign = "split" if f.wrapped else "value"
         first_arg = role == "arg" and not f.has_args and not (f.word or "").startswith("-")
-        option_position = role == "arg" and lead and not f.after_option and bool(f.cmd) and f.cmd != "?"
+        # What echo, or printf after its format, writes is text. Inside `$(...)`, backticks or parentheses it can
+        # become the arguments of another command, which can read a leading dash.
+        written = f.kind == "top" and (f.cmd in NO_OPTIONS or (f.cmd == "printf" and f.formatted))
+        option_position = role == "arg" and lead and not f.after_option and bool(f.cmd) and f.cmd != "?" and not written
         return Context(
             False,
             f.quote,

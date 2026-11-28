@@ -170,6 +170,24 @@ def test_contained_values_are_not_reported(tmp_path, command):
         ("tool --name '$text'", False),
         ("tool -- '$text'", False),
         ("tool '$letters'", False),
+        # echo's options only change how it writes its arguments.
+        ("echo '$text'", False),
+        ("echo -n '$input' '$text'", False),
+        ("/bin/echo '$text'", False),
+        ("command echo '$text'", False),
+        # printf reads options before its format, and -v sets a shell variable; after the format it reads none.
+        ("printf '$text'", True),
+        ("printf -v line '$text'", True),
+        ("printf '%s' '$text'", False),
+        ("printf -- '$text'", False),
+        ("printf -v line '%s' '$text'", False),
+        # What they write inside a command substitution are the arguments of another command.
+        ("tool \"\\$(echo '$text')\"", True),
+        ("tool `echo '$text'`", True),
+        ("tool \\$(printf '%s' '$text')", True),
+        ("tool <(echo '$text')", True),
+        # A format that holds a value may itself be an option.
+        ("printf \"$input\" '$text'", True),
     ],
 )
 def test_value_that_can_start_with_a_dash(tmp_path, command, reported):
@@ -1293,7 +1311,7 @@ def test_lambda_that_reaches_more_than_its_arguments_is_code(tmp_path, command):
             {("argument-injection", "medium"), ("option-injection", "low")},
         ),
         (
-            "#set $label = 'sample'\n#set $quoted = lambda: \"'%s'\" % $label.value\necho ${quoted()}",
+            "#set $label = 'sample'\n#set $quoted = lambda: \"'%s'\" % $label.value\ntool ${quoted()}",
             {("shell-injection", "high"), ("option-injection", "low")},
         ),
         ("#set $f = lambda v: $v\ntool '${f('safe')}'", set()),

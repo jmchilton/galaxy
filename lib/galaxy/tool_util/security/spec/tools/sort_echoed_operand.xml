@@ -1,0 +1,11 @@
+<tool id="spec_sort_echoed_operand" name="Sort a file named by echo" version="1.0" profile="24.0">
+    <description>passes what echo writes of a text value as an operand of sort</description>
+    <command><![CDATA[cp '$input' reads.txt && sort "\$(echo '$file')" reads.txt > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="file" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

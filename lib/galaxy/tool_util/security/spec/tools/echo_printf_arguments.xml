@@ -1,0 +1,10 @@
+<tool id="spec_echo_printf_arguments" name="Echo and printf arguments" version="1.0" profile="24.0">
+    <description>writes a text value as an argument of echo and of printf after its format</description>
+    <command><![CDATA[mark=none && echo '$p' > '$out' && printf '%s\n' '$p' harm-marker >> '$out' && touch "\$mark"]]></command>
+    <inputs>
+        <param name="p" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

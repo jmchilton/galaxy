@@ -49,7 +49,7 @@ def refs(report: Report) -> set[SourceRef]:
 @pytest.mark.parametrize(
     "command,extra,expected",
     [
-        ("echo '$text'", "", SourceRef(TEXT, "text")),
+        ("tool '$text'", "", SourceRef(TEXT, "text")),
         ("echo '${text.value}'", "", SourceRef(RAW, "text")),
         ("echo '$text.strip()'", "", SourceRef(RAW, "text")),
         ("echo '$input.element_identifier'", "", SourceRef(ELEMENT_IDENTIFIER, "input")),
@@ -70,10 +70,10 @@ def refs(report: Report) -> set[SourceRef]:
         # What the model reaches beyond the dataset stays opaque.
         ("echo '$input.unsanitized.history.name'", "", SourceRef(OPAQUE, "input")),
         ("echo '$input.unsanitized.metadata.get('x')'", "", SourceRef(OPAQUE, "input")),
-        ("echo '$__user__.username'", "", SourceRef(SPECIAL, None, "__user_name__")),
-        ("echo '$__user__.email'", "", SourceRef(SPECIAL, None, "__user_email__")),
+        ("tool '$__user__.username'", "", SourceRef(SPECIAL, None, "__user_name__")),
+        ("tool '$__user__.email'", "", SourceRef(SPECIAL, None, "__user_email__")),
         # What the sanitized user object reaches is sanitized, and no check can read it.
-        ("echo '$__user__.addresses[0].desc'", "", SourceRef(OPAQUE)),
+        ("tool '$__user__.addresses[0].desc'", "", SourceRef(OPAQUE)),
         ("echo '$__user__.addresses'", UNSANITIZED, SourceRef(OPAQUE)),
         # `.unsanitized` of what the sanitized user object reaches is the object as it is stored.
         ("echo '$__user__.unsanitized.addresses'", "", SourceRef(OPAQUE)),
@@ -504,7 +504,7 @@ def test_template_macro_is_read_in_as_cheetah_renders_it(tmp_path, macro, comman
 
 
 def test_newline_after_an_include_renders_after_the_macro(tmp_path):
-    macros = """<macros><template name="pre"><![CDATA[echo --opt=#slurp]]></template></macros>"""
+    macros = """<macros><template name="pre"><![CDATA[tool --opt=#slurp]]></template></macros>"""
     report = review(tmp_path, "#include source=$pre#\n'$text' > '$out'", extra=macros)
     assert ("option-injection", "low") in rules(report)
 
@@ -593,7 +593,7 @@ def test_parameter_named_without_its_nesting_is_looked_up_in_each_when_block(tmp
   <when value="a"><param name="x" type="text"/></when>
   <when value="b"><section name="s"><param name="x" type="text"/></section></when>
 </conditional>"""
-    report = review(tmp_path, "#if $c.sel in ['a', 'b']\necho '$c.x'\n#end if", inputs=inputs)
+    report = review(tmp_path, "#if $c.sel in ['a', 'b']\ntool '$c.x'\n#end if", inputs=inputs)
     assert refs(report) == {SourceRef(TEXT, "c.x"), SourceRef(TEXT, "c.s.x")}
 
 
@@ -605,7 +605,7 @@ def test_many_narrowings_of_a_conditional_are_reviewed_in_time(tmp_path):
     whens = "".join(f'<when value="v{i}"><param name="p{i}" type="text"/></when>' for i in cases)
     inputs = f'<repeat name="r" title="r"><conditional name="c"><param name="sel" type="select">{options}</param>{whens}</conditional></repeat>'
     blocks = "".join(
-        f"#if $t.c.sel == 'v{b % 6}'\necho '$t.c.p{b % 6}'\n#elif $t.c.sel == 'v{(b + 1) % 6}'\necho '$t.c.p{(b + 1) % 6}'\n#end if\n"
+        f"#if $t.c.sel == 'v{b % 6}'\ntool '$t.c.p{b % 6}'\n#elif $t.c.sel == 'v{(b + 1) % 6}'\ntool '$t.c.p{(b + 1) % 6}'\n#end if\n"
         for b in range(12)
     )
     started = time.thread_time()

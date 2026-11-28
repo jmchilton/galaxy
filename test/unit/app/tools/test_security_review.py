@@ -139,7 +139,7 @@ MAYBE_UNSET = """<tool id="maybe_unset" name="Maybe unset" version="1.0" profile
 #if $word == 'x'
 #set $NAME = 'safe'
 #end if
-echo '$NAME' > '$out'
+tool '$NAME' > '$out'
   ]]></command>
   <inputs ATTRS><param name="word" type="text"/></inputs>
   <outputs><data name="out" format="txt"/></outputs>

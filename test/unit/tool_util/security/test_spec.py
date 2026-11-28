@@ -36,16 +36,16 @@ def test_review(case_id):
 @pytest.mark.parametrize(
     "absent, problem",
     [
-        # The tool's only finding is a low option-injection of `word`.
+        # The tool's only finding is a low option-injection of `file`.
         ({"rule": "shell-injection"}, False),
         ({"rule": "option-injection", "severity": "medium"}, False),
         ({"rule": "option-injection", "param": "other"}, False),
         ({"rule": "option-injection"}, True),
-        ({"rule": "option-injection", "severity": "low", "accessor": "text", "param": "word"}, True),
+        ({"rule": "option-injection", "severity": "low", "accessor": "text", "param": "file"}, True),
     ],
 )
 def test_absent_findings(absent, problem):
-    case = SpecCase(doc="d", tool="sanitized_text_single_quoted.xml", review={"absent": [absent]})
+    case = SpecCase(doc="d", tool="sort_quoted_operand.xml", review={"absent": [absent]})
     assert bool(review_problems(case)) == problem
 
 
