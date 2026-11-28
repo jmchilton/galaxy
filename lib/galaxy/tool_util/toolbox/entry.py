@@ -61,7 +61,7 @@ class ToolPanelEntry(BaseModel):
     tool_shed_repository: ToolShedRepositoryInfo | None = None
     # Present only for admin users.
     config_file: str | None = None
-    # Present only for tools a tool patch file matched.
+    # Present only for admin users, and only for tools a tool patch file matched.
     patches: list[PatchState] | None = None
 
 

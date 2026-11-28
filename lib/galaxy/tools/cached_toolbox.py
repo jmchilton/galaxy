@@ -502,10 +502,10 @@ class CachedTool:
                 "changeset_revision": entry.changeset_revision,
                 "tool_shed": entry.tool_shed,
             }
-        if (patches := patches_as_dicts(entry.patch)) is not None:
-            payload["patches"] = patches
         if trans is not None and trans.user_is_admin:
             payload["config_file"] = entry.source_path
+            if (patches := patches_as_dicts(entry.patch)) is not None:
+                payload["patches"] = patches
         return payload
 
     def to_dict(self, trans=None, link_details: bool = False, tool_help: bool = False, **kw) -> dict[str, Any]:

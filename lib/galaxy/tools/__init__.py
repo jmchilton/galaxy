@@ -3130,10 +3130,10 @@ class Tool(AbstractTool, UsesDictVisibleKeys, MaybeToolParameterBundle):
                 changeset_revision=self.changeset_revision,
                 tool_shed=self.tool_shed,
             )
-        if (patches := patches_as_dicts(self.patch)) is not None:
-            kwargs["patches"] = patches
         if trans.user_is_admin:
             kwargs["config_file"] = None if not self.config_file else os.path.abspath(self.config_file)
+            if (patches := patches_as_dicts(self.patch)) is not None:
+                kwargs["patches"] = patches
         return ToolPanelEntry(**kwargs).model_dump(exclude_unset=True)
 
     def to_dict(self, trans: "ProvidesHistoryContext", link_details=False, io_details=False, tool_help=False):

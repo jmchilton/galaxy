@@ -32,9 +32,18 @@ class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
         config["tool_patch_paths"] = [os.path.join(FIXTURES, cls.collection)]
 
     def _patch_states(self) -> list[dict]:
-        response = self._get(f"tools/{TOOL_ID}")
+        response = self._get(f"tools/{TOOL_ID}", admin=True)
         self._assert_status_code_is(response, 200)
         return response.json()["patches"]
+
+    def _listed_tool(self, admin: bool = False, anon: bool = False, **params) -> dict:
+        response = self._get("tools", data=params, admin=admin, anon=anon)
+        self._assert_status_code_is(response, 200)
+        items = response.json()
+        # In panel structure the tools sit in each section's elems.
+        tools = [elem for item in items for elem in item.get("elems", [item])]
+        (tool,) = [tool for tool in tools if tool.get("id") == TOOL_ID]
+        return tool
 
     def _raw_tool_source(self) -> str:
         response = self._get(f"tools/{TOOL_ID}/raw_tool_source", admin=True)
@@ -89,6 +98,17 @@ class TestToolPatchApplied(BaseToolPatchesIntegrationTestCase):
         assert state["reproducibility"] == "unusual_inputs"
         assert "contained a dot" in state["reproducibility_doc"]
         assert "#set $clean_identifier" in self._raw_tool_source()
+
+    def test_patch_states_are_shown_to_admins_only(self):
+        for anon in (False, True):
+            response = self._get(f"tools/{TOOL_ID}", anon=anon)
+            self._assert_status_code_is(response, 200)
+            assert "patches" not in response.json()
+        for in_panel in (False, True):
+            # The toolbox caches admin and non-admin payloads apart; ask both ways in turn.
+            for admin, anon in ((False, False), (True, False), (False, True), (True, False)):
+                tool = self._listed_tool(admin=admin, anon=anon, in_panel=in_panel)
+                assert ("patches" in tool) is admin
 
     def test_job_runs_patched_command(self):
         with self.dataset_populator.test_history() as history_id:
