@@ -620,10 +620,24 @@ class TestToolBox(BaseToolBoxTestCase):
         ]
         assert 'echo -- "$param1"' in patched.command
         assert 'echo -- "$param1"' in patched.tool_source.to_string()
-        assert patched.to_panel_entry(mock_trans())["patches"] == patches_as_dicts(patched.patch)
+        assert patched.to_panel_entry(mock_trans(is_admin=True))["patches"] == patches_as_dicts(patched.patch)
         assert unpatched.patch is None
         assert 'echo "$param1"' in unpatched.command
-        assert "patches" not in unpatched.to_panel_entry(mock_trans())
+        assert "patches" not in unpatched.to_panel_entry(mock_trans(is_admin=True))
+
+    def test_tool_patches_shown_to_admins_only(self):
+        self._patch_shed_v1()
+        patched = self.toolbox.get_tool(SHED_GUID_V1, exact=True)
+        user, anonymous, admin = mock_trans(), mock_trans(has_user=False), mock_trans(is_admin=True)
+
+        for trans in (user, anonymous):
+            assert "patches" not in patched.to_panel_entry(trans)
+            assert "patches" not in patched.to_dict(trans)
+        assert patched.to_panel_entry(admin)["patches"] == patches_as_dicts(patched.patch)
+        # The toolbox caches admin and non-admin payloads apart; neither leaks into the other.
+        for trans in (user, admin, anonymous, admin, user):
+            (entry,) = [e for e in self.toolbox.to_dict(trans, in_panel=False) if e["id"] == SHED_GUID_V1]
+            assert ("patches" in entry) is trans.user_is_admin
 
     def test_tool_patches_parse_from_disk_instead_of_unpatched_store_rows(self):
         self._patch_shed_v1()

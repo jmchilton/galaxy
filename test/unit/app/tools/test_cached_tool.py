@@ -1675,9 +1675,30 @@ PATCH_INFO = ToolPatchInfo(
 
 
 def test_to_panel_entry_reports_patches_without_materialise():
-    entry = _stub(_entry(patch=PATCH_INFO)).to_panel_entry(trans=None)
+    entry = _stub(_entry(patch=PATCH_INFO)).to_panel_entry(trans=MagicMock(user_is_admin=True))
     assert entry["patches"] == [state.model_dump(mode="json") for state in PATCH_INFO.states]
-    assert "patches" not in _stub().to_panel_entry(trans=None)
+    assert "patches" not in _stub().to_panel_entry(trans=MagicMock(user_is_admin=True))
+
+
+def test_to_panel_entry_shows_patches_to_admins_only():
+    tool = _stub(_entry(patch=PATCH_INFO))
+    for trans in (None, MagicMock(user_is_admin=False), MagicMock(user_is_admin=False, user=None)):
+        assert "patches" not in tool.to_panel_entry(trans=trans)
+
+
+def test_cached_toolbox_caches_patches_for_admins_only():
+    box = _registry_box()
+    box._guid_sibling_versions_cache = None
+    entry = _entry(id="tool1", version="1.0", source_path="/t/tool1.xml", patch=PATCH_INFO)
+    box._tool_index.add_entry(entry)
+    box._register_cached_entry(entry)
+    user = MagicMock(user_is_admin=False)
+    anonymous = MagicMock(user_is_admin=False, user=None)
+    admin = MagicMock(user_is_admin=True)
+
+    # The toolbox caches admin and non-admin payloads apart; neither leaks into the other.
+    for trans in (user, admin, anonymous, admin, user):
+        assert ("patches" in box.get_tool_to_dict(trans, box.get_tool("tool1"))) is trans.user_is_admin
 
 
 def test_materializing_keeps_a_current_review_and_reviews_an_entry_without_one(tmp_path):

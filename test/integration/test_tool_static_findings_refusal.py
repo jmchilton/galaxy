@@ -87,8 +87,8 @@ class TestStaticFindingsRefusal(integration_util.IntegrationTestCase):
         super().setUp()
         self.dataset_populator = DatasetPopulator(self.galaxy_interactor)
 
-    def _show_tool(self, tool_id: str) -> dict:
-        response = self._get(f"tools/{tool_id}")
+    def _show_tool(self, tool_id: str, admin: bool = False) -> dict:
+        response = self._get(f"tools/{tool_id}", admin=admin)
         self._assert_status_code_is(response, 200)
         return response.json()
 
@@ -119,7 +119,7 @@ class TestStaticFindingsRefusal(integration_util.IntegrationTestCase):
         assert state == "ok", output
 
     def test_finding_a_patch_only_lowered_still_refuses(self):
-        (patch,) = self._show_tool("static_lowered")["patches"]
+        (patch,) = self._show_tool("static_lowered", admin=True)["patches"]
         assert patch["state"] == "applied"
         with self.dataset_populator.test_history() as history_id:
             state, output = self._run("static_lowered", {"x": "a"}, history_id)
