@@ -270,6 +270,25 @@ def test_escaping_values_are_reported(tmp_path, command, expected):
     assert expected in rules(review(tmp_path, command))
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "#import os\n$os.remove($text)\ntool",
+        "#import os\n#silent os.makedirs('d_' + str($text), exist_ok=True)\ntool",
+        "#import shutil\n$shutil.rmtree($text)\ntool",
+        "#from os import chdir\n$chdir($text) tool",
+        "#import os\n#set $f = $os.makedirs\n$f($text) tool",
+        "#import os\n#silent os.replace('fixed', $text)\ntool",
+        "#import os\n#silent os.truncate($text, 0)\ntool",
+        "#import os\n#silent os.putenv('X', $text)\ntool",
+        "#import shutil\n#silent shutil.copy('fixed', $text)\ntool",
+        "#from shutil import move\n#silent move('fixed', $text)\ntool",
+    ],
+)
+def test_value_naming_a_file_the_server_changes(tmp_path, command):
+    assert ("server-injection", "high") in rules(review(tmp_path, command))
+
+
 def test_value_reaching_python_that_runs_on_the_server(tmp_path):
     command = "#import subprocess\n#set $first = subprocess.check_output('head -n1 ' + str($text), shell=True)\ntool"
     assert ("server-injection", "critical") in rules(review(tmp_path, command))
@@ -641,6 +660,44 @@ def test_configfiles(tmp_path, command, content, expected):
 )
 def test_capabilities(tmp_path, command, expected):
     assert expected in rules(review(tmp_path, command), kind="capability")
+
+
+@pytest.mark.parametrize(
+    "command,capability,shell",
+    [
+        # These run in the server and return None: the command is the text `None`, not their arguments.
+        (
+            "#from galaxy.util import send_mail\n$send_mail('a', $text, 's', 'b', $__app__.config)",
+            ("template-app-access", "high"),
+            set(),
+        ),
+        # The value names the directory the server makes: that is reported, not a shell word.
+        ("#import os\n$os.makedirs($text)", ("template-file-io", "high"), {("server-injection", "high")}),
+        ("#from os import makedirs\n$makedirs($text)", ("template-file-io", "high"), {("server-injection", "high")}),
+        # Cheetah writes nothing for None: the word after it is the command.
+        (
+            "#import os\n$os.makedirs('d') $text",
+            ("template-file-io", "high"),
+            {("command-position", "high"), ("argument-injection", "medium")},
+        ),
+        # What any other call gives can hold its arguments.
+        (
+            "#from galaxy.util import unicodify\n$unicodify($text)",
+            ("template-import", "medium"),
+            {("command-position", "high"), ("argument-injection", "medium")},
+        ),
+        # A local or a #def of the same name is not the function.
+        (
+            "#import os\n#set $makedirs = lambda d: d\n#silent os.makedirs\n$makedirs($text)",
+            ("template-file-io", "high"),
+            {("command-position", "high"), ("argument-injection", "medium")},
+        ),
+    ],
+)
+def test_server_call_that_returns_none_writes_none(tmp_path, command, capability, shell):
+    report = review(tmp_path, command)
+    assert capability in rules(report, kind="capability")
+    assert rules(report) - {("option-injection", "low")} == shell
 
 
 @pytest.mark.parametrize(

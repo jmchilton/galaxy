@@ -2734,6 +2734,81 @@ app_model_read:
     - harm: true
       expect: {rejected: false}
 
+server_call_writes_none:
+  doc: >-
+    A function that runs in the server and returns None, written where the command starts, renders as nothing:
+    Cheetah writes no text for None, so its arguments never reach the shell and the next word is the command.
+    The review still flags what the call reads of the server.
+  tool: none_function_command.xml
+  review:
+    patterns: [app-access]
+    serious_rules: []
+    findings:
+      - {rule: template-app-access, severity: high}
+    absent:
+      - {rule: command-position, param: p}
+      - {rule: argument-injection, param: p}
+  green:
+    - inputs: {p: "touch harm-marker"}
+      harm: true
+      expect: {rejected: false}
+
+server_file_call_named_by_value:
+  doc: >-
+    A function that changes a file of the server and returns None writes nothing, but a value in its argument
+    names the file it changes, which no character check can make safe: every job is refused.
+  tool: server_file_call_value.xml
+  code: uncheckable-letters-are-code
+  review:
+    patterns: [file-access]
+    serious_rules: [server-injection]
+    findings:
+      - {rule: server-injection, severity: high, accessor: text, param: p, checkable: false}
+    absent:
+      - {rule: command-position, param: p}
+  red:
+    - inputs: {p: "x"}
+      expect: {rejected: true, codes: [uncheckable-letters-are-code, uncheckable-template-code]}
+  green:
+    - config: {when_unsure: log}
+      inputs: {p: "x"}
+      expect: {rejected: false, warns: [uncheckable-letters-are-code, uncheckable-template-code]}
+
+server_file_call_silent:
+  doc: The same call in a `#silent` line, which writes nothing either, is refused the same way.
+  tool: server_file_call_silent.xml
+  code: uncheckable-letters-are-code
+  review:
+    patterns: [file-access]
+    serious_rules: [server-injection]
+    findings:
+      - {rule: server-injection, severity: high, accessor: text, param: p, checkable: false}
+  red:
+    - inputs: {p: "x"}
+      expect: {rejected: true, codes: [uncheckable-letters-are-code, uncheckable-template-code]}
+  green:
+    - config: {when_unsure: log}
+      inputs: {p: "x"}
+      expect: {rejected: false, warns: [uncheckable-letters-are-code, uncheckable-template-code]}
+
+helper_result_is_the_command:
+  doc: What a #def returns is written, so a helper that returns its argument puts that value in command position.
+  tool: helper_returns_argument.xml
+  code: uncheckable-letters-are-code
+  review:
+    serious_rules: [command-position]
+    findings:
+      - {rule: command-position, severity: high, accessor: text, param: p, checkable: false}
+  red:
+    - inputs: {p: "touch harm-marker"}
+      harm: true
+      expect: {rejected: true, message_contains: ["letters alone can be code"]}
+  green:
+    - config: {when_unsure: log}
+      inputs: {p: "true"}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-letters-are-code]}
+
 job_metadata_read:
   doc: The tool version of the job that made a dataset is set by the server, so the job runs.
   tool: job_metadata.xml

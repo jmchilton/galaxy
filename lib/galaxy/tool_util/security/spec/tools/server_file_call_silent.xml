@@ -1,0 +1,12 @@
+<tool id="spec_server_file_call_silent" name="Server directory named by a value, silently" version="1.0" profile="24.0">
+    <description>makes a directory on the server, named after a text value, in a #silent line</description>
+    <command><![CDATA[#import os
+#silent os.makedirs(os.path.join(os.path.dirname(str($out)), 'd_' + str($p)), exist_ok=True)
+echo x > '$out']]></command>
+    <inputs>
+        <param name="p" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

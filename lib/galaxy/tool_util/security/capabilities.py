@@ -36,6 +36,7 @@ from .charsets import (
     MEDIUM,
     plain_text,
 )
+from .interp import OS_WRITE
 from .lambdas import (
     imported_names,
     impurity,
@@ -84,10 +85,6 @@ _STATE_MODULES = frozenset(
 )
 
 _OS_EXEC = re.compile(r"^(system|popen\w*|exec\w*|spawn\w*|fork\w*|kill\w*|posix_spawn\w*|startfile)$")
-_OS_WRITE = re.compile(
-    r"^(remove|unlink|rename|renames|replace|rmdir|removedirs|chmod|chown|lchown|symlink|link|truncate|write"
-    r"|open|mkfifo|mknod|utime|makedirs|mkdir|chdir|chroot|setuid|setgid|umask|putenv|unsetenv)$"
-)
 _OS_ENV = frozenset(("environ", "environb", "getenv", "getenvb"))
 _OS_HARMLESS = frozenset(("path", "sep", "linesep", "pathsep", "curdir", "pardir", "extsep", "devnull", "name"))
 
@@ -533,7 +530,7 @@ class PythonAudit:
                 self.add("template-exec", CRITICAL, f"Calls `{dotted}`: starts a process", dotted, line)
             elif first in _OS_ENV:
                 self.add("template-env", HIGH, f"Reads the server's environment through `{dotted}`", dotted, line)
-            elif _OS_WRITE.match(first):
+            elif OS_WRITE.match(first):
                 self.add("template-file-io", HIGH, f"Calls `{dotted}`: changes files or process state", dotted, line)
             elif first not in _OS_HARMLESS:
                 self.add("template-file-io", MEDIUM, f"Calls `{dotted}`: inspects the server", dotted, line)

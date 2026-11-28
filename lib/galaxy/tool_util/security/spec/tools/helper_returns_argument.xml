@@ -1,0 +1,13 @@
+<tool id="spec_helper_returns_argument" name="Helper result as the command" version="1.0" profile="24.0">
+    <description>writes what a helper returns, its argument, as the command</description>
+    <command><![CDATA[#def label(a)
+#return $a
+#end def
+$label($p) || echo none > '$out']]></command>
+    <inputs>
+        <param name="p" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

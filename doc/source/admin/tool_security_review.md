@@ -2684,6 +2684,91 @@ config:
   when_unsure: log
 ```
 
+#### server_file_call_named_by_value
+
+A function that changes a file of the server and returns None writes nothing, but a value in its argument names the file it changes, which no character check can make safe: every job is refused.
+
+Tool `server_file_call_value.xml`:
+
+```
+#import os
+$os.makedirs(os.path.join(os.path.dirname(str($out)), 'd_' + str($p)), exist_ok=True)
+echo x > '$out'
+```
+
+Refused
+
+```
+inputs:
+  p: x
+```
+
+Runs
+
+```
+inputs:
+  p: x
+config:
+  when_unsure: log
+```
+
+#### server_file_call_silent
+
+The same call in a `#silent` line, which writes nothing either, is refused the same way.
+
+Tool `server_file_call_silent.xml`:
+
+```
+#import os
+#silent os.makedirs(os.path.join(os.path.dirname(str($out)), 'd_' + str($p)), exist_ok=True)
+echo x > '$out'
+```
+
+Refused
+
+```
+inputs:
+  p: x
+```
+
+Runs
+
+```
+inputs:
+  p: x
+config:
+  when_unsure: log
+```
+
+#### helper_result_is_the_command
+
+What a
+
+Tool `helper_returns_argument.xml`:
+
+```
+#def label(a)
+#return $a
+#end def
+$label($p) || echo none > '$out'
+```
+
+Refused
+
+```
+inputs:
+  p: touch harm-marker
+```
+
+Runs
+
+```
+inputs:
+  p: 'true'
+config:
+  when_unsure: log
+```
+
 ### `uncheckable-untraced-value`
 
 The templates write a value the review cannot trace to one input or preference (what the user object reaches beyond the account and the preferences, the user object read in a loop, a conditional built at run time), so no check sees it. This applies wherever the value's finding is enforced, not only at the code level.
@@ -4075,6 +4160,25 @@ Runs
 {}
 ```
 
+##### server_call_writes_none
+
+A function that runs in the server and returns None, written where the command starts, renders as nothing: Cheetah writes no text for None, so its arguments never reach the shell and the next word is the command. The review still flags what the call reads of the server.
+
+Tool `none_function_command.xml`:
+
+```
+#import random
+$random.seed(str($p) + str($__app__.model.context.query($__app__.model.User).count()))
+echo none > '$out'
+```
+
+Runs
+
+```
+inputs:
+  p: touch harm-marker
+```
+
 ##### output_size_limit_subscript
 
 The allowance is of the attribute read alone: a subscript of the application object, here on the way to the same number, is flagged as a read of the application object. Galaxy's wrapper of the application object takes no subscript, so the tool goes that way only for a negative limit.
@@ -4105,7 +4209,7 @@ Refused cases with it: `user_preference_shell_injection`, `user_attribute_saniti
 
 Reads or inspects files on the server (`open()`, `os.path`, ...). The review traces `open()` of an input dataset as its content; any other file is not a value of the job.
 
-Refused cases with it: `dataset_content_shell_injection`.
+Refused cases with it: `dataset_content_shell_injection`, `server_file_call_named_by_value`, `server_file_call_silent`.
 
 #### `template-code`
 

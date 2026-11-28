@@ -105,10 +105,34 @@ _CLEAN_FUNCTIONS = frozenset(
         " os.path.isdir os.path.getsize os.path.isabs math.ceil math.floor math.log math.sqrt"
     ).split()
 )
+# Functions that run for what they do in the Galaxy server and return None.
+_NONE_FUNCTIONS = frozenset(
+    (
+        "galaxy.util.send_mail os.makedirs os.mkdir os.remove os.unlink os.rmdir os.removedirs os.rename os.chmod"
+        " os.symlink os.utime os.chdir shutil.rmtree time.sleep random.seed"
+    ).split()
+)
 # Python that starts a process, evaluates code or opens a file: a sink inside the Galaxy server process.
 _SERVER_SINK = re.compile(
     r"^(os\.(system|popen\w*|exec\w*|spawn\w*)|subprocess\.\w+|commands\.\w+|eval|exec|execfile|__import__|open)$"
 )
+# Functions of os that change files or the state of the process (the review flags each call as a capability).
+OS_WRITE = re.compile(
+    r"^(remove|unlink|rename|renames|replace|rmdir|removedirs|chmod|chown|lchown|symlink|link|truncate|write"
+    r"|open|mkfifo|mknod|utime|makedirs|mkdir|chdir|chroot|setuid|setgid|umask|putenv|unsetenv)$"
+)
+_SHUTIL_WRITE = frozenset("rmtree move copy copy2 copyfile copytree copymode copystat chown".split())
+
+
+def _changes_the_server(name: str) -> bool:
+    """A function whose arguments name a file the server changes, or what it changes in its own state. What
+    `os.write` writes is data, into a file the template opened."""
+    module, _, function = name.rpartition(".")
+    if module == "os":
+        return function != "write" and bool(OS_WRITE.match(function))
+    return module == "shutil" and function in _SHUTIL_WRITE
+
+
 # Functions that turn harmless-looking text into arbitrary characters.
 _DECODERS = re.compile(
     r"^(base64\.\w*decode\w*|binascii\.(unhexlify|a2b_\w+)|bytes\.fromhex|bytearray\.fromhex|codecs\.decode"
@@ -1301,6 +1325,10 @@ class TemplateAnalysis:
                 args = [self.ev(arg, env) for arg in node.args]
                 keywords = {k.arg: self.ev(k.value, env) for k in node.keywords if k.arg}
                 return self.inline(callee.helper, args, states, env, keywords)
+            if callee.py in _NONE_FUNCTIONS:
+                # Cheetah writes nothing for a placeholder whose value is None.
+                self.ev(node, env)
+                return states
         datasets = self._dataset_path(node, env) if node is not None and self.language == "shell" else ()
         return self.write_value(self.ev(node, env), raw_expr, states, env, datasets)
 
@@ -1673,15 +1701,17 @@ class TemplateAnalysis:
             )
 
     def server_sink(self, name: str, text: AV) -> None:
-        """A user-controlled value passed to Python that runs a command or opens a file while rendering."""
+        """A user-controlled value passed to Python that runs a command, or opens or changes a file, while rendering."""
         if not text.tainted:
             return
-        executes = not name.startswith("open")
+        changes = _changes_the_server(name)
+        executes = not name.startswith("open") and not changes
         verdict = Verdict(
             "server-injection",
             charsets.CRITICAL if executes else charsets.HIGH,
             text.chars,
-            "decides what the Galaxy server process " + ("executes" if executes else "opens"),
+            "decides what the Galaxy server process "
+            + ("executes" if executes else "changes in its files or state" if changes else "opens"),
             charsets.NONE,
         )
         self.finding(verdict, text, f"into `{name}(...)` in template Python", name)
@@ -2122,7 +2152,7 @@ class TemplateAnalysis:
 
     def call_python(self, name: str, args: list[AV], keywords: list[AV], node: ast.Call, env: Env) -> AV:
         first = args[0] if args else CLEAN
-        if _SERVER_SINK.match(name):
+        if _SERVER_SINK.match(name) or _changes_the_server(name):
             self.server_sink(name, join(*(stringify(a) for a in args + keywords)))
         if name == "open":
             if self._galaxy_file(node):
@@ -2132,7 +2162,7 @@ class TemplateAnalysis:
         if name in ("int", "float") and len(node.args) == 1 and not node.keywords and not self._speculative:
             # Rendering stops when the conversion fails: afterwards the value is a number.
             self.apply_narrowing(node.args[0], lambda v, n=name: _number(v, n), env)
-        if name in _CLEAN_FUNCTIONS:
+        if name in _CLEAN_FUNCTIONS or name in _NONE_FUNCTIONS:
             return CLEAN
         if name in _STRING_FUNCTIONS:
             if name == "repr":
