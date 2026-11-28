@@ -40,12 +40,14 @@ quoting context) and the inputs it reads and how, as the review CLI matches find
 finding that only moved to another line is unchanged, one that now reads another input is cleared there and
 new here, and one whose severity changed is `changed`, not cleared. For each tool that changed, the diff lists
 the findings introduced, cleared and changed, and the uncheckable codes added and removed. A tool on one side
-only is `added` or `removed`, with its findings introduced or cleared.
+only is `added` or `removed`, with its findings introduced or cleared. A tool reviewed before whose file no
+longer parses, or whose review now raises, is `unreviewable`: none of its findings counts as cleared.
 
 - `--tool-patch-path` (repeatable) applies collections on both sides before reviewing, with every op applied.
   Saved JSON sides are compared as they were saved.
 - `--fail-on-introduced [SEVERITY]` exits 1 when a finding at or above the severity (any, without one) is new
-  or went up to it.
+  or went up to it, when a tool is `unreviewable`, or when the after side has an error at a new path: a change
+  that stops a tool from being reviewed never passes.
 - `--rule` and `--tool-id` (glob) narrow the comparison.
 - `--json` prints the diff (`galaxy-tool-security-diff`).
 
@@ -67,7 +69,9 @@ The sources:
 - `--hg PATH` reads a local hg clone.
 - `--git PATH --path SUBDIR [--revs A..B]` reads the commits of a git repository that touch `SUBDIR`.
 - `--trees DIR [--revs C1,C2,...]` reads directories named by changeset, such as earlier archived sweeps. Give
-  `--revs` in history order; otherwise the trees are taken in name order, and the chain says so.
+  `--revs` in history order; otherwise the trees are taken in name order, and the chain says so. Per-changeset
+  overrides are chosen by the directory name, so a tree named by a 12-digit node misses an override named by the
+  full node.
 
 With `--hg` and `--trees`, `OWNER/NAME` names the Tool Shed guids of the tools, so that Tool Shed patch keys
 match them. `--since CHANGESET` starts at a revision, and `--tool-id` (repeatable) keeps only some tools.
@@ -83,10 +87,16 @@ can be patched differently at two revisions. The events, derived per tool id in 
   of consecutive revisions per patch file, change kind and state;
 - `exposed`: a revision checked for exposure whose patched content has a finding at or above `--severity`
   (default `high`), or an outstanding advisory (a mismatched security patch, or an advisory that says the tool
-  is vulnerable). With `--installed`, the installed revisions are checked; otherwise the installable ones; for
+  is vulnerable), or whose review failed. With `--installed`, the installed revisions are checked; otherwise the installable ones; for
   a source without installability (git, trees), the last revision;
 - `same_version_drift`: one id and version with more than one content, the case per-changeset overrides exist
   for.
+
+Which findings count is the refusal rule's, read from the assessments, so the chain follows any change to it.
+A revision whose review failed is unknown: it neither introduces nor fixes a finding. Interactive tools, by
+their declared `tool_type`, are left out as Galaxy leaves them out (Galaxy decides by the class it builds, which
+a `<type>` element can change). A tool that imports macros from outside the archived tree is not reviewed,
+and is listed as an error.
 
 The summary of each tool lists the revisions with outstanding findings, those a patch covers (findings before
 it, none after), the exposed ones, the derived fix points, and the `fixed_in` of the advisories of its patch
@@ -102,11 +112,11 @@ The cache is `--cache DIR`, by default `$XDG_CACHE_HOME/galaxy-tool-security` (`
 | Path | What |
 |---|---|
 | `toolshed/<host>/hg/<owner>/<name>/` | the `hg clone -U` of a Tool Shed repository |
-| `toolshed/<host>/trees/<owner>/<name>/<changeset>/` | the repository archived at a changeset (12 hex digits) |
+| `toolshed/<host>/trees/<owner>/<name>/<node>/` | the repository archived at a changeset |
 | `toolshed/<host>/installable/<owner>/<name>.json` | the last answer of `get_ordered_installable_revisions` |
 | `hg/trees/<node>/` | a local clone archived at a changeset |
 | `git/trees/<commit>-<subdir digest>/` | a git directory archived at a commit |
-| `reviews/<expanded_sha256>-<Galaxy version>-<patch digest or none>.json` | the assessment of a content |
+| `reviews/<expanded_sha256>-<Galaxy version>-<patch engine version>-<patch digest or none>.json` | the assessment of a content |
 
 Trees never expire, since a changeset's content never changes; test data is left out of them. The Tool Shed's
 HTTP file and archive endpoints refuse automated clients, so it is read through the hg wire protocol: the clone
@@ -136,7 +146,11 @@ dependency of `galaxy-tool-util`; without it these sources stop with an error th
 - hg runs with `HGRCPATH=""` and `HGPLAIN=1`, and git with `GIT_CONFIG_NOSYSTEM=1` and
   `GIT_CONFIG_GLOBAL=/dev/null`, so no hooks, extensions, aliases or credential helpers of the user or the
   system apply. A local clone's own `.hg/hgrc` or `.git/config` still applies: only read clones you trust.
-- Archived trees lose every symlink that resolves outside them; their directories are 0700 and files 0600.
+- Archived trees lose every symlink that resolves outside them, and every hard link; their directories are 0700
+  and files 0600. A git directory's symlink to a file elsewhere in the repository, such as a shared macros
+  file, becomes a copy of that file.
+- Macro expansion reads only files inside the archived tree: a tool that imports macros from outside it is not
+  reviewed. Directories you scan yourself are read as they are.
 - Network requests are rate limited and identify only as `galaxy-tool-security-chain`.
 
 ## JSON formats

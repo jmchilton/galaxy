@@ -70,7 +70,8 @@ REPORT_FORMAT: Final = "galaxy-tool-security-toolbox-report"
 REPORT_FORMAT_VERSION: Final = 1
 UNCHECKABLE: Final = "uncheckable"
 ADVISORY: Final = "advisory"
-FAIL_ON_CHOICES: Final = (*SEVERITIES, UNCHECKABLE, ADVISORY)
+ERROR: Final = "error"
+FAIL_ON_CHOICES: Final = (*SEVERITIES, UNCHECKABLE, ADVISORY, ERROR)
 
 
 class ReportConfig(BaseModel):
@@ -122,14 +123,16 @@ def outstanding(assessment: ToolAssessment) -> bool:
 
 def fails_on(assessment: ToolAssessment, fail_on: Iterable[str]) -> bool:
     """True when a tool meets a --fail-on condition: an outstanding finding at or above a severity, an
-    uncheckable code, or an outstanding advisory. A tool the reviews leave out meets none."""
+    uncheckable code or a failed review (``uncheckable-review-failed``), or an outstanding advisory. A tool the
+    reviews leave out meets none."""
     if assessment.status == EXCLUDED:
         return False
     conditions = set(fail_on)
     severities = [s for s in conditions if s in SEVERITIES]
     if any(at_or_above(found, s) for found in assessment.severities.values() for s in severities):
         return True
-    return (UNCHECKABLE in conditions and bool(assessment.codes)) or (
+    uncheckable = bool(assessment.codes) or assessment.status == REVIEW_FAILED
+    return (UNCHECKABLE in conditions and uncheckable) or (
         ADVISORY in conditions and bool(assessment.advisories_outstanding)
     )
 
@@ -341,8 +344,8 @@ def _parser() -> argparse.ArgumentParser:
         choices=FAIL_ON_CHOICES,
         default=[],
         help="exit 1 when a tool has an outstanding finding at or above this severity; with"
-        f" '{UNCHECKABLE}' when one has an uncheckable code; with '{ADVISORY}' when one has an outstanding"
-        " advisory (repeatable)",
+        f" '{UNCHECKABLE}' when one has an uncheckable code or its review failed; with '{ADVISORY}' when one has"
+        f" an outstanding advisory; with '{ERROR}' when a tool file is missing or does not parse (repeatable)",
     )
     parser.add_argument(
         "--tool-id", action="append", default=[], help="only tools whose id or guid matches this glob (repeatable)"
@@ -379,7 +382,8 @@ def main(argv: list[str] | None = None) -> int:
     write_report(report, args.output)
     for error in report.errors:
         print(f"galaxy-tool-security-report: {error.path}: {error.error}", file=sys.stderr)
-    return 1 if args.fail_on and any(fails_on(a, args.fail_on) for a in report.tools) else 0
+    failed = any(fails_on(a, args.fail_on) for a in report.tools) or (ERROR in args.fail_on and bool(report.errors))
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

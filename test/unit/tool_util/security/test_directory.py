@@ -23,7 +23,9 @@ from galaxy.tool_util.security.diff import main as diff_main
 from galaxy.tool_util.security.directory import (
     DIFF_FORMAT_VERSION,
     diff_scans,
+    gate_failures,
     load_scan,
+    MACROS_OUTSIDE,
     offline_patch_database,
     parse_git_side,
     SCAN_FORMAT_VERSION,
@@ -355,10 +357,110 @@ def test_a_bad_git_revision_is_an_error(tmp_path: Path, capsys: pytest.CaptureFi
     [
         (ScanDocument, SCAN_FORMAT_VERSION, "85c631b7319004b580e7557dbeafcf5d"),
         (ScanSummary, SCAN_FORMAT_VERSION, "197e4df63161fca7a7ca61bb367cf3a3"),
-        (ScanDiff, DIFF_FORMAT_VERSION, "f7d8719a3f0e66885bcdd86b50755dbc"),
+        (ScanDiff, DIFF_FORMAT_VERSION, "fe9c3508e2ff7b40c80f01b4ee7aaed7"),
     ],
 )
 def test_json_formats_are_versioned(model, version, digest) -> None:
     # Saved scans and diffs are read back: change a model's shape, bump its format version, re-pin.
     schema = json.dumps(model.model_json_schema(), sort_keys=True)
     assert (version, hashlib.md5(schema.encode()).hexdigest()) == (1, digest)
+
+
+# --- after the phase 2 review ---
+
+
+@needs_git
+def test_git_sides_drop_symlinks_that_leave_the_repository(tmp_path: Path, capsys) -> None:
+    repo = _git_repo(tmp_path)
+    secret = tmp_path / "secret.xml"
+    secret.write_text("<macros/>")
+    (repo / "tools" / "t" / "absolute.xml").symlink_to(secret)
+    (repo / "tools" / "t" / "relative.xml").symlink_to("../../../secret.xml")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "links")
+    scan = scan_git_revision(str(repo), "HEAD", "tools")
+    assert [t.path for t in scan.tools] == ["t/t.xml"] and scan.errors == []
+    assert diff_main([f"git:{repo}@HEAD~1:tools", f"git:{repo}@HEAD:tools", "--json"]) == 0
+
+
+@needs_git
+def test_git_sides_copy_macros_linked_from_elsewhere_in_the_repository(tmp_path: Path, capsys) -> None:
+    repo = _git_repo(tmp_path)
+    shared = repo / "shared"
+    shared.mkdir()
+    (shared / "macros.xml").write_text(
+        "<macros><xml name=\"cmd\"><command><![CDATA[echo '$text' > '$out']]></command></xml></macros>"
+    )
+    tool = repo / "tools" / "m"
+    tool.mkdir()
+    (tool / "macros.xml").symlink_to("../../shared/macros.xml")
+    (tool / "m.xml").write_text(
+        TOOL.format(id="m", version="1.0", command="x").replace(
+            "<command><![CDATA[x]]></command>", '<macros><import>macros.xml</import></macros><expand macro="cmd"/>'
+        )
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "macros")
+    scan = scan_git_revision(str(repo), "HEAD", "tools")
+    assert scan.errors == []
+    tools = {t.path: t.assessment for t in scan.tools}
+    assert tools["m/m.xml"].severities["shell-injection"] == "high"
+
+
+def test_tools_importing_macros_from_outside_an_archived_tree_are_errors(tmp_path: Path) -> None:
+    (tmp_path / "outside.xml").write_text('<macros><token name="@X@">x</token></macros>')
+    tree = tmp_path / "tree"
+    _write(tree, "t.xml", UNSAFE)
+    (tree / "t.xml").write_text(
+        (tree / "t.xml").read_text().replace("<inputs>", "<macros><import>../outside.xml</import></macros><inputs>")
+    )
+    assert scan_paths([str(tree)]).tools
+    contained = scan_paths([str(tree)], contain=str(tree))
+    assert contained.tools == [] and [e.error for e in contained.errors] == [MACROS_OUTSIDE]
+
+
+def test_a_tool_that_cannot_be_reviewed_after_is_not_cleared(tmp_path: Path, capsys) -> None:
+    _write(tmp_path / "before", "t.xml", UNSAFE)
+    (tmp_path / "after").mkdir()
+    (tmp_path / "after" / "t.xml").write_text('<tool id="t" name="t" version="1.0"><command>')
+    assert diff_main([str(tmp_path / "before"), str(tmp_path / "after"), "--json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    (tool,) = document["tools"]
+    assert (tool["status"], tool["cleared"]) == ("unreviewable", [])
+    assert document["totals"]["tools_unreviewable"] == 1
+    assert diff_main([str(tmp_path / "before"), str(tmp_path / "after"), "--fail-on-introduced", "critical"]) == 1
+    assert "no longer reviewable" in capsys.readouterr().err
+
+
+def test_a_failed_review_after_is_unreviewable() -> None:
+    failed = _tool("t", [])
+    failed.assessment.status = "review_failed"
+    diff = diff_scans(_scan(_tool("t", [_finding()])), _scan(failed))
+    (tool,) = diff.tools
+    assert (tool.status, tool.cleared) == ("unreviewable", [])
+    assert gate_failures(diff, "critical")
+
+
+def test_a_new_error_fails_the_gate(tmp_path: Path, capsys) -> None:
+    _write(tmp_path / "before", "t.xml", FIXED)
+    _write(tmp_path / "after", "t.xml", FIXED)
+    (tmp_path / "after" / "new.xml").write_text('<tool id="new" name="new" version="1"><command>')
+    assert diff_main([str(tmp_path / "before"), str(tmp_path / "after"), "--fail-on-introduced"]) == 1
+    assert "new.xml" in capsys.readouterr().err
+
+
+def test_summary_and_scan_count_a_review_that_raises_alike(tmp_path: Path, capsys, monkeypatch) -> None:
+    from galaxy.tool_util.security import directory
+
+    _write(tmp_path / "tools", "t.xml", UNSAFE)
+
+    def raises(tool_source):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(directory, "review_tool_source", raises)
+    scan = scan_paths([str(tmp_path / "tools")])
+    assert [t.assessment.status for t in scan.tools] == ["review_failed"] and scan.errors == []
+    review_main(["--json", "--summary", str(tmp_path / "tools")])
+    summary = json.loads(capsys.readouterr().out)[SUMMARY_KEY]
+    assert (summary["tools"], summary["errors"]) == (1, 0)
+    assert summary["assessments"]["by_status"]["review_failed"] == 1

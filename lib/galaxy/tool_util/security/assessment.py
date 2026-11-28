@@ -41,7 +41,6 @@ from galaxy.tool_util.patches.model import SECURITY
 from galaxy.version import VERSION
 from . import review_tool_source
 from .charsets import (
-    at_or_above,
     HIGH,
     worst,
 )
@@ -308,10 +307,35 @@ def outstanding_rules(severities: dict[str, str], threshold: str, refusing: bool
     :meth:`~.refusal.StaticReview.refused_rules` does.
     """
     over: Disposition = REFUSED if refusing else WOULD_REFUSE
-    return {
-        rule: over if at_or_above(severity, threshold) else BELOW_THRESHOLD
-        for rule, severity in sorted(severities.items())
-    }
+    refusable = set(refusable_rules(severities, threshold))
+    return {rule: over if rule in refusable else BELOW_THRESHOLD for rule in sorted(severities)}
+
+
+def refusable_rules(severities: dict[str, str], threshold: str) -> list[str]:
+    """The rules of a review (rule -> worst severity) that the refusal rule refuses at ``threshold``.
+
+    It is :meth:`~.refusal.StaticReview.refused_rules`, the refusal rule itself, so dispositions, reports and
+    chains follow it when it changes.
+    """
+    return sorted(StaticReview(severities=severities, version="").refused_rules(threshold))
+
+
+def review_severities(review: ReviewModel | None) -> dict[str, str]:
+    """The worst severity of each rule of a review, as :class:`~.refusal.StaticReview` keeps it."""
+    severities: dict[str, str] = {}
+    for finding in review.findings if review else []:
+        severities[finding.rule] = worst(severities.get(finding.rule, finding.severity), finding.severity)
+    return dict(sorted(severities.items()))
+
+
+# The tool types offline reviews leave out, as declared; Galaxy decides from the class it builds a tool as
+# (galaxy.tools.security_refusal.review_exclusion), which a <type> element can change.
+DECLARED_EXCLUSIONS: Final = {"interactive": "it is an interactive tool"}
+
+
+def declared_exclusion(tool_source: ToolSource) -> str | None:
+    """Why the reviews leave out a tool, from its declared ``tool_type`` alone, for offline callers."""
+    return DECLARED_EXCLUSIONS.get(tool_source.parse_tool_type() or "")
 
 
 def outstanding_advisories(patch: ToolPatchInfo | None) -> list[PatchState]:
@@ -538,6 +562,10 @@ __all__ = (
     "FindingModel",
     "outstanding_advisories",
     "outstanding_rules",
+    "refusable_rules",
+    "review_severities",
+    "declared_exclusion",
+    "DECLARED_EXCLUSIONS",
     "patch_review_model",
     "patched",
     "PatchReviewModel",

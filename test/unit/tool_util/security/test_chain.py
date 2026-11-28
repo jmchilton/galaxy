@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -269,3 +270,71 @@ def test_chain_json_is_versioned() -> None:
     # Consumers (the patch database's changeset scan) read the chain: change its shape, bump the version, re-pin.
     schema = json.dumps(ToolChain.model_json_schema(), sort_keys=True)
     assert (CHAIN_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (1, "5a3f1fee0c3e4b3cc9370ac0b21df898")
+
+
+# --- after the phase 2 review ---
+
+
+def test_outstanding_follows_the_refusal_rule(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Outstanding, covered and exposed read the assessment layer's refusal rule, not their own severity test.
+    from galaxy.tool_util.security.refusal import StaticReview
+
+    monkeypatch.setattr(StaticReview, "refused_rules", lambda self, threshold: [])
+    chain = _chain(tmp_path, patched=False, installed=[R[0]])
+    (summary,) = chain.summary
+    assert (summary.outstanding, summary.covered, summary.exposed) == ([], [], [])
+
+
+def test_interactive_tools_are_left_out(tmp_path: Path) -> None:
+    history = [(R[0], "1.0", UNSAFE)]
+    trees = _trees(tmp_path, history)
+    path = trees / R[0] / "t" / "t.xml"
+    path.write_text(path.read_text().replace('version="1.0"', 'version="1.0" tool_type="interactive"'))
+    chain = build_chain(TreeSource(str(trees)).revisions(), repository=REPOSITORY)
+    assessment = chain.contents[0].assessment
+    assert (assessment.status, assessment.exclusion) == ("excluded", "it is an interactive tool")
+    assert chain.summary[0].exposed == [] and chain.summary[0].outstanding == []
+
+
+def test_macros_imported_from_outside_the_tree_are_errors(tmp_path: Path) -> None:
+    (tmp_path / "outside.xml").write_text('<macros><token name="@X@">x</token></macros>')
+    trees = _trees(tmp_path, [(R[0], "1.0", UNSAFE)])
+    path = trees / R[0] / "t" / "t.xml"
+    path.write_text(
+        path.read_text().replace("<inputs>", "<macros><import>../../../outside.xml</import></macros><inputs>")
+    )
+    chain = build_chain(TreeSource(str(trees)).revisions(), repository=REPOSITORY)
+    assert chain.contents == []
+    assert [(e.revision, e.path) for e in chain.errors] == [(R[0], "t/t.xml")]
+    assert "outside the archived tree" in chain.errors[0].error
+
+
+def test_a_failed_review_is_unknown_not_fixed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original = engine._review
+
+    def review(tool_source, *args):
+        result = original(tool_source, *args)
+        if "done" in tool_source.to_string():
+            return result.model_copy(update={"status": "review_failed", "review": None, "severities": {}})
+        return result
+
+    monkeypatch.setattr(engine, "_review", review)
+    history = [(R[0], "1.0", UNSAFE), (R[1], "1.0", DRIFTED), (R[2], "1.0", UNSAFE)]
+    chain = build_chain(TreeSource(str(_trees(tmp_path, history))).revisions(), repository=REPOSITORY, installed=[R[1]])
+    assert _events(chain, "fixed_upstream") == []
+    assert chain.summary[0].exposed == [R[1]]
+    assert "review failed" in next(e.detail for e in chain.events if e.event == "exposed")
+
+
+def test_the_review_cache_is_keyed_by_the_patch_engine_version(tmp_path: Path) -> None:
+    from galaxy.tool_util.patches.database import ENGINE_VERSION
+
+    _chain(tmp_path, cache=str(tmp_path / "cache"))
+    names = os.listdir(tmp_path / "cache" / "reviews")
+    assert names and all(f"-{ENGINE_VERSION}-" in name for name in names)
+
+
+def test_load_installed_ignores_empty_entries(tmp_path: Path) -> None:
+    listed = tmp_path / "list.yml"
+    listed.write_text("- ''\n- abc\n")
+    assert load_installed(str(listed)) == ["abc"]

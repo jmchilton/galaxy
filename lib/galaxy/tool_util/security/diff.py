@@ -4,7 +4,8 @@ Each side is a directory or tool file (reviewed now), a git revision (git:<repo 
 into a private temporary directory with no git configuration applied), or a saved JSON document: a scan, or the
 output of galaxy-tool-security-review --json. Tools are matched by id and version, and findings by rule, place
 and the inputs they read, so a finding that only moved to another line is unchanged. The exit code is 1 when
---fail-on-introduced is met, 2 on a usage error, and 0 otherwise.
+--fail-on-introduced is met (a tool that can no longer be reviewed, or a new
+error, also meets it), 2 on a usage error, and 0 otherwise.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import sys
 from .charsets import SEVERITIES
 from .directory import (
     diff_scans,
-    introduced_at_or_above,
+    gate_failures,
     load_scan,
     offline_patch_database,
 )
@@ -40,7 +41,8 @@ def _parser() -> argparse.ArgumentParser:
         const="info",
         choices=SEVERITIES,
         metavar="SEVERITY",
-        help="exit 1 when a finding at or above SEVERITY (default: any) is new, or went up to it",
+        help="exit 1 when a finding at or above SEVERITY (default: any) is new or went up to it, when a tool"
+        " reviewed before can no longer be reviewed, or when a path has a new error",
     )
     parser.add_argument("--rule", action="append", default=[], help="compare only this rule's findings (repeatable)")
     parser.add_argument("--tool-id", action="append", default=[], help="compare only tools whose id matches this glob")
@@ -67,7 +69,9 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(diff.model_dump_json(indent=1) + "\n")
     else:
         print_diff(diff)
-    if args.fail_on_introduced and introduced_at_or_above(diff, args.fail_on_introduced):
+    if args.fail_on_introduced and (failures := gate_failures(diff, args.fail_on_introduced)):
+        for failure in failures:
+            print(f"galaxy-tool-security-diff: {failure}", file=sys.stderr)
         return 1
     return 0
 

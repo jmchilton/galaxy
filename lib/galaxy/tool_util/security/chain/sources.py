@@ -78,6 +78,8 @@ class Revision:
     installable: bool | None = None
     # The changeset per-changeset tool patch overrides are chosen by: the hg node, None for git.
     changeset: str | None = None
+    # The archived tree ``tree`` is part of, which macro imports must stay inside (``tree`` when None).
+    root: str | None = None
 
 
 class RevisionSource(Protocol):
@@ -212,7 +214,7 @@ class ToolShedSource:
                 revisions = []
                 for commit in commits:
                     short = commit.node[:SHORT]
-                    tree = self._base("trees", self.owner, self.name, short)
+                    tree = self._base("trees", self.owner, self.name, commit.node)
                     if not os.path.isdir(tree):
                         hg_archive(hg, clone, commit.node, tree)
                     revisions.append(
@@ -322,13 +324,17 @@ class GitSource:
             for commit in _limit(git_commits(self.path, self.revs, self.subdir), self.since):
                 base = os.path.join(self.cache, "git", "trees", f"{commit.node}-{key}")
                 if not os.path.isdir(base):
-                    tmp = base + ".tmp"
-                    shutil.rmtree(tmp, ignore_errors=True)
-                    git_archive(self.path, commit.node, tmp, self.subdir)
-                    os.rename(tmp, base)
+                    with _locked(os.path.join(self.cache, "git", "locks", f"{commit.node}-{key}.lock")):
+                        if not os.path.isdir(base):
+                            tmp = base + ".tmp"
+                            shutil.rmtree(tmp, ignore_errors=True)
+                            git_archive(self.path, commit.node, tmp, self.subdir)
+                            os.rename(tmp, base)
                 tree = os.path.join(base, self.subdir) if self.subdir else base
                 private_dir(tree)
-                revisions.append(Revision(node=commit.node, short=commit.node[:SHORT], tree=tree, time=commit.time))
+                revisions.append(
+                    Revision(node=commit.node, short=commit.node[:SHORT], tree=tree, time=commit.time, root=base)
+                )
         except VcsError as e:
             raise SourceError(str(e))
         return revisions
@@ -338,7 +344,8 @@ class TreeSource:
     """Directories named by changeset (``<dir>/<changeset>/``), such as earlier sweeps archived; no fetching.
 
     ``order`` lists the changesets oldest first (or their prefixes); without it, the directories are taken in name
-    order, which is not history order, and the chain says so.
+    order, which is not history order, and the chain says so. Per-changeset tool patch overrides are chosen by the
+    directory name, so a tree named by a 12-digit short node misses an override named by the full node.
     """
 
     def __init__(

@@ -342,3 +342,26 @@ def test_report_json_is_versioned() -> None:
         1,
         "644050ac254d468551fa28a17c9f2f5a",
     )
+
+
+def test_fail_on_uncheckable_and_error(galaxy_yml: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    def raises(tool_source):
+        raise ValueError("boom")
+
+    original = tool_util_assessment.review_tool_source
+    monkeypatch.setattr(tool_util_assessment, "review_tool_source", raises)
+    monkeypatch.setattr(patch_review, "review_tool_source", raises)
+    code, document = _run(["-c", str(galaxy_yml), "--tool-id", "sec_unsafe", "--fail-on", "uncheckable"], capsys)
+    assert code == 1 and _by_id(document)["sec_unsafe"]["status"] == "review_failed"
+    monkeypatch.setattr(tool_util_assessment, "review_tool_source", original)
+    monkeypatch.setattr(patch_review, "review_tool_source", original)
+    (galaxy_yml.parent / "tools" / "sec_clean.xml").write_text("<tool")
+    assert main(["-c", str(galaxy_yml), "--tool-id", "sec_*"]) == 0
+    assert main(["-c", str(galaxy_yml), "--tool-id", "sec_*", "--fail-on", "error"]) == 1
+
+
+def test_offline_exclusions_name_what_galaxy_leaves_out() -> None:
+    from galaxy.tool_util.security.assessment import DECLARED_EXCLUSIONS
+    from galaxy.tools.security_refusal import _EXCLUDED_TOOL_TYPES
+
+    assert DECLARED_EXCLUSIONS["interactive"] == _EXCLUDED_TOOL_TYPES["interactive"]

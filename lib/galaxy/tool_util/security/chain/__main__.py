@@ -55,9 +55,9 @@ def load_installed(path: str, owner: str | None = None, name: str | None = None)
             if owner and name and (tool.get("owner"), tool.get("name")) != (owner, name):
                 continue
             found += [str(r) for r in tool.get("revisions") or []]
-        return found
+        return [r for r in found if r.strip()]
     if isinstance(document, list):
-        return [str(r) for r in document]
+        return [str(r) for r in document if str(r).strip()]
     return [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")]
 
 

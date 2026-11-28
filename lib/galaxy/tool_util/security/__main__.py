@@ -30,7 +30,6 @@ from .classify import (
     Uncheckable,
 )
 from .directory import (
-    assess_reviewed,
     identify,
     NO_TOOLS,
     NOT_XML,
@@ -39,8 +38,9 @@ from .directory import (
     reviews,
     ScanDocument,
     ScanError,
-    ScannedTool,
+    scanned,
     summarize,
+    SUMMARY_KEY,
 )
 from .patch_review import (
     note_lines,
@@ -57,7 +57,6 @@ UNCHECKABLE = "uncheckable"
 UNCHECKED = "unchecked"
 MISMATCH = "mismatch"
 UNCLEARED = "uncleared"
-SUMMARY_KEY = "__summary__"
 
 
 @dataclass(frozen=True)
@@ -103,17 +102,18 @@ def main(argv: list[str] | None = None) -> int:
     scan = ScanDocument(source=" ".join(args.tools)) if args.summary else None
     failed = False
     for path, result in reviews(args.tools, patch_db, args.guid):
+        if scan is not None:
+            entry = scanned(path, result)
+            if isinstance(entry, ScanError):
+                scan.errors.append(entry)
+            else:
+                scan.tools.append(entry)
         if isinstance(result, NotReviewed):
             failed = True
             reports[path] = _not_reviewed_dict(result)
-            if scan is not None:
-                tool_id, version = identify(result.tool_source)
-                scan.errors.append(ScanError(path=path, error=result.error, tool_id=tool_id, version=version))
             if not args.json:
                 print(f"{path}\n  ERROR    {result.error}")
             continue
-        if scan is not None:
-            scan.tools.append(ScannedTool(path=path, assessment=assess_reviewed(path, result)))
         report = result.report
         tool_version = result.tool_source.parse_version()
         classification = classify(report)
@@ -154,8 +154,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--summary",
         action="store_true",
-        help="also print counts by rule and severity, code, patch state and disposition, and the worst tools; with"
-        f" --json, under the top-level key {SUMMARY_KEY!r}",
+        help="also print counts by rule and severity, code, patch state and disposition (at high), and the worst"
+        f" tools; with --json, under the top-level key {SUMMARY_KEY!r}",
     )
     parser.add_argument(
         "--min-severity",

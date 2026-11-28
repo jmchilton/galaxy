@@ -28,6 +28,7 @@ from galaxy.tool_util.security.assessment import (
     FindingModel,
     outstanding_advisories,
     outstanding_rules,
+    refusable_rules,
     REFUSED,
     review_model,
     rule_catalog,
@@ -384,3 +385,10 @@ def test_finding_models_carry_every_source_ref() -> None:
         (r.accessor, r.param, r.key) for r in sorted_refs(finding.refs)
     ]
     assert model.refs and FindingModel.model_validate_json(model.model_dump_json()) == model
+
+
+def test_refusable_rules_is_the_refusal_rule() -> None:
+    severities = {"shell-injection": "high", "option-injection": "low", "template-exec": "critical"}
+    for threshold in ("info", "low", "medium", "high", "critical"):
+        expected = StaticReview(severities=severities, version="x").refused_rules(threshold)
+        assert refusable_rules(severities, threshold) == sorted(expected)

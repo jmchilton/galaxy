@@ -34,6 +34,7 @@ from galaxy.tool_util.patches import (
     patch_key,
     ToolPatchDatabase,
 )
+from galaxy.tool_util.patches.database import ENGINE_VERSION
 from galaxy.tool_util.patches.engine import (
     ALREADY_APPLIED,
     APPLIED,
@@ -55,17 +56,23 @@ from .model import (
 from .sources import Revision
 from ..assessment import (
     assess_tool_source,
+    BELOW_THRESHOLD,
+    declared_exclusion,
     finding_identity,
     FindingIdentity,
     FindingModel,
     outstanding_rules,
+    refusable_rules,
+    REVIEW_FAILED,
+    review_severities,
+    REVIEWED,
     ReviewModel,
     ToolAssessment,
 )
 from ..charsets import (
-    at_or_above,
     HIGH,
 )
+from ..directory import macros_outside
 from ..vcs import write_private
 
 log = logging.getLogger(__name__)
@@ -154,8 +161,16 @@ def _unpatched(a: ToolAssessment) -> ReviewModel | None:
     return a.patch_review.before if a.patch_review else a.review
 
 
-def _over(findings: Iterable[FindingModel], threshold: str) -> bool:
-    return any(at_or_above(f.severity, threshold) for f in findings)
+def _refused(a: ToolAssessment) -> list[str]:
+    """The rules of the patched content the refusal rule refuses at this run's threshold (its dispositions)."""
+    return sorted(rule for rule, disposition in a.dispositions.items() if disposition != BELOW_THRESHOLD)
+
+
+def _refused_unpatched(a: ToolAssessment, threshold: str) -> list[str]:
+    """The rules the refusal rule would refuse in the content before its patches; none for a tool left out."""
+    if a.status != REVIEWED:
+        return []
+    return refusable_rules(review_severities(_unpatched(a)), threshold)
 
 
 def _tool_files(tree: str) -> list[str]:
@@ -208,6 +223,10 @@ def build_chain(
                 continue
             if not tool_id or (wanted and tool_id not in wanted):
                 continue
+            if outside := macros_outside(tool_source, revision.root or revision.tree):
+                error = f"not reviewed: it imports macros from outside the archived tree ({len(outside)} files)"
+                chain.errors.append(ChainError(revision=revision.short, path=rel, error=error))
+                continue
             sha = expanded_sha256(tool_source)
             guid = f"{prefix}/{tool_id}/{version}" if prefix else None
             result = _assess(reviews, tool_source, sha, patch_db, guid, revision.changeset, threshold)
@@ -256,7 +275,7 @@ def _assess(
     digest = None
     if patch_db is not None and (key := patch_key(tool_source, guid)) is not None:
         digest = patch_db.digest_for(key, changeset)
-    cache_key = f"{sha}-{VERSION}-{digest or 'none'}"
+    cache_key = f"{sha}-{VERSION}-{ENGINE_VERSION}-{digest or 'none'}"
     found = reviews.get(cache_key)
     if found is None:
         found = _review(tool_source, patch_db, guid, changeset)
@@ -274,6 +293,8 @@ def _review(
         guid=guid,
         # An archived tree has no checkout: overrides are chosen by the revision's changeset alone.
         changeset=changeset or "",
+        # Galaxy leaves interactive tools out of its reviews; offline, only the declared type can say so.
+        exclusion=declared_exclusion,
         detail=True,
     )
 
@@ -300,17 +321,20 @@ def _derive(chain: ToolChain, found_at: list[_Found], threshold: str) -> None:
         chain.events.extend(_finding_events(tool_id, rows, summary))
         chain.events.extend(_patch_events(tool_id, rows))
         for row in rows:
-            patched = row.findings(unpatched=False).values()
-            unpatched = row.findings(unpatched=True).values()
+            refused = sorted({rule for f in row.found for rule in _refused(f.assessment)})
+            failed = [f for f in row.found if f.assessment.status == REVIEW_FAILED]
             advisories = [s for f in row.found for s in f.assessment.advisories_outstanding]
-            if _over(patched, threshold):
+            if refused:
                 summary.outstanding.append(row.short)
-            elif _over(unpatched, threshold):
+            elif any(_refused_unpatched(f.assessment, threshold) for f in row.found):
                 summary.covered.append(row.short)
-            if row.short in candidates and (_over(patched, threshold) or advisories):
+            if row.short in candidates and (refused or advisories or failed):
                 summary.exposed.append(row.short)
-                rules = sorted({f.rule for f in patched if at_or_above(f.severity, threshold)})
-                detail = ", ".join(rules + [f"advisory {s.advisory.code}" for s in advisories if s.advisory])
+                detail = ", ".join(
+                    refused
+                    + [f"advisory {s.advisory.code}" for s in advisories if s.advisory]
+                    + (["its review failed, so nothing is known"] if failed else [])
+                )
                 chain.events.append(
                     ChainEvent(
                         event="exposed",
@@ -337,6 +361,8 @@ def _finding_events(tool_id: str, rows: list[_Row], summary: ToolChainSummary) -
     """A finding of the unpatched content is introduced where it appears, and fixed upstream where it goes away
     for good."""
     events = []
+    # A revision whose review failed says nothing: its findings are unknown, not gone.
+    rows = [row for row in rows if all(f.assessment.status != REVIEW_FAILED for f in row.found)]
     seen = [row.findings(unpatched=True) for row in rows]
     for i, row in enumerate(rows):
         version = row.found[0].content.version

@@ -126,7 +126,7 @@ def test_tool_shed_source_clones_once_and_reads_installable_revisions(
     assert online.network.calls == 2
     base = cache / "toolshed" / "ts.example.org"
     assert (base / "hg" / "owner" / "repo" / ".hg").is_dir()
-    assert sorted(os.listdir(base / "trees" / "owner" / "repo")) == sorted(n[:12] for n in nodes)
+    assert sorted(os.listdir(base / "trees" / "owner" / "repo")) == sorted(nodes)
     assert json.loads((base / "installable" / "owner" / "repo.json").read_text()) == [nodes[1][:12]]
     assert online.repository.tool_shed == "ts.example.org"
 
@@ -237,3 +237,17 @@ def test_git_source_follows_the_commits_of_a_directory(tmp_path: Path) -> None:
     head = _git(repo, "rev-parse", "HEAD~1").strip()
     limited = GitSource(str(repo), "tools/t", revs="HEAD~3..HEAD~1", cache=str(tmp_path / "cache")).revisions()
     assert [r.node for r in limited] == [head]
+
+
+@needs_git
+def test_git_source_drops_symlinks_that_leave_the_repository(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "tools").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "tools" / "t.xml").write_text(TOOL.format(command="echo '$text' > '$out'"))
+    (repo / "tools" / "escape.xml").symlink_to("/etc/hostname")
+    (repo / "tools" / "up.xml").symlink_to("../../outside.xml")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "links")
+    (revision,) = GitSource(str(repo), "tools", cache=str(tmp_path / "cache")).revisions()
+    assert sorted(os.listdir(revision.tree)) == ["t.xml"]

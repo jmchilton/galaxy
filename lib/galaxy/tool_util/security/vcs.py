@@ -14,7 +14,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Sequence
+from collections.abc import (
+    Callable,
+    Sequence,
+)
 from dataclasses import dataclass
 
 # Test data is never needed to expand or review a tool, and is most of a repository's size.
@@ -105,7 +108,7 @@ def run_git(repo: str, *args: str) -> bytes:
 
 def git_commits(repo: str, revs: str | None = None, path: str | None = None) -> list[Commit]:
     """The commits of ``revs`` (``A..B``, a rev, or HEAD's history) that touch ``path``, oldest first."""
-    args = ["log", "--reverse", "--format=%H %ct", revs or "HEAD"]
+    args = ["log", "--reverse", "--format=%H %ct", "--end-of-options", revs or "HEAD"]
     if path:
         args += ["--", path]
     commits = []
@@ -122,38 +125,94 @@ def git_resolve(repo: str, rev: str) -> str:
 def git_archive(repo: str, rev: str, dest: str, subdir: str | None = None) -> str:
     """Extract ``subdir`` (or everything) of ``repo`` at ``rev`` into the new directory ``dest``, test data left out.
 
-    Returns the directory holding ``subdir``'s content, under ``dest``.
+    Returns the directory holding ``subdir``'s content, under ``dest``. A symlink in ``subdir`` to a file elsewhere
+    in the repository (a shared macros file, say) becomes a copy of that file; a symlink that leaves the
+    repository, and any hard link, is dropped.
     """
-    pathspec = [subdir.strip("/")] if subdir else []
+    if not hasattr(tarfile, "data_filter"):  # pragma: no cover - Python before 3.11.4
+        raise VcsError("reading git revisions needs Python 3.11.4 or later (tarfile extraction filters)")
+    sub = subdir.strip("/") if subdir else None
     node = git_resolve(repo, rev)
-    if pathspec and not run_git(repo, "ls-tree", node, "--", *pathspec).strip():
+    if sub and not run_git(repo, "ls-tree", node, "--", sub).strip():
         # The revision deleted the directory, or predates it.
-        return private_dir(os.path.join(dest, *pathspec))
+        return private_dir(os.path.join(dest, sub))
     excludes = [f":(exclude,glob){TEST_DATA}/**", f":(exclude,glob)**/{TEST_DATA}/**"]
-    data = run_git(repo, "archive", "--format=tar", node, "--", *(pathspec or ["."]), *excludes)
+    data = run_git(repo, "archive", "--format=tar", node, "--", sub or ".", *excludes)
     private_dir(dest)
-    with tempfile.TemporaryFile() as fh:
-        fh.write(data)
-        fh.seek(0)
-        with tarfile.open(fileobj=fh) as tar:
-            _extract(tar, dest)
+    copies: list[tuple[str, str]] = []
+    try:
+        with tempfile.TemporaryFile() as fh:
+            fh.write(data)
+            fh.seek(0)
+            with tarfile.open(fileobj=fh) as tar:
+                tar.extractall(dest, filter=_link_filter(sub, copies))
+    except (tarfile.TarError, OSError) as e:
+        raise VcsError(f"extracting {repo}@{node[:12]} failed: {e}")
+    for name, target in copies:
+        content = git_file(repo, node, target)
+        if content is not None:
+            write_private(os.path.join(dest, name), content)
     secure_tree(dest)
-    return os.path.join(dest, subdir.strip("/")) if subdir else dest
+    return os.path.join(dest, sub) if sub else dest
 
 
-def _extract(tar: tarfile.TarFile, dest: str) -> None:
-    """Extract regular files, directories and symlinks only, refusing members that leave ``dest``."""
-    if hasattr(tarfile, "data_filter"):
-        tar.extractall(dest, filter="data")
-        return
-    real = os.path.realpath(dest)  # pragma: no cover - Python before 3.11.4
-    members = []
-    for member in tar.getmembers():
-        target = os.path.realpath(os.path.join(dest, member.name))
-        if os.path.commonpath([real, target]) != real or not (member.isfile() or member.isdir() or member.issym()):
-            continue
-        members.append(member)
-    tar.extractall(dest, members=members)
+def _inside(path: str, root: str | None) -> bool:
+    return root is None or path == root or path.startswith(root + "/")
+
+
+def _link_target(name: str, linkname: str) -> str | None:
+    """The repository path a symlink at ``name`` points to, or None when it leaves the repository."""
+    if os.path.isabs(linkname):
+        return None
+    target = os.path.normpath(os.path.join(os.path.dirname(name), linkname))
+    return None if target == ".." or target.startswith("../") else target
+
+
+def _link_filter(
+    sub: str | None, copies: list[tuple[str, str]]
+) -> Callable[[tarfile.TarInfo, str], tarfile.TarInfo | None]:
+    """``tarfile.data_filter``, except that links never fail the extraction: a symlink within ``sub`` is kept, one
+    to elsewhere in the repository is recorded in ``copies`` to be replaced by its target's content, and the
+    rest are dropped."""
+
+    def link_filter(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
+        if member.islnk():
+            return None
+        if member.issym():
+            target = _link_target(member.name, member.linkname)
+            if target is None:
+                return None
+            if not _inside(target, sub):
+                copies.append((member.name, target))
+                return None
+        try:
+            return tarfile.data_filter(member, dest)
+        except tarfile.FilterError:
+            return None
+
+    return link_filter
+
+
+def git_file(repo: str, node: str, path: str, hops: int = 8) -> bytes | None:
+    """The content of the file at ``path`` of ``node``, following symlinks that stay in the repository; None for a
+    directory, a missing path or a link that leaves the repository."""
+    for _ in range(hops):
+        listing = run_git(repo, "ls-tree", "-z", node, "--", path).decode("utf-8", "surrogateescape")
+        line = listing.split("\0")[0]
+        if not line:
+            return None
+        meta, _, _ = line.partition("\t")
+        mode, kind, oid = meta.split()
+        if kind != "blob":
+            return None
+        content = run_git(repo, "cat-file", "blob", oid)
+        if mode != "120000":
+            return content
+        target = _link_target(path, content.decode("utf-8", "surrogateescape"))
+        if target is None:
+            return None
+        path = target
+    return None
 
 
 # --- Mercurial ---

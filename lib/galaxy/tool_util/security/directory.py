@@ -49,9 +49,12 @@ from . import review_tool_source
 from .assessment import (
     assessment,
     AssessmentSummary,
+    failed_assessment,
     finding_identity,
     FindingIdentity,
     FindingModel,
+    REVIEW_FAILED,
+    review_severities,
     reviewed_assessment,
     ReviewModel,
     summarize as summarize_assessments,
@@ -64,7 +67,6 @@ from .charsets import (
     at_or_above,
     HIGH,
     SEVERITIES,
-    worst,
 )
 from .patch_review import (
     PatchReview,
@@ -79,6 +81,9 @@ from .vcs import (
 
 NOT_XML: Final = "not reviewed: only XML tools are analysed"
 NO_TOOLS: Final = "no tools found"
+MACROS_OUTSIDE: Final = "not reviewed: it imports macros from outside the archived tree"
+# The key of the summary in the review CLI's --json; a tool path never starts with it.
+SUMMARY_KEY: Final = "__summary__"
 SCAN_FORMAT: Final = "galaxy-tool-security-scan"
 DIFF_FORMAT: Final = "galaxy-tool-security-diff"
 SCAN_FORMAT_VERSION: Final = 1
@@ -102,8 +107,9 @@ class Reviewed:
 @dataclass(frozen=True)
 class NotReviewed:
     error: str
-    # The tool, when it loaded but its review raised.
+    # The tool, when it loaded but its review raised, and what the review raised.
     tool_source: ToolSource | None = None
+    exception: BaseException | None = None
 
 
 def describe_error(e: BaseException) -> str:
@@ -127,8 +133,18 @@ def directory_tool_files(directory: str) -> list[tuple[str, bool]]:
     return sorted((os.path.join(directory, os.path.relpath(path, root)), looks_like_a_tool_xml(path)) for path in found)
 
 
-def tool_sources(paths: Iterable[str]) -> Iterator[tuple[str, ToolSource | str]]:
-    """Each XML tool of the paths once, under the first path that reaches it, or why a path is not reviewed."""
+def macros_outside(tool_source: ToolSource, root: str) -> list[str]:
+    """The macro files ``tool_source`` imported from outside the directory ``root``."""
+    real = os.path.realpath(root)
+    paths = getattr(tool_source, "macro_paths", None) or []
+    return [p for p in paths if os.path.commonpath([real, os.path.realpath(p)]) != real]
+
+
+def tool_sources(paths: Iterable[str], contain: str | None = None) -> Iterator[tuple[str, ToolSource | str]]:
+    """Each XML tool of the paths once, under the first path that reaches it, or why a path is not reviewed.
+
+    With ``contain`` (an archived tree), a tool that imports macros from outside that directory is not reviewed.
+    """
     seen: set[str] = set()
     for path in paths:
         found = directory_tool_files(path) if os.path.isdir(path) else [(path, True)]
@@ -147,14 +163,22 @@ def tool_sources(paths: Iterable[str]) -> Iterator[tuple[str, ToolSource | str]]
             except Exception as e:
                 yield shown, describe_error(e)
                 continue
-            yield shown, tool_source if isinstance(tool_source, XmlToolSource) else NOT_XML
+            if not isinstance(tool_source, XmlToolSource):
+                yield shown, NOT_XML
+            elif contain is not None and macros_outside(tool_source, contain):
+                yield shown, MACROS_OUTSIDE
+            else:
+                yield shown, tool_source
 
 
 def reviews(
-    paths: Iterable[str], patch_db: ToolPatchDatabase | None = None, guid: str | None = None
+    paths: Iterable[str],
+    patch_db: ToolPatchDatabase | None = None,
+    guid: str | None = None,
+    contain: str | None = None,
 ) -> Iterator[tuple[str, Reviewed | NotReviewed]]:
     """The review of each tool of the paths, before and after its tool patches when ``patch_db`` is given."""
-    for path, found in tool_sources(paths):
+    for path, found in tool_sources(paths, contain):
         if isinstance(found, str):
             yield path, NotReviewed(found)
             continue
@@ -165,7 +189,7 @@ def reviews(
                 review = review_patches(found, patch_db, guid=guid)
                 reviewed = Reviewed(review.patched, review.after, review)
         except Exception as e:
-            yield path, NotReviewed(describe_error(e), found)
+            yield path, NotReviewed(describe_error(e), found, e)
         else:
             yield path, reviewed
 
@@ -218,16 +242,31 @@ def _relative(path: str, roots: list[str]) -> str:
     return os.path.basename(path) if os.path.isabs(path) else path
 
 
-def assess_reviewed(path: str, reviewed: Reviewed, *, threshold: str = HIGH) -> ToolAssessment:
-    """The assessment of a tool reviewed by :func:`reviews`, with both reviews in full."""
-    patch = reviewed.tool_source.patch_state
+def assess_reviewed(
+    path: str, reviewed: Reviewed, *, threshold: str = HIGH, shown: str | None = None
+) -> ToolAssessment:
+    """The assessment of a tool reviewed by :func:`reviews`, with both reviews in full; ``shown`` is its path."""
     return reviewed_assessment(
-        tool_identity(reviewed.tool_source, tool_path=path),
+        tool_identity(reviewed.tool_source, tool_path=shown or path),
         reviewed.report,
-        patch=patch,
+        patch=reviewed.tool_source.patch_state,
         patch_review=reviewed.patch_review,
         threshold=threshold,
     )
+
+
+def scanned(
+    path: str, result: Reviewed | NotReviewed, *, rel: str | None = None, threshold: str = HIGH
+) -> ScannedTool | ScanError:
+    """A tool of a scan: assessed when it was reviewed or its review raised (``review_failed``), else an error."""
+    rel = rel or path
+    if isinstance(result, Reviewed):
+        return ScannedTool(path=rel, assessment=assess_reviewed(path, result, threshold=threshold, shown=rel))
+    tool_id, version = identify(result.tool_source)
+    if result.tool_source is None or result.exception is None or tool_id is None:
+        return ScanError(path=rel, error=result.error, tool_id=tool_id, version=version)
+    identity = tool_identity(result.tool_source, tool_path=rel)
+    return ScannedTool(path=rel, assessment=failed_assessment(identity, result.exception))
 
 
 def scan_paths(
@@ -237,28 +276,23 @@ def scan_paths(
     guid: str | None = None,
     threshold: str = HIGH,
     source: str | None = None,
+    contain: str | None = None,
 ) -> ScanDocument:
     """Review every XML tool of ``paths`` (files, or directories searched recursively) after ``patch_db``'s patches.
 
     Each tool is reviewed once, under the first path that reaches it. A tool whose review raised is listed as
-    ``review_failed``; a path that is not an XML tool, does not parse or holds no tool is an error.
+    ``review_failed``; a path that is not an XML tool, does not parse or holds no tool is an error. Tool paths are
+    relative to the directory they were found in. With ``contain``, a tool importing macros from outside that
+    directory is an error.
     """
     paths = list(paths)
     scan = ScanDocument(source=source or " ".join(paths))
-    for path, result in reviews(paths, patch_db, guid):
-        rel = _relative(path, paths)
-        if isinstance(result, NotReviewed):
-            tool_id, version = identify(result.tool_source)
-            if result.tool_source is None or tool_id is None:
-                scan.errors.append(ScanError(path=rel, error=result.error, tool_id=tool_id, version=version))
-            else:
-                identity = tool_identity(result.tool_source, tool_path=path)
-                stored = StaticReview(error=result.error.partition(":")[0], version=VERSION)
-                failed = assessment(identity, patch=None, review=stored, threshold=threshold)
-                failed.notes.append(f"The review raised {result.error}")
-                scan.tools.append(ScannedTool(path=rel, assessment=failed))
-            continue
-        scan.tools.append(ScannedTool(path=rel, assessment=assess_reviewed(path, result, threshold=threshold)))
+    for path, result in reviews(paths, patch_db, guid, contain):
+        entry = scanned(path, result, rel=_relative(path, paths), threshold=threshold)
+        if isinstance(entry, ScanError):
+            scan.errors.append(entry)
+        else:
+            scan.tools.append(entry)
     return scan
 
 
@@ -286,8 +320,9 @@ def scan_git_revision(
     node = git_resolve(repo, rev)
     tmp = tempfile.mkdtemp(prefix="galaxy-tool-security-")
     try:
-        root = git_archive(repo, node, os.path.join(tmp, "tree"), subdir)
-        scan = scan_paths([root], patch_db=patch_db, threshold=threshold)
+        tree = os.path.join(tmp, "tree")
+        root = git_archive(repo, node, tree, subdir)
+        scan = scan_paths([root], patch_db=patch_db, threshold=threshold, contain=tree)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     scan.source = f"{GIT_PREFIX}{repo}@{node}" + (f":{subdir}" if subdir else "")
@@ -313,7 +348,7 @@ def scan_from_review_json(document: Any, *, source: str | None = None, threshold
     if not isinstance(document, dict):
         raise ValueError("not a scan or review JSON document")
     scan = ScanDocument(source=source)
-    paths = [path for path in document if not path.startswith("__")]
+    paths = [path for path in document if path != SUMMARY_KEY]
     for path in paths:
         entry = document[path]
         tool_id, version = entry.get("tool_id"), entry.get("tool_version")
@@ -348,10 +383,8 @@ def _review_of_dict(entry: dict[str, Any]) -> ReviewModel:
 
 def _assessment_of_report(entry: dict[str, Any], path: str, threshold: str) -> ToolAssessment:
     review = _review_of_dict(entry)
-    severities: dict[str, str] = {}
-    for finding in review.findings:
-        severities[finding.rule] = worst(severities.get(finding.rule, finding.severity), finding.severity)
-    stored = StaticReview(severities=dict(sorted(severities.items())), codes=entry.get("codes", []), version="")
+    severities = review_severities(review)
+    stored = StaticReview(severities=severities, codes=entry.get("codes", []), version="")
     identity = ToolIdentity(tool_id=entry.get("tool_id") or "", version=entry.get("tool_version"), config_file=path)
     result = assessment(identity, patch=None, review=stored, threshold=threshold)
     # The review JSON does not say which Galaxy made it.
@@ -441,7 +474,8 @@ def _by_severity(counts: Counter[str]) -> dict[str, int]:
 
 # --- diffs ---
 
-DiffStatus = Literal["added", "removed", "changed", "unchanged"]
+# ``unreviewable``: reviewed before, but on the after side its review raised or its file did not parse or load.
+DiffStatus = Literal["added", "removed", "changed", "unchanged", "unreviewable"]
 
 
 class ChangedFinding(BaseModel):
@@ -469,6 +503,7 @@ class DiffTotals(BaseModel):
     tools_added: int = 0
     tools_removed: int = 0
     tools_changed: int = 0
+    tools_unreviewable: int = 0
     introduced: int = 0
     cleared: int = 0
     changed: int = 0
@@ -574,7 +609,17 @@ def diff_scans(
     for key in sorted(set(old) | set(new), key=lambda k: (k[0], k[1] or "", k[2])):
         if patterns and not any(fnmatchcase(key[0], p) for p in patterns):
             continue
-        tool = _diff_tool(old.get(key), new.get(key), rule_set)
+        was, now = old.get(key), new.get(key)
+        if was is not None and _unreviewable(was, now, after.errors):
+            tool = ToolDiff(
+                tool_id=was.assessment.tool_id,
+                version=was.assessment.version,
+                before_path=was.path,
+                after_path=now.path if now else None,
+                status="unreviewable",
+            )
+        else:
+            tool = _diff_tool(was, now, rule_set)
         if tool.status == "unchanged":
             continue
         diff.tools.append(tool)
@@ -583,12 +628,43 @@ def diff_scans(
         totals.tools_added += tool.status == "added"
         totals.tools_removed += tool.status == "removed"
         totals.tools_changed += tool.status == "changed"
+        totals.tools_unreviewable += tool.status == "unreviewable"
         totals.introduced += len(tool.introduced)
         totals.cleared += len(tool.cleared)
         totals.changed += len(tool.changed)
         totals.codes_added += len(tool.codes_added)
         totals.codes_removed += len(tool.codes_removed)
     return diff
+
+
+def _unreviewable(before: ScannedTool, after: ScannedTool | None, errors: list[ScanError]) -> bool:
+    """True when a tool reviewed before cannot be told about after: its review raised, or its file is an error."""
+    if before.assessment.status == REVIEW_FAILED:
+        return False
+    if after is not None:
+        return after.assessment.status == REVIEW_FAILED
+    ident = (before.assessment.tool_id, before.assessment.version)
+    return any(e.path == before.path or (e.tool_id, e.version) == ident for e in errors)
+
+
+def new_errors(diff: ScanDiff) -> list[ScanError]:
+    """The errors of the after side at paths that had none before."""
+    old = {e.path for e in diff.errors_before}
+    return [e for e in diff.errors_after if e.path not in old]
+
+
+def gate_failures(diff: ScanDiff, severity: str) -> list[str]:
+    """Why a diff fails a gate at ``severity``: new or worsened findings at or above it, tools that cannot be
+    reviewed any more, and new errors. A change that stops a tool from being reviewed never passes."""
+    reasons = [
+        f"{tool.tool_id} {tool.version or ''}: {f.severity} {f.rule} is new or worse"
+        for tool, f in introduced_at_or_above(diff, severity)
+    ]
+    reasons += [
+        f"{t.tool_id} {t.version or ''}: no longer reviewable" for t in diff.tools if t.status == "unreviewable"
+    ]
+    reasons += [f"{e.path}: {e.error}" for e in new_errors(diff)]
+    return reasons
 
 
 def introduced_at_or_above(diff: ScanDiff, severity: str) -> list[tuple[ToolDiff, FindingModel]]:
@@ -609,7 +685,11 @@ __all__ = (
     "assess_reviewed",
     "diff_scans",
     "DiffTotals",
+    "gate_failures",
     "introduced_at_or_above",
+    "new_errors",
+    "scanned",
+    "SUMMARY_KEY",
     "load_scan",
     "NO_TOOLS",
     "NOT_XML",

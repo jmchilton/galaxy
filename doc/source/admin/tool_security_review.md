@@ -207,8 +207,10 @@ an outstanding advisory or a failed review; the summary counts every tool. The o
   with their reason and the findings of a review run for the report. They are never outstanding.
 - `--detail` adds each tool's full review and, when a patch applied, its review before the patches.
 - `--severity` sets the severity of the dispositions (default `tool_security_refuse_static_findings_severity`).
-- `--fail-on <severity|uncheckable|advisory>` (repeatable) exits 1 when a listed tool has an outstanding
-  finding at or above the severity, an uncheckable code, or an outstanding advisory.
+- `--fail-on <severity|uncheckable|advisory|error>` (repeatable) exits 1 when a listed tool has an
+  outstanding finding at or above the severity, an uncheckable code or a failed review, or an outstanding
+  advisory, or with `error` when a tool file is missing or does not parse. Without `--fail-on` the exit code
+  is 0.
 - `--tool-id` (repeatable glob) keeps the tools whose id or Tool Shed guid matches.
 - `--tool-patch-path` (repeatable) replaces the configured `tool_patch_paths`, to see what a collection would
   change before configuring it.

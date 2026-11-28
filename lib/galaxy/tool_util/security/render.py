@@ -69,7 +69,7 @@ def print_scan(scan: ScanDocument, *, min_severity: str = "info", file: TextIO |
 def print_summary(summary: ScanSummary, *, file: TextIO | None = None) -> None:
     """Counts by rule and severity, code, patch state and disposition, then the worst tools."""
     out = _out(file)
-    print(f"{summary.tools} tools reviewed, {summary.errors} not reviewed", file=out)
+    print(f"{summary.tools} tools, {summary.errors} paths not reviewed", file=out)
     if summary.by_severity:
         print("findings by severity: " + _counts(summary.by_severity), file=out)
     if summary.by_rule:
