@@ -24,6 +24,7 @@ A multi-hour long video playlist covering these slides can be found at
   data_source
   data_types
   tool_source_storage
+  tool_security_tooling
   tool_state
   sse_events
   ga4gh_wes

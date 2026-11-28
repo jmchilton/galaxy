@@ -42,6 +42,12 @@ regresses a tool (see `--tool-patch-path` below). `--fail-on` can be given sever
   its patches, of any kind, clear no finding; a finding made less severe is not cleared. It is opt-in: a patch
   can fix what the static review does not see, such as an input a new validator rejects.
 
+`--summary` adds counts: findings by rule and severity, tools by uncheckable code, patch state and disposition,
+and the 20 worst tools. With `--json` the summary is the top-level key `__summary__`; without `--summary` the
+JSON is unchanged. Comparing two sets of tools (`galaxy-tool-security-diff`) and following a repository's tools
+across its revisions (`galaxy-tool-security-chain`) are described in the developer documentation
+([Tool security tooling](../dev/tool_security_tooling.md)).
+
 `pip install galaxy-tool-util` installs the review, its CLI and the spec cases below.
 
 `--tool-patch-path` (repeatable) reviews each tool before and after the tool patches (see `tool_patch_paths`) of
@@ -170,6 +176,61 @@ milliseconds per tool each time the eager toolbox loads, so a server with many t
 toolbox (`use_cached_toolbox`), which keeps the reviews in its index and reviews only changed tools. The
 reviews are those of `review_version`, the Galaxy version shown on the page: a store built by another version
 is reviewed again as its tools load.
+
+## The toolbox report (`galaxy-tool-security-report`)
+
+`galaxy-tool-security-report` writes a JSON document of the outstanding findings of every tool a Galaxy
+configuration loads. It needs no running Galaxy and no tool source store, and it works whatever the review
+mode:
+
+```console
+$ galaxy-tool-security-report -c config/galaxy.yml -o tool_security_report.json
+```
+
+(or `python scripts/tool_security_report.py` from a Galaxy checkout). It finds the tools as the tool source
+store populator does: the tool confs, the Tool Shed confs, the data managers, Galaxy's bundled and internal
+tools, and with `--converters` the datatype converters. Each tool file is parsed, patched with the configured
+tool patches exactly as the eager toolbox patches it (the same collections, policy, release series and checked
+out changeset), and reviewed after its patches. A tool the reviews leave out gets its reason and is not
+reviewed. A file reached by several panel entries is assessed once. The report re-parses the tool files; it
+does not read a tool source store or the reviews kept at load, which the admin pages show.
+
+**Active** findings are the outstanding ones of the [admin pages](#what-the-list-shows): those left after every
+configured tool patch, on a tool the reviews do not leave out. A finding a patch only lowers stays outstanding
+at its new severity.
+
+By default the report lists the tools with an outstanding finding, an [uncheckable code](#uncheckable-codes),
+an outstanding advisory or a failed review; the summary counts every tool. The options:
+
+- `--include-clean` lists every tool.
+- `--include-excluded` also lists the tools the reviews leave out (Galaxy's own, interactive and CWL tools),
+  with their reason and the findings of a review run for the report. They are never outstanding.
+- `--detail` adds each tool's full review and, when a patch applied, its review before the patches.
+- `--severity` sets the severity of the dispositions (default `tool_security_refuse_static_findings_severity`).
+- `--fail-on <severity|uncheckable|advisory>` (repeatable) exits 1 when a listed tool has an outstanding
+  finding at or above the severity, an uncheckable code, or an outstanding advisory.
+- `--tool-id` (repeatable glob) keeps the tools whose id or Tool Shed guid matches.
+- `--tool-patch-path` (repeatable) replaces the configured `tool_patch_paths`, to see what a collection would
+  change before configuring it.
+- `--parallel N` reviews in N processes.
+
+The document (`format: galaxy-tool-security-toolbox-report`, `format_version: 1`) holds:
+
+- `generated_at`, `galaxy_version`, and `review_version`, the Galaxy version whose analyser made the reviews;
+- `assessment_format_version`, the version of the tool entries;
+- `config`: the review `mode` (`refusing`, `reporting` or `off`), `refusing`, `reporting`, the `severity` of the
+  dispositions and the `configured_severity`, and `tool_patches` (the collections with their digests, the
+  policy and the release series), or null without tool patches;
+- `summary`: the number of `tools`, and counts `by_status`, `by_exclusion`, `by_disposition`, `with_codes`,
+  `with_outstanding_advisories` and `patch_states`;
+- `tools`: one entry per listed tool version, of the same shape as an entry of
+  `GET /api/admin/tool_security/tools`, so a `jq` filter works on both. A Tool Shed tool's `tool_id` is its
+  guid, as Galaxy loads it;
+- `errors`: the tool files that are missing or do not parse, with the error.
+
+`--output` creates the file, or truncates an existing one, with mode 0600, and the report should stay that
+private: it says which tools of the server can be attacked and how, as the admin pages do. Do not attach it to
+a public issue or commit it to a public repository.
 
 ## Findings
 
