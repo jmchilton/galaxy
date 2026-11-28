@@ -33,6 +33,10 @@ from .sed import (
 _WORD_LIMIT = 48
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
 _WRAPPER_ARG = re.compile(r"^(-.*|[0-9.]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=.*)$")
+# An extglob pattern such as @(a|b), which `shopt -s extglob` makes a word, ends in one of these before its `(`.
+_EXTGLOB = frozenset("?*+@!")
+# What a value must hold to end a function definition and start a command after it.
+SEPARATORS = frozenset(";&|\n\r")
 
 # Words after which the next word is still a command.
 KEYWORDS = frozenset(
@@ -113,6 +117,9 @@ class Frame(NamedTuple):
     """One command list: the top level, ``$(...)``, backticks or ``(...)``."""
 
     kind: str = "top"
+    # `(` came straight after a word that is not the command word (`tool --start int(`): bash fails to parse
+    # the line there, whatever follows.
+    call: bool = False
     quote: str = ""
     inner: str = ""  # quote state inside the program text of a nested interpreter
     sed: Optional[SedState] = None  # where the program text of a sed command has got to
@@ -175,6 +182,7 @@ class Context:
     # operand (the shell may split it), "split" one it always splits, "env" an assignment of a wrapper
     # (`env A=$x cmd`), where more words can be assignments or the command.
     assign: str = ""
+    call: bool = False  # in the parentheses of a word that is not the command word (Frame.call)
 
     def describe(self) -> str:
         where = {
@@ -194,6 +202,8 @@ class Context:
             what = "as the file redirected to standard input"
         elif self.cmd and self.cmd != "?":
             what = f"in an argument of `{self.cmd}`"
+        elif self.call:
+            return f"{where}, in parentheses after a word that is not a command, which the shell cannot parse"
         else:
             what = "in an argument"
         if self.nested:
@@ -422,8 +432,23 @@ class _Lexer:
 
     # -- characters ----------------------------------------------------------------------------
 
-    def push(self, kind: str) -> None:
-        self.frames.append(Frame(kind=kind))
+    def push(self, kind: str, call: bool = False) -> None:
+        self.frames.append(Frame(kind=kind, call=call))
+
+    def after_argument(self) -> bool:
+        """Whether a `(` here comes straight after literal text of a word other than the command word.
+
+        Bash fails to parse the line at such a `(`, except after the name of a function it defines, the
+        `=` of an array assignment, an extglob pattern's `@`, `!`, `+`, `*` or `?`, or in a `[[` regex. The
+        lexer reads the name of a coprocess and the command of a case arm as arguments of `coproc` and `case`.
+        """
+        f = self.top
+        word = f.word or ""
+        if not word or f.dynamic or len(word) >= _WORD_LIMIT or word[-1] in _EXTGLOB or word.endswith("="):
+            return False
+        if f.role == "cmd":
+            return bool(_ASSIGNMENT.match(word))
+        return f.cmd not in ("function", "coproc", "case", "[[")
 
     def pop(self) -> None:
         self.end_word()
@@ -523,8 +548,9 @@ class _Lexer:
             else:
                 if last in "<>":
                     self.set(expect="")
+                call = self.after_argument()
                 self.end_word()
-                self.push("sub")
+                self.push("sub", call)
         elif c == ")":
             if f.kind in ("cs", "sub") and len(self.frames) > 1:
                 self.pop()
@@ -620,6 +646,7 @@ class _Lexer:
             sed_state,
             sandbox,
             assign,
+            f.call,
         )
 
 

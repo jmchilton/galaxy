@@ -1,0 +1,10 @@
+<tool id="spec_literal_call_text_sanitized" name="Literal call text" version="1.0" profile="24.0">
+    <description>writes a value inside call text the template leaves to the shell</description>
+    <command><![CDATA[echo --start int($p) > '$out']]></command>
+    <inputs>
+        <param name="p" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

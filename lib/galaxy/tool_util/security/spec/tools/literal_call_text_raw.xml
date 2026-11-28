@@ -1,0 +1,12 @@
+<tool id="spec_literal_call_text_raw" name="Literal call text with a raw value" version="1.0" profile="24.0">
+    <description>starts a command with call text around a value it does not sanitize</description>
+    <command><![CDATA[int($p) > '$out']]></command>
+    <inputs>
+        <param name="p" type="text">
+            <sanitizer sanitize="false"/>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

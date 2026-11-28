@@ -154,6 +154,8 @@ def rules(report: Report, kind: str = "vulnerability") -> set[tuple[str, str]]:
         "tool '$mode.kind' \\$GALAXY_SLOTS \"\\${TMPDIR:-.}\"",
         # repr() writes the value between quotes of its own.
         'sh -c "tool ${repr(str($text))}"',
+        # Bash fails to parse the line at the `(` after an argument.
+        "tool --start int($letters) > '$out'",
     ],
 )
 def test_contained_values_are_not_reported(tmp_path, command):
@@ -215,6 +217,16 @@ def test_sanitizer_that_writes_a_shell_safe_quote(tmp_path):
         # A hidden parameter is whatever the client submits.
         ("tool $secret", ("argument-injection", "medium")),
         ("$text --version", ("command-position", "high")),
+        # After an argument, `int(` is a syntax error that only a value with a separator can be read to end.
+        ("tool --start int($free) > '$out'", ("command-position", "high")),
+        ("tool --start int($no_quote) > '$out'", ("command-position", "high")),
+        # At the start of a command, `int(` defines a function whose body the value can be.
+        ("int($text) > '$out'", ("command-position", "high")),
+        # With extglob on, `@(` starts a pattern.
+        ("tool --start @($text) > '$out'", ("command-position", "high")),
+        # A coprocess with a subshell body, and a function defined in a case arm.
+        ("coproc x($text)", ("command-position", "high")),
+        ("case a in a) int($text);; esac", ("command-position", "high")),
         ('sh -c "tool $text"', ("nested-interpreter", "medium")),
         ("awk '$1 == \"$no_quote\"' '$input'", ("nested-interpreter", "high")),
         ("python -c 'print($text)'", ("nested-interpreter", "high")),

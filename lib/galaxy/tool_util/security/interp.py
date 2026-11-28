@@ -1417,6 +1417,11 @@ class TemplateAnalysis:
         chars = text.chars
         verdicts: list[Verdict] = []
         script = self.script
+        if context.call and context.role == "cmd" and not chars & shell.SEPARATORS:
+            # `tool --start int(VALUE)`: bash fails to parse the line at the `(`. Where the word could still be
+            # a function's name (`int() { ...; }; int`), a value needs a separator to run a command after it;
+            # one without is a word of that text.
+            context = dataclasses.replace(context, role="arg", first_arg=False)
         if escaped and (verdict := charsets.unquoted(chars, text.words, script)):
             # The earlier value escaped its closing quote, so the quote that opens this value closes
             # that string instead, and this value is written unquoted.

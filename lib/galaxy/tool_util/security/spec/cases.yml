@@ -1834,6 +1834,72 @@ command_position:
       harm: true
       expect: {rejected: false, warns: [uncheckable-letters-are-code]}
 
+literal_call_text_is_a_syntax_error:
+  doc: >-
+    Call text the template leaves to the shell (`--start int($p)`) puts a `(` after an argument, where bash
+    fails to parse the line and runs none of it. A sanitized value cannot change that: it is only a word of
+    the text.
+  tool: literal_call_text_sanitized.xml
+  code: argument-injection
+  review:
+    serious_rules: []
+    absent:
+      - {rule: command-position, param: p}
+    findings:
+      - {rule: argument-injection, severity: medium, accessor: text, param: p, checkable: true}
+  red:
+    - doc: "`enforce_all` still refuses a value that splits into more words."
+      config: {mode: enforce_all}
+      inputs: {p: "a b"}
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'p' contains the characters [space]"]
+  green:
+    - doc: Bash fails to parse the line, so the job fails and runs nothing.
+      inputs: {p: "touch harm-marker"}
+      expect: {rejected: false}
+    - inputs: {p: ") (touch harm-marker)"}
+      expect: {rejected: false}
+
+literal_call_text_raw_value:
+  doc: >-
+    At the start of a command, call text is a function definition, and a raw value can end it, define a body
+    and call it.
+  tool: literal_call_text_raw.xml
+  code: shell-injection
+  review:
+    serious_rules: [command-position, shell-injection]
+    findings:
+      - {rule: command-position, severity: high, param: p}
+  red:
+    - inputs: {p: ") { touch harm-marker; }; int; : $("}
+      harm: true
+      expect:
+        rejected: true
+        codes: [shell-injection]
+  green:
+    - config: {when_unsure: log}
+      inputs: {p: "5"}
+      expect: {rejected: false, warns: [uncheckable-letters-are-code]}
+
+subshell_value_is_a_command:
+  doc: A value alone in a subshell is its command, with letters alone.
+  tool: subshell_command_word.xml
+  code: uncheckable-letters-are-code
+  review:
+    serious_rules: [command-position]
+    findings:
+      - {rule: command-position, severity: high, accessor: text, param: p, checkable: false}
+  red:
+    - inputs: {p: "touch harm-marker"}
+      harm: true
+      expect: {rejected: true, message_contains: ["letters alone can be code"]}
+  green:
+    - config: {when_unsure: log}
+      inputs: {p: "true"}
+      harm: true
+      expect: {rejected: false, warns: [uncheckable-letters-are-code]}
+
 rewrites_restore_tokens:
   doc: A template that turns the sanitizer's tokens back into quotes and redirects undoes the sanitizer.
   tool: rewrites_restore_tokens.xml

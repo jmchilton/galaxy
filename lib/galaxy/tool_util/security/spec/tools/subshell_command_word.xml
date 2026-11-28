@@ -1,0 +1,10 @@
+<tool id="spec_subshell_command_word" name="Value alone in a subshell" version="1.0" profile="24.0">
+    <description>runs a value as the command of a subshell</description>
+    <command><![CDATA[( $p ) > '$out']]></command>
+    <inputs>
+        <param name="p" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

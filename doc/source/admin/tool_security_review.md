@@ -603,6 +603,32 @@ inputs:
   word: a;b|c $(touch harm-marker)
 ```
 
+#### literal_call_text_raw_value
+
+At the start of a command, call text is a function definition, and a raw value can end it, define a body and call it.
+
+Tool `literal_call_text_raw.xml`:
+
+```
+int($p) > '$out'
+```
+
+Refused
+
+```
+inputs:
+  p: ') { touch harm-marker; }; int; : $('
+```
+
+Runs
+
+```
+inputs:
+  p: '5'
+config:
+  when_unsure: log
+```
+
 #### literal_rewrite
 
 A rewrite with literal text of a value as the job carries it adds what it writes only to a value that holds what it replaces, so the job check judges each job with it. Escaping the double quote of a value that a string method reads past its sanitizer leaves `$` and backticks live.
@@ -1777,6 +1803,39 @@ config:
   mode: enforce_data
 ```
 
+#### literal_call_text_is_a_syntax_error
+
+Call text the template leaves to the shell (`--start int($p)`) puts a `(` after an argument, where bash fails to parse the line and runs none of it. A sanitized value cannot change that: it is only a word of the text.
+
+Tool `literal_call_text_sanitized.xml`:
+
+```
+echo --start int($p) > '$out'
+```
+
+Refused: `enforce_all` still refuses a value that splits into more words.
+
+```
+inputs:
+  p: a b
+config:
+  mode: enforce_all
+```
+
+Runs: Bash fails to parse the line, so the job fails and runs nothing.
+
+```
+inputs:
+  p: touch harm-marker
+```
+
+Runs
+
+```
+inputs:
+  p: ) (touch harm-marker)
+```
+
 ### `path-like-name`
 
 An element identifier or a dataset name that a template writes contains `/` or starts with `-` or `~`. Tools use names as file names and arguments in ways the review does not follow (a program's own options, paths in R or Python), where such a name is a path or an option. Refused from `enforce_data` on.
@@ -2488,6 +2547,32 @@ Runs
 ```
 inputs:
   program: echo
+config:
+  when_unsure: log
+```
+
+#### subshell_value_is_a_command
+
+A value alone in a subshell is its command, with letters alone.
+
+Tool `subshell_command_word.xml`:
+
+```
+( $p ) > '$out'
+```
+
+Refused
+
+```
+inputs:
+  p: touch harm-marker
+```
+
+Runs
+
+```
+inputs:
+  p: 'true'
 config:
   when_unsure: log
 ```
