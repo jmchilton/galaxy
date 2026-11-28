@@ -1,0 +1,11 @@
+<tool id="spec_map_str_join" name="Parts of a list, unquoted" version="1.0" profile="24.0">
+    <description>writes the parts of a list</description>
+    <command><![CDATA[#set nums = ' '.join(map(str, str($p).split(',')))
+echo $nums > '$out']]></command>
+    <inputs>
+        <param name="p" type="text"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

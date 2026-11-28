@@ -2536,3 +2536,30 @@ refused_when_unsure:
           elements: [{identifier: sample1}]
       harm: true
       expect: {rejected: false}
+
+map_int_gives_numbers:
+  doc: >-
+    Mapping int over the parts of a value leaves only numbers, which cannot split into more words. A
+    negative number is a word that starts with a dash, which can be read as an option.
+  tool: map_int_join.xml
+  review:
+    findings:
+      - {rule: option-injection, severity: low, accessor: text, param: p}
+    absent:
+      - {rule: argument-injection, param: p}
+  green:
+    - doc: The template fails on a value that is not a list of numbers, so this job has no harm check.
+      inputs: {p: "1,-2,3"}
+      expect: {rejected: false}
+
+map_str_keeps_text:
+  doc: Mapping str over the parts of a value keeps their text, which can split into more words.
+  tool: map_str_join.xml
+  review:
+    findings:
+      - {rule: argument-injection, severity: medium, accessor: text, param: p}
+      - {rule: option-injection, severity: low, accessor: text, param: p}
+  green:
+    - inputs: {p: "a b,c"}
+      harm: true
+      expect: {rejected: false}

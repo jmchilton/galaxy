@@ -3593,6 +3593,42 @@ Runs
 {}
 ```
 
+#### map_int_gives_numbers
+
+Mapping int over the parts of a value leaves only numbers, which cannot split into more words. A negative number is a word that starts with a dash, which can be read as an option.
+
+Tool `map_int_join.xml`:
+
+```
+#set nums = ' '.join(map(str, map(int, str($p).split(','))))
+echo $nums > '$out'
+```
+
+Runs: The template fails on a value that is not a list of numbers, so this job has no harm check.
+
+```
+inputs:
+  p: 1,-2,3
+```
+
+#### map_str_keeps_text
+
+Mapping str over the parts of a value keeps their text, which can split into more words.
+
+Tool `map_str_join.xml`:
+
+```
+#set nums = ' '.join(map(str, str($p).split(',')))
+echo $nums > '$out'
+```
+
+Runs
+
+```
+inputs:
+  p: a b,c
+```
+
 ## Access patterns
 
 The review also reports reads it cannot follow to a value of the job. A read by name (reflection) can

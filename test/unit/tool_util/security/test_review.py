@@ -1146,6 +1146,14 @@ def test_text_of_a_block_is_read_where_the_block_is(tmp_path, command, expected)
         ("#set $f = lambda _x: str($free)\ntool '${''.join(map(f, [1]))}'", True),
         ("tool '${''.join(map(lambda x: x, [$free]))}'", True),
         ("tool '${''.join(map(str, [$word]))}'", False),
+        # int(), float() and bool() give numbers.
+        ("tool '${' '.join(map(str, map(int, str($free).split(','))))}'", False),
+        ("tool '${' '.join(map(str, map(float, [$free])))}'", False),
+        ("tool '${' '.join(map(str, map(bool, [$free])))}'", False),
+        # A local of their name is not the builtin.
+        ("#set $int = lambda x: x\ntool '${' '.join(map(str, map(int, str($free).split(','))))}'", True),
+        ("#set $bool = str\ntool '${' '.join(map(str, map(bool, [$free])))}'", True),
+        ("#set $str = lambda x: $free\ntool '${''.join(map(str, [$word]))}'", True),
     ],
 )
 def test_map_gives_what_its_function_returns(tmp_path, command, expected):

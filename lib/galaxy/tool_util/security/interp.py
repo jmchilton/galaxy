@@ -2103,8 +2103,13 @@ class TemplateAnalysis:
         if name == "map" and len(args) >= 2:
             mapped = element(args[1])
             function = node.args[0]
-            if isinstance(function, ast.Name) and function.id in _STRING_FUNCTIONS:
+            # The builtins themselves, not locals of their names.
+            if args[0].py in _STRING_FUNCTIONS:
                 mapped = stringify(mapped)
+            elif args[0].py in _NUMBER_CHARS:
+                mapped = _number(mapped, args[0].py)
+            elif args[0].py == "bool":
+                mapped = CLEAN
             elif args[0].bound is not None:
                 # A lambda or a method: what it gives for the elements.
                 receiver, method = args[0].bound
