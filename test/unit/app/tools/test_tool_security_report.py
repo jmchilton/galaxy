@@ -1,5 +1,6 @@
 """``galaxy-tool-security-report``: the outstanding findings of the tools a configuration loads."""
 
+import hashlib
 import json
 import os
 import stat
@@ -32,6 +33,8 @@ from galaxy.tools.security_report import (
     build_report,
     load_config,
     main,
+    REPORT_FORMAT_VERSION,
+    ToolboxReport,
 )
 from galaxy.tools.static_findings import REVIEW_VERSION
 
@@ -330,3 +333,12 @@ def test_bundled_and_hidden_tools_are_found(galaxy_yml: Path, monkeypatch: pytes
     monkeypatch.undo()
     confs = {tool.tool_conf for tool in security_report.discovered_tools(load_config(str(galaxy_yml)))}
     assert {"<bundled>", "<hidden-lib>"} <= confs
+
+
+def test_report_json_is_versioned() -> None:
+    # Admins' scripts read the report: change its shape, bump REPORT_FORMAT_VERSION, re-pin.
+    schema = json.dumps(ToolboxReport.model_json_schema(), sort_keys=True)
+    assert (REPORT_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (
+        1,
+        "644050ac254d468551fa28a17c9f2f5a",
+    )

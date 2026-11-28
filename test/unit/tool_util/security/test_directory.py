@@ -1,5 +1,6 @@
 """Scans of directories of tools, their summaries, and diffs between two scans (``galaxy-tool-security-diff``)."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -20,14 +21,18 @@ from galaxy.tool_util.security.assessment import (
 )
 from galaxy.tool_util.security.diff import main as diff_main
 from galaxy.tool_util.security.directory import (
+    DIFF_FORMAT_VERSION,
     diff_scans,
     load_scan,
     offline_patch_database,
     parse_git_side,
+    SCAN_FORMAT_VERSION,
     scan_git_revision,
     scan_paths,
+    ScanDiff,
     ScanDocument,
     ScannedTool,
+    ScanSummary,
     summarize,
 )
 from galaxy.tool_util.security.spec import tool_path
@@ -343,3 +348,17 @@ def test_a_bad_git_revision_is_an_error(tmp_path: Path, capsys: pytest.CaptureFi
     repo = _git_repo(tmp_path)
     assert diff_main([f"git:{repo}@nope", str(tmp_path)]) == 2
     assert "VcsError" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "model, version, digest",
+    [
+        (ScanDocument, SCAN_FORMAT_VERSION, "85c631b7319004b580e7557dbeafcf5d"),
+        (ScanSummary, SCAN_FORMAT_VERSION, "197e4df63161fca7a7ca61bb367cf3a3"),
+        (ScanDiff, DIFF_FORMAT_VERSION, "f7d8719a3f0e66885bcdd86b50755dbc"),
+    ],
+)
+def test_json_formats_are_versioned(model, version, digest) -> None:
+    # Saved scans and diffs are read back: change a model's shape, bump its format version, re-pin.
+    schema = json.dumps(model.model_json_schema(), sort_keys=True)
+    assert (version, hashlib.md5(schema.encode()).hexdigest()) == (1, digest)

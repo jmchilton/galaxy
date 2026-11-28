@@ -1,5 +1,6 @@
 """The chain engine over archived trees: contents, patch states per changeset, events, exposure and the cache."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from galaxy.tool_util.security.chain.engine import (
     expanded_sha256,
 )
 from galaxy.tool_util.security.chain.model import (
+    CHAIN_FORMAT_VERSION,
     ChainRepository,
     ToolChain,
 )
@@ -261,3 +263,9 @@ def test_cli_usage_errors(tmp_path: Path) -> None:
         with pytest.raises(SystemExit) as raised:
             main(argv)
         assert raised.value.code == 2
+
+
+def test_chain_json_is_versioned() -> None:
+    # Consumers (the patch database's changeset scan) read the chain: change its shape, bump the version, re-pin.
+    schema = json.dumps(ToolChain.model_json_schema(), sort_keys=True)
+    assert (CHAIN_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (1, "5a3f1fee0c3e4b3cc9370ac0b21df898")
