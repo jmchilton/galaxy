@@ -96,6 +96,10 @@ api_tags_metadata = [
     {"name": "data libraries folders"},
     {"name": "job_lock"},
     {"name": "admin_extensions", "description": "Operations with Admin panel extensions."},
+    {
+        "name": "tool_security",
+        "description": "Tool security reviews and tool patches of the loaded tools (admins only).",
+    },
     {"name": "default"},
     {"name": "users"},
     {"name": "jobs"},
