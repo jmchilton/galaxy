@@ -94,8 +94,10 @@ How Galaxy treats values (this is ground truth; apply it exactly):
 - A `select` with static options can only take a listed value. Options built from a dataset or
   its metadata are the user's data: `$p` is default-sanitized, `.value` and iteration are raw.
 - `data_column` is checked against the dataset's columns, except that any value is accepted when
-  the referenced dataset is empty. `hidden` and `color` parameters take whatever the client
-  submits; `color` is not sanitized either.
+  the referenced dataset is empty. `hidden` parameters take whatever the client submits. A `color`
+  parameter is not sanitized, but Galaxy accepts only a colour name of letters and digits, bare hex
+  or `#RRGGBB` (every supported release checks it); with `rgb="true"` it renders as a tuple such
+  as `(255, 0, 0)`.
 - `$data.element_identifier`, `$collection.name` and `$collection.keys()` are raw text the user
   chose. `$data.name` and `$data.metadata.x` are default-sanitized. `$data` (a path), `$data.ext`,
   outputs, and integer, float and boolean parameters are not text the user controls.

@@ -105,6 +105,30 @@ inputs:
   f: /dev/null
 ```
 
+#### ftpfile_param_double_quoted_shell_injection
+
+An ftpfile param is written as it was sent, with no sanitizer, and can run a command substitution inside double quotes, where a color param cannot.
+
+Tool `ftpfile_param_double_quoted.xml`:
+
+```
+echo "$f" > '$out'
+```
+
+Refused
+
+```
+inputs:
+  f: $(touch harm-marker)
+```
+
+Runs
+
+```
+inputs:
+  f: a.txt
+```
+
 #### element_identifier_shell_injection
 
 Element identifiers are not sanitized; one in single quotes can start a command.
@@ -1721,6 +1745,34 @@ Runs: The words hold only digits, commas and parentheses, which `enforce_code` l
 ```
 inputs:
   col: '#ff0000'
+```
+
+#### color_param_unquoted_comments
+
+Unquoted, the `#` of a `#RRGGBB` colour starts a shell comment that drops the rest of the command line.
+
+Tool `color_param_unquoted.xml`:
+
+```
+echo $col > '$out'
+```
+
+Refused
+
+```
+inputs:
+  col: '#ff0000'
+config:
+  mode: enforce_all
+```
+
+Runs: A colour name holds only letters and digits.
+
+```
+inputs:
+  col: grey
+config:
+  mode: enforce_all
 ```
 
 #### repr_closes_shell_single_quotes
@@ -3445,7 +3497,7 @@ inputs:
 
 #### color_param_validated
 
-Galaxy renders a color param only when it is a colour name, bare hex or `#RRGGBB`, which cannot leave its double quotes or begin with a dash.
+Galaxy validates color values (every supported release does): it renders a color param only when it is a colour name, bare hex or `#RRGGBB`, which cannot leave its double quotes or begin with a dash.
 
 Tool `color_param_double_quoted.xml`:
 

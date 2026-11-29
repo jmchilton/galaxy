@@ -111,7 +111,6 @@ def review(
     extra: str = "",
     tool_attrs: str = "",
     inputs: str = "",
-    colors_validated: bool = True,
 ) -> Report:
     path = os.path.join(tmp_path, "tool.xml")
     with open(path, "w") as fh:
@@ -122,7 +121,7 @@ def review(
   <outputs><data name="out" format="txt"/></outputs>
   {extra}
 </tool>""")
-    return review_tool_source(get_tool_source(path), colors_validated=colors_validated)
+    return review_tool_source(get_tool_source(path))
 
 
 def rules(report: Report, kind: str = "vulnerability") -> set[tuple[str, str]]:
@@ -571,19 +570,17 @@ def test_options_sanitize_false_removes_all_sanitization(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "command,colors_validated,expected",
+    "command,expected",
     [
-        ('tool "$col" "$col.value"', False, {("shell-injection", "high")}),
-        # Unquoted, the `#` of a colour comments out the rest of the line.
-        ("tool $col > '$out'", True, {("argument-injection", "medium")}),
-        # A colour in a repeat too.
-        ("#for $r in $rows\ntool '$r.c'\n#end for", False, {("shell-injection", "high")}),
+        ("#for $r in $rows\ntool '$r.c'\n#end for", set()),
+        # The spec cannot run a job with a directory URI: Galaxy checks it against its file sources.
+        ('tool "$dir"', {("shell-injection", "high")}),
     ],
 )
-def test_color_param_where_galaxy_checks_colours(tmp_path, command, colors_validated, expected):
-    color = '<param name="col" type="color" value="#000000"/>'
-    color += '<repeat name="rows" title="rows"><param name="c" type="color" value="#000000"/></repeat>'
-    report = review(tmp_path, command, inputs=color, colors_validated=colors_validated)
+def test_color_and_directory_uri_params(tmp_path, command, expected):
+    inputs = '<param name="col" type="color" value="#000000"/><param name="dir" type="directory_uri"/>'
+    inputs += '<repeat name="rows" title="rows"><param name="c" type="color" value="#000000"/></repeat>'
+    report = review(tmp_path, command, inputs=inputs)
     assert {rule for rule in rules(report) if rule != ("option-injection", "low")} == expected
 
 
