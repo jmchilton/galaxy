@@ -147,6 +147,21 @@ class TestToolPatchRejectsInputsKeepsJobCache(BaseToolPatchesIntegrationTestCase
         self._assert_job_search_finds_job(True)
 
 
+class TestToolPatchAppliedWithAdvisory(BaseToolPatchesIntegrationTestCase):
+    """A file with ops and an advisory: the ops apply and the advisory stays open."""
+
+    collection = "identifier_single_unsanitized_advisory"
+
+    def test_api_reports_the_advisory_of_an_applied_patch(self):
+        (state,) = self._patch_states()
+        assert state["state"] == "applied"
+        advisory = state["advisory"]
+        assert (advisory["code"], advisory["level"], advisory["vulnerable"]) == ("partial_fix", "must_fix", True)
+        assert advisory["message"] == "The patch fixes part of the hole. Upgrade to 1.0.1 or later."
+        assert self._listed_tool(admin=True)["patches"] == [state]
+        assert "#set $clean_identifier" in self._raw_tool_source()
+
+
 class TestToolPatchAlreadyApplied(BaseToolPatchesIntegrationTestCase):
     """The same id and version, already holding the patched text."""
 
