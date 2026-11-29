@@ -550,6 +550,56 @@ inputs:
   p: a b
 ```
 
+#### shlex_quote_lone_quote_fallback
+
+A lone `'` is no word `shlex.quote` writes: it opens a string that the rest of the line ends up in. The review no longer reads the value as quoted, so the check refuses a value with command characters, although `shlex.quote` quotes them when the value is not empty.
+
+Tool `shlex_quote_lone_quote_fallback.xml`:
+
+```
+#import shlex
+printf '%s\n' ${ shlex.quote(str($word)) if str($word) else "'" } > '$out'
+```
+
+Refused
+
+```
+inputs:
+  word: a;touch harm-marker
+```
+
+Runs
+
+```
+inputs:
+  word: reads.fq
+```
+
+#### shlex_quote_backslash_fallback
+
+A word that ends in a backslash is no word `shlex.quote` writes either: the backslash escapes the character after it. The review no longer reads the value as quoted, so the check refuses a value with command characters, although `shlex.quote` quotes them when the value is not empty.
+
+Tool `shlex_quote_backslash_fallback.xml`:
+
+```
+#import shlex
+printf '%s\n' ${ shlex.quote(str($word)) if str($word) else "none\\" } > '$out'
+```
+
+Refused
+
+```
+inputs:
+  word: a;touch harm-marker
+```
+
+Runs
+
+```
+inputs:
+  word: reads.fq
+```
+
 #### resub_pattern_from_local_that_keeps_quote
 
 A pattern kept in a local that removes only `;` leaves the quote, and `$(` after it runs a command.
@@ -4145,6 +4195,88 @@ Runs
 ```
 inputs:
   p: a';touch harm-marker;'
+```
+
+#### shlex_quote_or_empty_word
+
+`shlex.quote` writes any string as one shell word, `''` for an empty one, so `shlex.quote(v) or "''"` is one word whichever operand `or` gives: `''` is a word `shlex.quote` writes itself.
+
+Tool `shlex_quote_or_empty.xml`:
+
+```
+#import shlex
+printf '%s\n' ${ shlex.quote(str($word)) or "''" } > '$out'
+```
+
+Runs
+
+```
+inputs:
+  word: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: $(touch harm-marker) `touch harm-marker`
+```
+
+Runs
+
+```
+inputs:
+  word: ''
+```
+
+#### shlex_quote_else_empty_word
+
+The same holds when an `if` gives `''` in place of an empty value.
+
+Tool `shlex_quote_else_empty.xml`:
+
+```
+#import shlex
+printf '%s\n' ${ shlex.quote(str($word)) if str($word) else "''" } > '$out'
+```
+
+Runs
+
+```
+inputs:
+  word: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: ''
+```
+
+#### shlex_quote_fallback_glued_to_option
+
+One word with `shlex.quote`'s quotes, or `''`, after the text of an option is still one word, written in the template or joined to the option in Python.
+
+Tool `shlex_quote_fallback_glued.xml`:
+
+```
+#import shlex
+printf '%s\n' --name=${ shlex.quote(str($word)) or "''" } ${ '--title=' + (shlex.quote(str($word)) or "''") } > '$out'
+```
+
+Runs
+
+```
+inputs:
+  word: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: x y;touch harm-marker
 ```
 
 #### resub_pattern_from_local

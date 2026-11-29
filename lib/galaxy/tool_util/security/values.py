@@ -9,6 +9,7 @@ join narrows to the ``<when>`` blocks a template tested.
 from __future__ import annotations
 
 import ast
+import string
 import threading
 from contextlib import contextmanager
 from dataclasses import (
@@ -229,14 +230,47 @@ def _quoted(a: AV, b: AV) -> tuple[str, Chars]:
     user = [v for v in (a, b) if v.tainted]
     if not user:
         return (a.quoted, a.escaped) if (a.quoted, a.escaped) == (b.quoted, b.escaped) else ("", NONE)
+    kind, escaped = _common_escaping(user)
+    literal = _literal_text(a if b.tainted else b) if len(user) == 1 else None
+    if kind == "shlex" and literal is not None:
+        # Literal text in place of the value (`shlex.quote(v) or "''"`) leaves it one word when shlex.quote
+        # could have written that text itself.
+        return (kind, escaped) if _shlex_word(literal) else ("", NONE)
     if any(not v.tainted and _quotes_in_text(v) for v in (a, b)):
         # Literal text with a quote of its own ('"' + escaped): the escaping no longer lines up.
         return "", NONE
-    kind, escaped = _common_escaping(user)
     escaping = shell_escaping(kind, escaped)
     if escaping is not None and any(not v.tainted and _text_chars(v) & escaping.joined for v in (a, b)):
         return "", NONE
     return kind, escaped
+
+
+def _literal_text(value: AV) -> str | None:
+    """The text of a string of literal text alone, None for any other value."""
+    if value.tainted or value.parts is None or not _plain_string(value):
+        return None
+    texts = [p for p in value.parts if isinstance(p, str)]
+    return "".join(texts) if len(texts) == len(value.parts) else None
+
+
+# The characters shlex.quote writes as they are; it puts any other text between single quotes.
+_SHLEX_SAFE: Chars = frozenset(string.ascii_letters + string.digits + "_@%+=:,./-")
+# How shlex.quote writes a single quote of the text between its single quotes.
+_SHLEX_QUOTE = "'\"'\"'"
+
+
+def _shlex_word(text: str) -> bool:
+    """Whether shlex.quote can write this text: one shell word, after which the shell reads on as before it.
+
+    That is text of its safe characters alone, or text between single quotes whose own single quotes are
+    each written as '"'"' (`''`, `'a b'`, `'it'"'"'s'`): no quote, substitution or backslash escape is left
+    open. Empty text, which shlex.quote writes as `''`, is accepted too: it writes no word at all.
+    """
+    if all(c in _SHLEX_SAFE for c in text):
+        return True
+    if len(text) < 2 or text[0] != "'" or text[-1] != "'":
+        return False
+    return "'" not in text[1:-1].replace(_SHLEX_QUOTE, "")
 
 
 def _common_escaping(user: list[AV]) -> tuple[str, Chars]:

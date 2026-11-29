@@ -1733,6 +1733,40 @@ def test_escaped_single_quote_survives_joins_and_methods(tmp_path, command, expe
     assert rules(review(tmp_path, command)) - {("option-injection", "low")} == expected
 
 
+SHELL_INJECTION = {("shell-injection", "high")}
+
+
+@pytest.mark.parametrize(
+    "command,expected",
+    [
+        # Literal text in place of a shlex.quote'd value keeps it one word when shlex.quote could write it.
+        ("#import pipes\ntool ${pipes.quote(str($free)) or \"''\"}", set()),
+        ("#import shlex\ntool ${shlex.quote(str($free)) if $count else '-'}", set()),
+        ("#import shlex\ntool ${shlex.quote(str($free)) if $count else \"'it'\\\"'\\\"'s'\"}", set()),
+        (
+            "#import shlex\n#if $count\n#set $x = shlex.quote(str($free))\n#else\n#set $x = \"''\"\n#end if\ntool $x",
+            set(),
+        ),
+        # Where shlex.quote alone is not enough, neither is it with the literal.
+        ('#import shlex\ntool "${shlex.quote(str($free)) or "\'\'"}"', SHELL_INJECTION),
+        ("#import shlex\ntool '${shlex.quote(str($free)) or \"''\"}'", SHELL_INJECTION),
+        (
+            '#import shlex\nsh -c "tool ${shlex.quote(str($free)) or "\'\'"}"',
+            SHELL_INJECTION | {("nested-interpreter", "high")},
+        ),
+        # Text shlex.quote does not write: an open quote or substitution, a trailing backslash, two words.
+        ('#import shlex\ntool ${shlex.quote(str($free)) if $count else "\'"}', SHELL_INJECTION),
+        ('#import shlex\ntool ${shlex.quote(str($free)) if $count else "\'$("}', SHELL_INJECTION),
+        ("#import shlex\ntool ${shlex.quote(str($free)) if $count else '$('}", SHELL_INJECTION),
+        ("#import shlex\ntool ${shlex.quote(str($free)) if $count else 'x\\\\'}", SHELL_INJECTION),
+        ("#import shlex\ntool ${shlex.quote(str($free)) if $count else \"'a'b'\"}", SHELL_INJECTION),
+        ("#import shlex\ntool ${shlex.quote(str($free)) if $count else 'a b'}", SHELL_INJECTION),
+    ],
+)
+def test_shlex_quoted_value_with_literal_alternative(tmp_path, command, expected):
+    assert rules(review(tmp_path, command)) - {("option-injection", "low")} == expected
+
+
 @pytest.mark.parametrize(
     "command,expected",
     [

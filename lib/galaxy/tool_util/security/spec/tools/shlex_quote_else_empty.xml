@@ -1,0 +1,11 @@
+<tool id="spec_shlex_quote_else_empty" name="shlex.quote or an empty word" version="1.0" profile="24.0">
+    <description>writes a value through shlex.quote, or '' for an empty value</description>
+    <command><![CDATA[#import shlex
+printf '%s\n' ${ shlex.quote(str($word)) if str($word) else "''" } > '$out']]></command>
+    <inputs>
+        <param name="word" type="text"><sanitizer sanitize="false"/></param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -1529,6 +1529,100 @@ replace_that_adds_a_quote_breaks_escape:
       harm: true
       expect: {rejected: false, warns: [uncheckable-rewrites]}
 
+shlex_quote_or_empty_word:
+  doc: >-
+    `shlex.quote` writes any string as one shell word, `''` for an empty one, so `shlex.quote(v) or "''"` is one
+    word whichever operand `or` gives: `''` is a word `shlex.quote` writes itself.
+  tool: shlex_quote_or_empty.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, param: word}
+  green:
+    - inputs: {word: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+    - inputs: {word: "$(touch harm-marker) `touch harm-marker`"}
+      harm: true
+      expect: {rejected: false}
+    - inputs: {word: ""}
+      harm: true
+      expect: {rejected: false}
+
+shlex_quote_else_empty_word:
+  doc: The same holds when an `if` gives `''` in place of an empty value.
+  tool: shlex_quote_else_empty.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, param: word}
+  green:
+    - inputs: {word: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+    - inputs: {word: ""}
+      harm: true
+      expect: {rejected: false}
+
+shlex_quote_fallback_glued_to_option:
+  doc: >-
+    One word with `shlex.quote`'s quotes, or `''`, after the text of an option is still one word, written in the
+    template or joined to the option in Python.
+  tool: shlex_quote_fallback_glued.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection, param: word}
+  green:
+    - inputs: {word: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+    - inputs: {word: "x y;touch harm-marker"}
+      harm: true
+      expect: {rejected: false}
+
+shlex_quote_lone_quote_fallback:
+  doc: >-
+    A lone `'` is no word `shlex.quote` writes: it opens a string that the rest of the line ends up in. The review
+    no longer reads the value as quoted, so the check refuses a value with command characters, although
+    `shlex.quote` quotes them when the value is not empty.
+  tool: shlex_quote_lone_quote_fallback.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: text, param: word, checkable: true}
+  red:
+    - inputs: {word: "a;touch harm-marker"}
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'word' contains the characters [;]"]
+  green:
+    - inputs: {word: "reads.fq"}
+      harm: true
+      expect: {rejected: false}
+
+shlex_quote_backslash_fallback:
+  doc: >-
+    A word that ends in a backslash is no word `shlex.quote` writes either: the backslash escapes the character after
+    it. The review no longer reads the value as quoted, so the check refuses a value with command characters,
+    although `shlex.quote` quotes them when the value is not empty.
+  tool: shlex_quote_backslash_fallback.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: text, param: word, checkable: true}
+  red:
+    - inputs: {word: "a;touch harm-marker"}
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'word' contains the characters [;]"]
+  green:
+    - inputs: {word: "reads.fq"}
+      harm: true
+      expect: {rejected: false}
+
 resub_pattern_from_local:
   doc: A cleaning pattern kept in a `#set` local cleans as the literal does.
   tool: resub_pattern_local.xml
