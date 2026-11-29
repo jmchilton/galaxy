@@ -1,0 +1,16 @@
+<tool id="spec_sed_program_file_after_sandbox" name="sed program file before --sandbox" version="1.0" profile="24.0">
+    <description>runs a user's sed program from a configfile, with --sandbox after it</description>
+    <command><![CDATA[sed -r -f '$program_file' --sandbox '$input' > '$out']]></command>
+    <configfiles>
+        <configfile name="program_file">$program</configfile>
+    </configfiles>
+    <inputs>
+        <param name="input" type="data" format="txt"/>
+        <param name="program" type="text" area="true">
+            <sanitizer><valid initial="string.printable"><remove value="&apos;"/></valid></sanitizer>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

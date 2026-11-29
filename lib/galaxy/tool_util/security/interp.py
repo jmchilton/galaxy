@@ -181,6 +181,21 @@ def _template_chars(value: AV) -> charsets.Chars:
     return frozenset(chars) if value.nodes else charsets.PROBE
 
 
+def _namespace_key(node: Any, dotted: bool = False) -> str | None:
+    """The name a `$name` lookup reads in the namespace; with ``dotted``, also `$name.attr` and the like."""
+    if not (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in NAMESPACE_LOOKUPS
+        and len(node.args) > 1
+        and isinstance(node.args[1], ast.Constant)
+        and isinstance(node.args[1].value, str)
+    ):
+        return None
+    key = node.args[1].value
+    return key if dotted or "." not in key else None
+
+
 def _is_tool_path(node: Any) -> bool:
     """A path the tool controls: one of its configfiles, or its directory."""
     return isinstance(node, Special) and (node.path == "__tool_directory__" or node.path.startswith("configfile:"))
@@ -726,12 +741,15 @@ class TemplateAnalysis:
         location: str = "command",
         language: str = "shell",
         literal_rewrites: dict[int, str] | None = None,
+        sandbox: bool = False,
     ):
+        """``sandbox``: the template is a sed program that only a sed under --sandbox runs."""
         self.model = model
         self.template = template
         self.report = report
         self.location = location
         self.language = language
+        self.sandbox = sandbox
         # Calls (by id) of rewrites with literal text, see PythonAudit: a call this analysis does not
         # judge per job on every visit is a rewrite like any other.
         self.literal_rewrites = literal_rewrites or {}
@@ -742,6 +760,11 @@ class TemplateAnalysis:
         self.events: set[shell.Event] = set()
         # configfile name -> commands that take it as an argument
         self.readers: dict[str, set[str]] = {}
+        # configfile name -> whether every place the template writes its path is the program file of a sed
+        # under --sandbox (shell.Context.sandboxed_file), and the `$name` placeholders (by id) it was written by.
+        self._sandboxed: dict[str, bool] = {}
+        self._placed: dict[str, set[int]] = {}
+        self._placeholder: tuple[int, str] | None = None  # the `$name` placeholder being written: id, name
         # Input datasets whose paths a command substitution may read, by the key the shell lexer gets.
         self._substitution_datasets: dict[str, tuple[Data, ...]] = {}
         self._capture: list[list[AV]] = []
@@ -1370,7 +1393,13 @@ class TemplateAnalysis:
                 self.ev(node, env)
                 return states
         datasets = self._dataset_path(node, env) if node is not None and self.language == "shell" else ()
-        return self.write_value(self.ev(node, env), raw_expr, states, env, datasets)
+        outer = self._placeholder
+        name = _namespace_key(node)
+        self._placeholder = (id(node), name) if name is not None and not self._capture else None
+        try:
+            return self.write_value(self.ev(node, env), raw_expr, states, env, datasets)
+        finally:
+            self._placeholder = outer
 
     def _returns_value(self, name: str) -> bool:
         """A helper with `#return value` is a function: its result is written, not what it wrote."""
@@ -1391,6 +1420,10 @@ class TemplateAnalysis:
         if text.tainted:
             self._record_write(text)
         if self._capture:
+            for node in value.nodes:
+                if isinstance(node, Special) and node.path.startswith("configfile:"):
+                    # Captured text can be changed before it is written, the --sandbox before the path too.
+                    self._sandboxed[node.path[len("configfile:") :]] = False
             self._capture[-1].append(text)
             return states
         if text.alts:
@@ -1503,16 +1536,69 @@ class TemplateAnalysis:
         # In sh only double quotes treat a backslash as an escape.
         return self.language != "sh" or quote == '"'
 
+    def sandboxed(self, name: str) -> bool:
+        """Whether the template only ever writes the path of configfile ``name`` as the program file of a sed
+        under --sandbox.
+
+        The analysis follows values, and a value made from the path (``str()``, a method, a format, a capture)
+        no longer is it: so every mention of the name in the template must be a `$name` placeholder that the
+        analysis saw written there, and the template must look nothing up by a computed name.
+        """
+        if not self._sandboxed.get(name) or any(
+            f.rule == "template-reflection" and f.location == self.location for f in self.report.findings
+        ):
+            return False
+        placed = self._placed.get(name, set())
+        methods = [self.template.main, *self.template.helpers.values()]
+        statements: list[ast.AST] = [*self.template.imports, *self.template.attrs]
+        statements += [node for m in methods for node in (*m.body, *m.defaults.values(), *m.at_definition)]
+        # The literal text a template writes, how it wrote each placeholder and the names it looks up are no
+        # mention of a name; any other string can be one (`getVar('name')`).
+        written: set[int] = set()
+        for statement in statements:
+            for node in ast.walk(statement):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "write":
+                    written.update(id(arg) for arg in node.args)
+                elif isinstance(node, ast.keyword) and node.arg == "rawExpr":
+                    written.add(id(node.value))
+                elif isinstance(node, ast.Call) and _namespace_key(node, dotted=True) is not None:
+                    written.add(id(node.args[1]))
+        word = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)")
+        for statement in statements:
+            for node in ast.walk(statement):
+                key = _namespace_key(node, dotted=True)
+                if key is not None and key.split(".")[0] == name and id(node) not in placed:
+                    return False
+                if (
+                    isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)
+                    and id(node) not in written
+                    and word.search(node.value)
+                ):
+                    return False
+        return True
+
     def note_reader(self, value: AV, context: shell.Context) -> None:
+        names = [
+            node.path[len("configfile:") :]
+            for node in value.nodes
+            if isinstance(node, Special) and node.path.startswith("configfile:")
+        ]
+        for name in names:
+            # Any other place of its path, on any path through the template, can hand the file to a command
+            # that runs it without the sandbox.
+            placeholder = self._placeholder if self._placeholder and self._placeholder[1] == name else None
+            self._sandboxed[name] = self._sandboxed.get(name, True) and context.sandboxed_file and bool(placeholder)
+            if placeholder:
+                self._placed.setdefault(name, set()).add(placeholder[0])
         # `Rscript '$script'`, `R --vanilla < '$script'`, `awk -f '$script'`: the program the command runs.
         if not (context.cmd and (context.first_arg or context.role in ("stdin", "scriptfile"))):
             return
         if context.cmd in shell.PROGRAM_IS_ARGUMENT and context.role != "scriptfile":
             # awk and sed take their program as an argument or with -f: any other file is data.
             return
-        for node in value.nodes:
-            if isinstance(node, Special) and node.path.startswith("configfile:"):
-                self.readers.setdefault(node.path[len("configfile:") :], set()).add(context.cmd)
+        for name in names:
+            self.readers.setdefault(name, set()).add(context.cmd)
 
     def judge_shell(
         self,
@@ -1644,6 +1730,9 @@ class TemplateAnalysis:
         ``fstring``: the string is a Python f-string.
         ``command``: the string is a command a shell runs (``os.system('...')``), the value's place in it.
         ``raw_string``: the string is a raw Python string, where a backslash escapes nothing."""
+        if self.sandbox:
+            # As for a sed -e program after --sandbox: GNU sed refuses e, r, w and the e and w flags of s.
+            return
         chars = text.chars
         if fstring and "{" in chars:
             # {...} in an f-string is an expression; with parentheses it can call anything. json.dumps() and

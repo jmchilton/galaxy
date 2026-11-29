@@ -106,6 +106,28 @@ _INLINE_CODE: dict[str, Callable[[str], Any]] = {
 }
 
 
+# A word the shell writes as it is, with nothing it expands.
+_PLAIN_WORD = re.compile(r"^[A-Za-z0-9_./:=+,%@-]+$")
+
+
+def _sed_line_length(text: str) -> bool:
+    """Whether the sed option takes the next word as its line length (``-l``, ``-nl``, ``--line-length``).
+
+    GNU sed reads that word as a number without checking it, even when it is ``--sandbox``.
+    """
+    if text.startswith("--"):
+        return len(text) > 2 and "--line-length".startswith(text)
+    if not text.startswith("-"):
+        return False
+    for i, c in enumerate(text[1:], 1):
+        if c in "ief":
+            # The rest of the word is the suffix of -i, or the program or file of -e and -f.
+            return False
+        if c == "l":
+            return i == len(text) - 1
+    return False
+
+
 def language_of(command: str) -> str | None:
     """The language of the program an interpreter command runs; None for other commands."""
     return "python" if _PYTHON.match(command) else INTERPRETERS.get(command)
@@ -139,6 +161,9 @@ class Frame(NamedTuple):
     lead: bool = False  # the current word began with a placeholder
     has_args: bool = False  # the command already has an argument that is not an option
     after_option: bool = False  # the previous word was an option, so this word may be its value
+    # The previous word held a value or an expansion, or was an option that takes this word: it can be empty,
+    # or an option that takes this word.
+    after_value: bool = False
     stdin: bool = False  # a shell data is piped into, whose arguments have not yet given it a script
     tool_path: bool = False  # every value in the current word is a path the tool controls, from its start
     # In a command substitution: (dataset, reader) whose content the current pipeline passes on, and
@@ -186,6 +211,9 @@ class Context:
     # (`env A=$x cmd`), where more words can be assignments or the command.
     assign: str = ""
     call: bool = False  # in the parentheses of a word that is not the command word (Frame.call)
+    # The word names the program file of a sed under --sandbox: GNU sed compiles the program of each -f as
+    # it reads its options, so only a --sandbox before the -f covers it.
+    sandboxed_file: bool = False
 
     def describe(self) -> str:
         where = {
@@ -318,6 +346,9 @@ class _Lexer:
                 self.shell_argument(text, dynamic, tool_path)
             if not dynamic:
                 self.end_argument(text)
+        # An expansion, a pattern, or an option the shell unquoted (`"-l"`, which reads as a program here).
+        plain = _PLAIN_WORD.match(text) and not _sed_line_length(text)
+        self.set(after_value=role != "cmd" and (dynamic or not plain))
 
     def end_command_word(self, text: str, dynamic: bool) -> None:
         f = self.top
@@ -338,7 +369,9 @@ class _Lexer:
         if name in WRAPPERS:
             self.set(wrapper=True)
             return
-        self.set(cmd=name, wrapper=False, wrapped=f.wrapper, has_args=False, sandbox=False, stdin=stdin)
+        self.set(
+            cmd=name, wrapper=False, wrapped=f.wrapper, has_args=False, sandbox=False, stdin=stdin, after_value=False
+        )
         if name == "eval":
             self.set(code_all="sh")
         elif name in _AWK:
@@ -382,7 +415,10 @@ class _Lexer:
                 self.set(expect="code:sed", script="")
             elif text in ("-f", "--file"):
                 self.set(expect="scriptfile", script="")
-            elif text == "--sandbox":
+            elif _sed_line_length(text):
+                self.set(expect="optarg")
+            elif text == "--sandbox" and not self.top.after_value:
+                # A value before it can be empty, or `-l`, which would take --sandbox as its number.
                 self.set(sandbox=True)
         elif cmd == "find" and text in ("-exec", "-execdir", "-ok", "-okdir"):
             # What follows is a command of its own.
@@ -434,6 +470,7 @@ class _Lexer:
             code_all="",
             has_args=False,
             after_option=False,
+            after_value=False,
             sandbox=False,
             no_lines=False,
             operands=False,
@@ -660,6 +697,7 @@ class _Lexer:
             sandbox,
             assign,
             f.call,
+            role == "scriptfile" and f.cmd in _SED and f.sandbox,
         )
 
 

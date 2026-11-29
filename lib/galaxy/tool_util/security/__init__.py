@@ -218,6 +218,7 @@ def _analyse(
     model: Model,
     report: Report,
     names: dict[str, tuple[set[str], set[str]]],
+    sandbox: bool = False,
 ) -> TemplateAnalysis | None:
     template = _compile(_include_templates(source, location, model, report), location, report, model)
     if template is None:
@@ -227,7 +228,7 @@ def _analyse(
     names[location] = (audit.names, audit.job_parameter_names())
     for name in sorted(unresolved_names(template, model, audit.assigned | audit.stored_keys, audit.namespace_reads)):
         report.unanalyzed.append(f"{location}: ${name} is not a tool input, its value was not followed")
-    analysis = TemplateAnalysis(model, template, report, location, language, audit.literal_rewrites)
+    analysis = TemplateAnalysis(model, template, report, location, language, audit.literal_rewrites, sandbox)
     try:
         analysis.run()
     except RecursionError:
@@ -269,19 +270,21 @@ def review_tool_source(
         keeps_undeclared_job_parameters = _keeps_undeclared_job_parameters(tool_source)
     model = build_model(tool_source, template_job_parameters, keeps_undeclared_job_parameters)
     readers: dict[str, set[str]] = {}
+    command_analysis: TemplateAnalysis | None = None
     # The names each template mentions, and those it looks up where a job parameter can answer.
     names: dict[str, tuple[set[str], set[str]]] = {}
 
     command = tool_source.parse_command()
     if command:
-        analysis = _analyse(command, "command", "shell", model, report, names)
-        if analysis is not None:
-            audit_shell_events(analysis.events, report, "command")
-            readers = analysis.readers
+        command_analysis = _analyse(command, "command", "shell", model, report, names)
+        if command_analysis is not None:
+            audit_shell_events(command_analysis.events, report, "command")
+            readers = command_analysis.readers
     for name, content in model.configfiles.items():
         reader = sorted(readers.get(name, ()))
         language = configfile_language(content, reader[0] if reader else None)
         location = f"configfile:{name}"
+        sandbox = language == "sed" and _sandboxed(name, tool_source, command_analysis, report)
         if language == "sh" and not _HEREDOC.search(content):
             # A shell script is read like the command, with its quoting and nested programs. The
             # body of a here-document is not shell code, and a quote in it would throw the rest
@@ -290,7 +293,7 @@ def review_tool_source(
             if analysis is not None:
                 audit_shell_events(analysis.events, report, location)
         else:
-            _analyse(content, location, language, model, report, names)
+            _analyse(content, location, language, model, report, names, sandbox)
 
     _mark_unchecked_locations(report)
     for location, reason in report.unchecked_locations.items():
@@ -301,6 +304,28 @@ def review_tool_source(
             reads.extend(ref for ref in model.sources(frozenset(mentioned), frozenset(looked_up)) if ref not in reads)
     audit_tool(tool_source, report)
     return report
+
+
+# What looks a template variable up by a name it computes.
+_REFLECTION = re.compile(r"getVar|hasVar|varExists|searchList|\b(vars|locals|globals|getattr)\b")
+
+
+def _sandboxed(name: str, tool_source: ToolSource, command: TemplateAnalysis | None, report: Report) -> bool:
+    """Whether configfile ``name`` is a sed program that only a sed under --sandbox runs.
+
+    The command must only ever write its path as the program file of such a sed, and was analysed in full.
+    No other template may name it (another configfile, an environment variable), and Galaxy must not also
+    write it under a name of the tool's choosing (``filename``).
+    """
+    if command is None or not command.sandboxed(name):
+        return False
+    if any(note.startswith("command: ") for note in report.unanalyzed):
+        return False
+    others = [c.content or "" for c in tool_source.parse_template_configfiles() if c.name != name]
+    others += [env.get("template") or "" for env in tool_source.parse_environment_variables()]
+    if any(_REFLECTION.search(text) or re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text) for text in others):
+        return False
+    return not any(c.name == name and c.filename for c in tool_source.parse_template_configfiles())
 
 
 def _mark_unchecked_locations(report: Report) -> None:

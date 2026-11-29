@@ -792,13 +792,101 @@ def test_utf8_bytes_of_a_value_keep_it_checkable(tmp_path, codec):
     [
         ("sed -e '$free' '$input'", True),
         ("sed --sandbox -e '$free' '$input'", False),
-        # GNU sed reads every option before it runs, but the review only knows the options before the program.
+        # GNU sed compiles each -e or -f program as it reaches it: --sandbox covers only the programs after it.
         ("sed -e '$free' --sandbox '$input'", True),
+        ("sed -l --sandbox -e '$free' '$input'", True),
     ],
 )
 def test_sandboxed_sed_program_runs_nothing(tmp_path, command, expected):
     rules = {f.rule for f in review(tmp_path, command.replace("$free", "$letters")).findings}
     assert ("nested-interpreter" in rules) is expected
+
+
+SED_PROGRAM = CONFIG.format("$free")
+OTHER_NAMES_IT = '<configfile name="other">sed -f $script</configfile>'
+# The flag is dropped from the captured text of the helper.
+CAPTURED_REWRITE = (
+    "#def f()\nsed --sandbox -f '$script' '$input'#slurp\n#end def\n#set $x = $f()\n"
+    '$f() && ${x.replace("--sandbox", "")}'
+)
+COMPUTED_LOOKUP = """<configfile name="other">sed -f ${getVar("scr" + "ipt")}</configfile>"""
+
+
+@pytest.mark.parametrize(
+    "command,configfiles,expected",
+    [
+        ("sed --sandbox -f '$script' '$input'", SED_PROGRAM, False),
+        ("gsed -n --sandbox -s -i --file '$script' '$input'", SED_PROGRAM, False),
+        ("#for $i in range(2)\nsed --sandbox -f '$script' '$input'\n#end for", SED_PROGRAM, False),
+        ("sed -f '$script' '$input'", SED_PROGRAM, True),
+        ("sed -f '$script' --sandbox '$input'", SED_PROGRAM, True),
+        ("sed -f '$script' --sandbox -f '$script' '$input'", SED_PROGRAM, True),
+        ("sed --sandbox -f '$script' '$input' | sed -f '$script'", SED_PROGRAM, True),
+        ("sed --sandbox p '$input' | sed -f '$script'", SED_PROGRAM, True),
+        (
+            "#if $count\nsed --sandbox -f '$script' '$input'\n#else\nsed -f '$script' '$input'\n#end if",
+            SED_PROGRAM,
+            True,
+        ),
+        ("sed\n#if $count\n--sandbox\n#end if\n-f '$script' '$input'", SED_PROGRAM, True),
+        # Any other place of the path can hand the file to a command that runs it without the sandbox.
+        ("sed --sandbox -f '$script' '$input' && tool --program '$script'", SED_PROGRAM, True),
+        ("sed --sandbox -f '$script' '$input' && bash '$other'", SED_PROGRAM + OTHER_NAMES_IT, True),
+        ("sed --sandbox -f '$script' '$input' && bash '$other'", SED_PROGRAM + COMPUTED_LOOKUP, True),
+        # A value made from the path is no longer the path the analysis follows.
+        *(
+            (f"sed --sandbox -f '$script' '$input'; bash '{path}'", SED_PROGRAM, True)
+            for path in (
+                "${str($script)}",
+                "$script.strip()",
+                '${"%s" % $script}',
+                '$getVar("script")',
+                '$getVar("scr" + "ipt")',
+            )
+        ),
+        ("#set $p = $script\nsed --sandbox -f '$p' '$input'", SED_PROGRAM, True),
+        (
+            "#def f()\nbash '$script'#slurp\n#end def\n#set $x = $f()\nsed --sandbox -f '$script' '$input'; $x",
+            SED_PROGRAM,
+            True,
+        ),
+        (
+            "sed --sandbox -f '$script' '$input'",
+            SED_PROGRAM.replace('name="script"', 'name="script" filename="p.sed"'),
+            True,
+        ),
+        # GNU sed takes the word after -l as its line length unchecked, --sandbox too; a value can be -l or empty.
+        ("sed -l --sandbox -f '$script' '$input'", SED_PROGRAM, True),
+        ("sed -nl --sandbox -f '$script' '$input'", SED_PROGRAM, True),
+        ("sed --line --sandbox -f '$script' '$input'", SED_PROGRAM, True),
+        ("sed -l $count --sandbox -f '$script' '$input'", SED_PROGRAM, True),
+        ("sed $choice --sandbox -f '$script' '$input'", SED_PROGRAM, True),
+        *(
+            (f"{sed} --sandbox -f '$script' '$input'", SED_PROGRAM, True)
+            for sed in (
+                'sed "-l"',
+                "sed $'-l'",
+                "sed {-l,}",
+                "L=-l; sed \\$L",
+                "sed \\${L:--l}",
+                "sed \\$(cat '$input')",
+                "sed `cat '$input'`",
+            )
+        ),
+        (CAPTURED_REWRITE, SED_PROGRAM, True),
+        ("sed -l 5 -n --line-length=9 --sandbox -f '$script' '$input'", SED_PROGRAM, False),
+    ],
+)
+def test_sandboxed_sed_program_file_runs_nothing(tmp_path, command, configfiles, expected):
+    report = review(tmp_path, command, configfiles)
+    severities = {f.severity for f in report.findings if f.location == "configfile:script"}
+    assert (HIGH in severities) is expected
+
+
+def test_sed_program_file_an_environment_variable_names_runs_unsandboxed(tmp_path):
+    extra = '<environment_variables><environment_variable name="PROG">$script</environment_variable></environment_variables>'
+    report = review(tmp_path, "sed --sandbox -f '$script' '$input' && bash \"\\$PROG\"", SED_PROGRAM, extra=extra)
+    assert HIGH in {f.severity for f in report.findings if f.location == "configfile:script"}
 
 
 @pytest.mark.parametrize("command", ["sed -e 's/x/$sq/' '$input'", "sh -c 'echo $sq'"])

@@ -744,6 +744,97 @@ sed_program:
       harm: true
       expect: {rejected: false}
 
+sed_sandbox_program_file:
+  doc: >-
+    With `--sandbox`, GNU sed refuses a program that has e, r, R, w or W, or the e or w flag of s, before it
+    runs any of it; that holds for a program read with `-f` from a configfile as for one given with `-e`. A sed
+    without `--sandbox` fails on the unknown option.
+  tool: sed_sandbox_program_file.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: configfile-injection, param: program}
+  green:
+    - inputs: {program: "s/x/y/g"}
+      datasets: {input: {}}
+      harm: true
+      expect: {rejected: false}
+    - doc: The e command is refused by `--sandbox`; sed fails and runs nothing.
+      inputs: {program: "1e touch harm-marker"}
+      datasets: {input: {}}
+      expect: {rejected: false}
+    - inputs: {program: "s/x/y/w harm-marker"}
+      datasets: {input: {}}
+      expect: {rejected: false}
+
+sed_program_file_after_sandbox:
+  doc: >-
+    GNU sed compiles the program of each `-e` or `-f` as it reaches it among its options, so a `--sandbox` after
+    the `-f` leaves that program free to run commands.
+  tool: sed_program_file_after_sandbox.xml
+  code: configfile-injection
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, severity: high, location: "configfile:program_file", param: program}
+  red:
+    - inputs: {program: "p;1e touch harm-marker"}
+      datasets: {input: {}}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'program' contains the characters [;]"]
+  green:
+    - inputs: {program: "s/x/y/g"}
+      datasets: {input: {}}
+      harm: true
+      expect: {rejected: false}
+
+sed_program_file:
+  doc: A sed program read with `-f` from a configfile, without `--sandbox`, can run shell commands (`e`, GNU sed).
+  tool: sed_program_file.xml
+  code: configfile-injection
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, severity: high, location: "configfile:program_file", param: program}
+  red:
+    - inputs: {program: "p;1e touch harm-marker"}
+      datasets: {input: {}}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'program' contains the characters [;]"]
+  green:
+    - inputs: {program: "s/x/y/g"}
+      datasets: {input: {}}
+      harm: true
+      expect: {rejected: false}
+
+sed_sandbox_program_file_second_reader:
+  doc: >-
+    A program file counts as sandboxed only when every command that reads it is a sed with `--sandbox` before
+    its `-f`: here a second sed runs the same file without it.
+  tool: sed_sandbox_program_file_second_reader.xml
+  code: configfile-injection
+  review:
+    serious_rules: [configfile-injection]
+    findings:
+      - {rule: configfile-injection, severity: high, location: "configfile:program_file", param: program}
+  red:
+    - doc: The first sed refuses the program; the second runs it.
+      inputs: {program: "p;1e touch harm-marker"}
+      datasets: {input: {}}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'program' contains the characters [;]"]
+  green:
+    - inputs: {program: "s/x/y/g"}
+      datasets: {input: {}}
+      harm: true
+      expect: {rejected: false}
+
 configfile_python:
   doc: A value in a string of a Python configfile can end the string and add Python code.
   tool: configfile_python.xml

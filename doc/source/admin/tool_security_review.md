@@ -1424,6 +1424,90 @@ inputs:
 
 A value is written into a configfile that a script runs and can end its string and add code.
 
+#### sed_program_file_after_sandbox
+
+GNU sed compiles the program of each `-e` or `-f` as it reaches it among its options, so a `--sandbox` after the `-f` leaves that program free to run commands.
+
+Tool `sed_program_file_after_sandbox.xml`:
+
+```
+sed -r -f '$program_file' --sandbox '$input' > '$out'
+```
+
+Refused
+
+```
+inputs:
+  program: p;1e touch harm-marker
+datasets:
+  input: {}
+```
+
+Runs
+
+```
+inputs:
+  program: s/x/y/g
+datasets:
+  input: {}
+```
+
+#### sed_program_file
+
+A sed program read with `-f` from a configfile, without `--sandbox`, can run shell commands (`e`, GNU sed).
+
+Tool `sed_program_file.xml`:
+
+```
+sed -r -f '$program_file' '$input' > '$out'
+```
+
+Refused
+
+```
+inputs:
+  program: p;1e touch harm-marker
+datasets:
+  input: {}
+```
+
+Runs
+
+```
+inputs:
+  program: s/x/y/g
+datasets:
+  input: {}
+```
+
+#### sed_sandbox_program_file_second_reader
+
+A program file counts as sandboxed only when every command that reads it is a sed with `--sandbox` before its `-f`: here a second sed runs the same file without it.
+
+Tool `sed_sandbox_program_file_second_reader.xml`:
+
+```
+sed --sandbox -n -f '$program_file' '$input' > '$out'; sed -r -f '$program_file' '$input' >> '$out'
+```
+
+Refused: The first sed refuses the program; the second runs it.
+
+```
+inputs:
+  program: p;1e touch harm-marker
+datasets:
+  input: {}
+```
+
+Runs
+
+```
+inputs:
+  program: s/x/y/g
+datasets:
+  input: {}
+```
+
 #### configfile_python
 
 A value in a string of a Python configfile can end the string and add Python code.
@@ -3887,6 +3971,43 @@ Runs
 ```
 user:
   email: a';touch harm-marker;'
+```
+
+#### sed_sandbox_program_file
+
+With `--sandbox`, GNU sed refuses a program that has e, r, R, w or W, or the e or w flag of s, before it runs any of it; that holds for a program read with `-f` from a configfile as for one given with `-e`. A sed without `--sandbox` fails on the unknown option.
+
+Tool `sed_sandbox_program_file.xml`:
+
+```
+sed --sandbox -r -f '$program_file' '$input' > '$out'
+```
+
+Runs
+
+```
+inputs:
+  program: s/x/y/g
+datasets:
+  input: {}
+```
+
+Runs: The e command is refused by `--sandbox`; sed fails and runs nothing.
+
+```
+inputs:
+  program: 1e touch harm-marker
+datasets:
+  input: {}
+```
+
+Runs
+
+```
+inputs:
+  program: s/x/y/w harm-marker
+datasets:
+  input: {}
 ```
 
 #### repr_python_literal
