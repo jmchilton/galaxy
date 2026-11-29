@@ -1411,16 +1411,28 @@ def test_walk_refuses_hidden_and_bundled_keys(tmp_path: Path, caplog: pytest.Log
     assert len([r for r in caplog.records if r.levelno >= logging.ERROR]) == 3
 
 
-def test_walk_loads_nothing_from_lost_and_found(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_walk_skips_lost_and_found_quietly(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     doc = security_doc(QUOTE_LABEL)
-    plain = write_collection(tmp_path / "plain", {LOCAL_PROBE: doc})
-    root = write_collection(tmp_path / "c", {LOCAL_PROBE: doc, "_lost_and_found/patch_probe/1.0+galaxy0.yml": doc})
-    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+    kept = {LOCAL_PROBE: doc, f"{SHED_PROBE}.yml": doc, "_lost_and_foundx/repo_a/patch_probe/1.0.yml": doc}
+    plain = write_collection(tmp_path / "plain", kept)
+    lost = {
+        "_lost_and_found/patch_probe/1.0+galaxy0.yml": doc,
+        "_lost_and_found/owner1/repo_a/patch_probe/1.0+galaxy0.yml": doc,
+        # A shed key's depth: walked as an owner, this would load as ("_lost_and_found", "repo_a", ...).
+        "_lost_and_found/repo_a/patch_probe/1.0.yml": doc,
+        "_lost_and_found/stray.yml": doc,
+    }
+    root = write_collection(tmp_path / "c", {**kept, **lost})
+    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
         db = load_db(root)
+    assert not caplog.records
     assert db.digest_for(LOCAL_KEY) is not None
+    assert db.digest_for(SHED_KEY) is not None
+    assert db.digest_for(("_lost_and_foundx", "repo_a", "patch_probe", "1.0")) is not None
     assert db.digest_for(("_lost_and_found", "patch_probe", "1.0+galaxy0")) is None
-    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
-    assert len(errors) == 1 and "_lost_and_found" in errors[0] and "wrong depth" in errors[0]
+    assert db.digest_for(("_lost_and_found", "repo_a", "patch_probe", "1.0")) is None
+    (collection,) = db.collections
+    assert not [p for p in collection.paths() if p.startswith("patches/_lost_and_found/")]
     summary = db.collections_summary().collections[0]
     assert summary.digest == load_db(plain).collections_summary().collections[0].digest
 

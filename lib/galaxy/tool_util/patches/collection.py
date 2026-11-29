@@ -22,6 +22,7 @@ from .keys import (
     is_shed_key,
     is_valid_segment,
     LOCAL,
+    LOST_AND_FOUND,
     PatchKey,
 )
 from .model import (
@@ -205,6 +206,8 @@ class PatchCollection:
         for owner in self._dirs(patches):
             if owner.name == LOCAL:
                 self._walk_local(owner)
+            elif owner.name == LOST_AND_FOUND:
+                log.debug("tool patches: %s: skipping %s", self.name, os.path.relpath(owner.path, self.root))
             elif (owner_name := self._segment(owner)) is not None:
                 self._walk_shed_owner(owner_name, owner)
 
