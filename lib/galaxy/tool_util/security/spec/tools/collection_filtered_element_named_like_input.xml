@@ -1,0 +1,18 @@
+<tool id="spec_collection_filtered_element_named_like_input" name="Filtered collection element named like an input" version="1.0" profile="24.0">
+    <description>writes a static element of a filtered output collection that has the name of an input</description>
+    <command><![CDATA[echo '$reverse' > '$out']]></command>
+    <inputs>
+        <param name="word" type="text" value="a"/>
+        <param name="reverse" type="text" value="r">
+            <sanitizer sanitize="false"/>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+        <collection name="pair" type="paired">
+            <filter>word == "x"</filter>
+            <data name="forward" format="txt"/>
+            <data name="reverse" format="txt"/>
+        </collection>
+    </outputs>
+</tool>

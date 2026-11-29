@@ -1,0 +1,14 @@
+<tool id="spec_collection_paired_static_elements" name="Elements of a paired output collection" version="1.0" profile="24.0">
+    <description>writes the static elements of a paired output collection, unquoted and in single quotes</description>
+    <command><![CDATA[sed 'n;d' '$input1' > $forward && sed '1d' '$input1' > '$reverse' && cp '$input1' '$out']]></command>
+    <inputs>
+        <param name="input1" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+        <collection name="pair" type="paired">
+            <data name="forward" format="txt"/>
+            <data name="reverse" format="txt"/>
+        </collection>
+    </outputs>
+</tool>

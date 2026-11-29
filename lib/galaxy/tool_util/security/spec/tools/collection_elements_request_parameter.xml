@@ -1,0 +1,15 @@
+<tool id="spec_collection_elements_request_parameter" name="Collection elements in a tool that keeps all its job parameters" version="1.0" profile="24.0">
+    <description>writes a request parameter into a static element of an output collection</description>
+    <options sanitize="False"/>
+    <command><![CDATA[echo '$organism' > '$forward' && echo b > '$reverse' && echo c > '$out']]></command>
+    <inputs check_values="false">
+        <param name="word" type="text" value="a"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+        <collection name="pair" type="paired">
+            <data name="forward" format="txt"/>
+            <data name="reverse" format="txt"/>
+        </collection>
+    </outputs>
+</tool>

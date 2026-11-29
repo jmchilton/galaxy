@@ -1111,6 +1111,127 @@ inputs:
   organism: Homo sapiens
 ```
 
+#### collection_elements_request_parameter
+
+In a tool that keeps all its job parameters, Galaxy binds the elements of an output collection after the request parameters: a request parameter named like an element does not replace its path. One no element is named after is still the request parameter.
+
+Tool `collection_elements_request_parameter.xml`:
+
+```
+echo '$organism' > '$forward' && echo b > '$reverse' && echo c > '$out'
+```
+
+Refused
+
+```
+inputs:
+  word: a
+  organism: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: a
+  organism: Homo sapiens
+  forward: a';touch harm-marker;'
+```
+
+#### collection_filtered_element_named_like_input
+
+Galaxy creates no output collection whose filter fails, and binds none of its elements: an element named like an input is then the input.
+
+Tool `collection_filtered_element_named_like_input.xml`:
+
+```
+echo '$reverse' > '$out'
+```
+
+Refused
+
+```
+inputs:
+  word: a
+  reverse: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: a
+  reverse: r
+```
+
+Runs: Where the filter passes, the element is the path of its dataset.
+
+```
+inputs:
+  word: x
+  reverse: a';touch harm-marker;'
+```
+
+#### collection_filtered_request_parameter
+
+In a tool that keeps all its job parameters, an element of an output collection whose filter fails is the request parameter of that name.
+
+Tool `collection_filtered_request_parameter.xml`:
+
+```
+echo '$forward' > '$out'
+```
+
+Refused
+
+```
+inputs:
+  word: a
+  forward: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: a
+  forward: b
+```
+
+Runs: Where the filter passes, the element is the path of its dataset.
+
+```
+inputs:
+  word: x
+  forward: a';touch harm-marker;'
+```
+
+#### collection_discovered_request_parameter
+
+The elements of an output collection that Galaxy discovers after the job ran bind no name in its templates: a name like one of them is a request parameter.
+
+Tool `collection_discovered_request_parameter.xml`:
+
+```
+mkdir -p split && echo '$first' > split/first.txt && echo c > '$out'
+```
+
+Refused
+
+```
+inputs:
+  word: a
+  first: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: a
+  first: b
+```
+
 #### getvar_self
 
 `$self.getVar("name")` is the template object's getVar, as `$getVar("name")` is: it reads the input of that name, here written past its sanitizer.
@@ -4232,6 +4353,96 @@ inputs:
   word: a
   __galaxy_url__: a';touch harm-marker;'
   organism: a';touch harm-marker;'
+```
+
+#### collection_paired_static_elements
+
+Galaxy binds the name of each `<data>` of an output `<collection>` to the path of that element, as it does for an output `<data>`: a path Galaxy chose, which needs no quotes.
+
+Tool `collection_paired_static_elements.xml`:
+
+```
+sed 'n;d' '$input1' > $forward && sed '1d' '$input1' > '$reverse' && cp '$input1' '$out'
+```
+
+Runs
+
+```
+datasets:
+  input1:
+    content: 'a
+
+      b
+
+      '
+```
+
+Runs: The paths pass the check of every value the review reads.
+
+```
+datasets:
+  input1:
+    content: 'a
+
+      b
+
+      '
+config:
+  mode: enforce_all
+```
+
+#### collection_list_static_elements
+
+The static elements of a list output collection are the paths of those elements too.
+
+Tool `collection_list_static_elements.xml`:
+
+```
+cp '$input1' $one && cp '$input1' "$two" && cp '$input1' '$out'
+```
+
+Runs
+
+```
+datasets:
+  input1:
+    content: 'a
+
+      '
+```
+
+Runs: The paths pass the check of every value the review reads.
+
+```
+datasets:
+  input1:
+    content: 'a
+
+      '
+config:
+  mode: enforce_all
+```
+
+#### collection_element_named_like_input
+
+Galaxy binds the elements of an output collection after the tool's inputs: an element named like an input is the element's path.
+
+Tool `collection_element_named_like_input.xml`:
+
+```
+cp '$input1' '$forward' && cp '$input1' '$reverse' && cp '$input1' '$out'
+```
+
+Runs
+
+```
+inputs:
+  reverse: a';touch harm-marker;'
+datasets:
+  input1:
+    content: 'a
+
+      '
 ```
 
 #### getvar_self_sanitized

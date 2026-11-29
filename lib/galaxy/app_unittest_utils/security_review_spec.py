@@ -24,8 +24,13 @@ from galaxy.job_execution.compute_environment import (
     ComputeEnvironment,
     SimpleComputeEnvironment,
 )
+from galaxy.model.dataset_collections.registry import DATASET_COLLECTION_TYPES_REGISTRY
 from galaxy.structured_app import MinimalToolApp
 from galaxy.tool_util.parser import get_tool_source
+from galaxy.tool_util.parser.output_objects import (
+    ToolOutputBase,
+    ToolOutputCollection,
+)
 from galaxy.tool_util.security.codes import RefusalCode
 from galaxy.tool_util.security.spec import (
     CollectionContext,
@@ -43,6 +48,7 @@ from galaxy.tools.evaluation import (
     PartialToolEvaluator,
     ToolEvaluator,
 )
+from galaxy.tools.execution_helpers import filter_output
 from galaxy.tools.security_review import (
     OFF,
     ToolInputRejected,
@@ -198,27 +204,71 @@ class SpecJobRunner:
             hda = self._hda(dataset, history, user)
             state[name] = hda
             job.add_input_dataset(name, hda)
+        input_collections = {}
         for name, collection in job_case.collections.items():
             hdca = self._hdca(collection, history, user)
             state[name] = hdca
+            input_collections[name] = hdca
             job.add_input_dataset_collection(name, hdca)
         for name, output in self.tool.outputs.items():
-            hda = model.HistoryDatasetAssociation(
-                name=name,
-                extension=getattr(output, "format", None) or "txt",
-                history=history,
-                create_dataset=True,
-                sa_session=session,
-            )
-            hda.dataset.external_filename = os.path.join(working_directory, f"{name}.out")
-            session.add(hda)
-            job.add_output_dataset(name, hda)
+            if filter_output(self.tool, output, state):
+                # Galaxy creates no output whose filter fails.
+                continue
+            if isinstance(output, ToolOutputCollection):
+                hdca = self._output_hdca(job, output, input_collections, history, working_directory)
+                job.add_output_dataset_collection(name, hdca)
+            else:
+                job.add_output_dataset(name, self._output_hda(name, output, history, working_directory))
         session.flush()
         for name, value in self.tool.params_to_strings(state, self.app).items():
             job.add_parameter(name, value)
         session.add(job)
         session.flush()
         return job
+
+    def _output_hda(
+        self, name: str, output: ToolOutputBase, history: model.History, working_directory: str
+    ) -> model.HistoryDatasetAssociation:
+        session = self.app.model.session
+        hda = model.HistoryDatasetAssociation(
+            name=name,
+            extension=getattr(output, "format", None) or "txt",
+            history=history,
+            create_dataset=True,
+            sa_session=session,
+        )
+        hda.dataset.external_filename = os.path.join(working_directory, f"{name}.out")
+        session.add(hda)
+        return hda
+
+    def _output_hdca(
+        self,
+        job: model.Job,
+        output: ToolOutputCollection,
+        input_collections: dict[str, model.HistoryDatasetCollectionAssociation],
+        history: model.History,
+        working_directory: str,
+    ) -> model.HistoryDatasetCollectionAssociation:
+        """The collection as Galaxy creates it for the job: the elements it knows before the job runs, as
+        outputs of the job named `<collection>|__part__|<element>`. Discovered elements come later."""
+        dataset_collection = model.DatasetCollection(collection_type=output.structure.collection_type or "list")
+        parts = output.known_outputs(input_collections, DATASET_COLLECTION_TYPES_REGISTRY)
+        for index, part in enumerate(parts):
+            hda = self._output_hda(
+                f"{output.name}__{part.element_identifier}", part.output_def, history, working_directory
+            )
+            job.add_output_dataset(part.effective_output_name, hda)
+            model.DatasetCollectionElement(
+                collection=dataset_collection,
+                element=hda,
+                element_identifier=part.element_identifier,
+                element_index=index,
+            )
+        hdca = model.HistoryDatasetCollectionAssociation(
+            name=output.name, collection=dataset_collection, history=history
+        )
+        self.app.model.session.add(hdca)
+        return hdca
 
     def _user(self, job_case: JobCase) -> model.User:
         """One user per email and name, with the job's preferences."""

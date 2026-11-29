@@ -417,6 +417,16 @@ def build_model(
     for collection_name in collections:
         if collection_name not in root.children:
             root.add(collection_name, Collection(collection_name, output=True))
+    for collection in collections.values():
+        # Galaxy binds the name of each <data> of an output collection to the element's path, over an input or
+        # output of that name. It creates no collection whose filter fails: the name then keeps what it was, an
+        # input or, in a tool that keeps all its job parameters, a job parameter.
+        for element_name in collection.outputs:
+            if not collection.filters:
+                root.children.pop(element_name, None)
+            elif element_name in root.children or keeps_undeclared_job_parameters:
+                continue
+            root.add(element_name, Data(element_name, output=True))
     for configfile in tool_source.parse_template_configfiles():
         if configfile.name:
             model.configfiles[configfile.name] = configfile.content or ""

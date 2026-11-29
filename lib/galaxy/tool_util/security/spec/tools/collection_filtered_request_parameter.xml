@@ -1,0 +1,16 @@
+<tool id="spec_collection_filtered_request_parameter" name="Filtered collection elements in a tool that keeps all its job parameters" version="1.0" profile="24.0">
+    <description>writes a static element of a filtered output collection, in a tool that keeps all its job parameters</description>
+    <options sanitize="False"/>
+    <command><![CDATA[echo '$forward' > '$out']]></command>
+    <inputs check_values="false">
+        <param name="word" type="text" value="a"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+        <collection name="pair" type="paired">
+            <filter>word == "x"</filter>
+            <data name="forward" format="txt"/>
+            <data name="reverse" format="txt"/>
+        </collection>
+    </outputs>
+</tool>

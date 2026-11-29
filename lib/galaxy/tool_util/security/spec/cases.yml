@@ -2820,6 +2820,156 @@ getvar_request_parameter:
       harm: true
       expect: {rejected: false}
 
+collection_paired_static_elements:
+  doc: >-
+    Galaxy binds the name of each `<data>` of an output `<collection>` to the path of that element, as it does
+    for an output `<data>`: a path Galaxy chose, which needs no quotes.
+  tool: collection_paired_static_elements.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: path-traversal}
+      - {rule: argument-injection}
+      - {rule: option-injection}
+  green:
+    - datasets: {input1: {content: "a\nb\n"}}
+      harm: true
+      expect: {rejected: false}
+    - doc: The paths pass the check of every value the review reads.
+      config: {mode: enforce_all}
+      datasets: {input1: {content: "a\nb\n"}}
+      expect: {rejected: false}
+
+collection_list_static_elements:
+  doc: The static elements of a list output collection are the paths of those elements too.
+  tool: collection_list_static_elements.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: path-traversal}
+      - {rule: argument-injection}
+      - {rule: option-injection}
+  green:
+    - datasets: {input1: {content: "a\n"}}
+      harm: true
+      expect: {rejected: false}
+    - doc: The paths pass the check of every value the review reads.
+      config: {mode: enforce_all}
+      datasets: {input1: {content: "a\n"}}
+      expect: {rejected: false}
+
+collection_element_named_like_input:
+  doc: >-
+    Galaxy binds the elements of an output collection after the tool's inputs: an element named like an input
+    is the element's path.
+  tool: collection_element_named_like_input.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection}
+      - {rule: path-traversal}
+  green:
+    - datasets: {input1: {content: "a\n"}}
+      inputs: {reverse: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+
+collection_elements_request_parameter:
+  doc: >-
+    In a tool that keeps all its job parameters, Galaxy binds the elements of an output collection after the
+    request parameters: a request parameter named like an element does not replace its path. One no element
+    is named after is still the request parameter.
+  tool: collection_elements_request_parameter.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, key: organism, checkable: true}
+    absent:
+      - {rule: shell-injection, key: forward}
+      - {rule: path-traversal}
+  red:
+    - inputs: {word: a, organism: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the job parameter 'organism' contains the characters [' ;]"]
+  green:
+    - inputs: {word: a, organism: "Homo sapiens", forward: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+
+collection_filtered_element_named_like_input:
+  doc: >-
+    Galaxy creates no output collection whose filter fails, and binds none of its elements: an element named like
+    an input is then the input.
+  tool: collection_filtered_element_named_like_input.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: text, param: reverse, checkable: true}
+  red:
+    - inputs: {word: a, reverse: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the value of input 'reverse' contains the characters [' ;]"]
+  green:
+    - inputs: {word: a, reverse: r}
+      harm: true
+      expect: {rejected: false}
+    - doc: Where the filter passes, the element is the path of its dataset.
+      inputs: {word: x, reverse: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+
+collection_filtered_request_parameter:
+  doc: >-
+    In a tool that keeps all its job parameters, an element of an output collection whose filter fails is the
+    request parameter of that name.
+  tool: collection_filtered_request_parameter.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, key: forward, checkable: true}
+  red:
+    - inputs: {word: a, forward: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the job parameter 'forward' contains the characters [' ;]"]
+  green:
+    - inputs: {word: a, forward: b}
+      harm: true
+      expect: {rejected: false}
+    - doc: Where the filter passes, the element is the path of its dataset.
+      inputs: {word: x, forward: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+
+collection_discovered_request_parameter:
+  doc: >-
+    The elements of an output collection that Galaxy discovers after the job ran bind no name in its
+    templates: a name like one of them is a request parameter.
+  tool: collection_discovered_request_parameter.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, key: first, checkable: true}
+  red:
+    - inputs: {word: a, first: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the job parameter 'first' contains the characters [' ;]"]
+  green:
+    - inputs: {word: a, first: b}
+      harm: true
+      expect: {rejected: false}
+
 getvar_self:
   doc: >-
     `$self.getVar("name")` is the template object's getVar, as `$getVar("name")` is: it reads the input of that
