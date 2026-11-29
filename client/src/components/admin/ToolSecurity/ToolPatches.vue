@@ -35,6 +35,11 @@ const errorMessage = ref<string | null>(null);
 const stateFilter = ref<string | null>(null);
 const patchFile = ref<ToolPatchFileView | null>(null);
 const patchFileError = ref<string | null>(null);
+// A review-finding advisory says fixed_in "none" when no version without the findings is known.
+const advisoryFixedIn = computed(() => {
+    const fixedIn = patchFile.value?.advisory?.fixed_in;
+    return fixedIn === "none" ? "no fixed version known" : `fixed in ${fixedIn}`;
+});
 const showRaw = ref(false);
 
 interface PatchRow {
@@ -190,7 +195,7 @@ onMounted(async () => {
                 Kind {{ patchFile.kind
                 }}<span v-if="patchFile.reproducibility">, reproducibility {{ patchFile.reproducibility }}</span
                 ><span v-if="patchFile.collection_fix">, a fix of the collection with no upstream change</span
-                ><span v-if="patchFile.review_finding">, an advisory for review findings with no upstream fix</span>.
+                ><span v-if="patchFile.review_finding">, an advisory for review findings of the collection</span>.
                 Matched by {{ patchFile.tools.join(", ") }}.
             </p>
             <p v-if="patchFile.reproducibility_doc">{{ patchFile.reproducibility_doc }}</p>
@@ -203,8 +208,8 @@ onMounted(async () => {
                 </li>
             </ul>
             <p v-if="patchFile.advisory">
-                Advisory {{ patchFile.advisory.code }}: {{ patchFile.advisory.reason }} (fixed in
-                {{ patchFile.advisory.fixed_in }}, {{ patchFile.advisory.action }})
+                Advisory {{ patchFile.advisory.code }}: {{ patchFile.advisory.reason }} ({{ advisoryFixedIn }},
+                {{ patchFile.advisory.action }})
             </p>
             <div v-for="(op, index) in patchFile.ops" :key="index" class="mb-2" data-description="tool-patches-op">
                 <strong>{{ op.op }}</strong> ({{ op.kind }}) at <code>{{ op.selector }}</code>

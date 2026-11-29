@@ -81,7 +81,7 @@ describe("ToolPatches", () => {
         expect(wrapper.find('[data-description="tool-patches-raw"]').text()).toContain("kind: security");
     });
 
-    it("says when a file is an advisory for review findings with no upstream fix", async () => {
+    it("says when a file is an advisory for review findings of the collection", async () => {
         const reviewFinding: ToolPatchFileView = {
             ...PATCH_FILE,
             upstream: [],
@@ -93,8 +93,8 @@ describe("ToolPatches", () => {
         const { wrapper } = await mountPatches(overviewFor("off"), route, reviewFinding);
         const text = wrapper.find('[data-description="tool-patches-file"]').text();
         expect(text).toContain("a fix of the collection with no upstream change");
-        expect(text).toContain("an advisory for review findings with no upstream fix");
-        expect(text).toContain("Advisory review_finding");
+        expect(text).toContain("an advisory for review findings of the collection");
+        expect(text).toContain("Advisory review_finding: r (no fixed version known, info)");
     });
 
     it("leaves the review finding note off other files", async () => {
@@ -105,6 +105,7 @@ describe("ToolPatches", () => {
         const text = wrapper.find('[data-description="tool-patches-file"]').text();
         expect(text).toContain("Matched by cleaned 1.0");
         expect(text).not.toContain("review findings");
+        expect(text).not.toContain("no fixed version known");
     });
 
     it("opens the file named in the route", async () => {

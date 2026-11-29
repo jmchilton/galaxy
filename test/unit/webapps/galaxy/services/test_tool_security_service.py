@@ -18,7 +18,10 @@ from galaxy.webapps.galaxy.services.tool_security import (
 REL = "patches/_local/probe/1.0.yml"
 OP = replace_text_op("command", "echo $x", "echo '$x'")
 ADVISORY = {"fixed_in": "1.1", "vulnerable": True, "action": "upgrade", "code": "partial_fix", "reason": "r"}
-CODES = {"partial_fix": {"level": "must_fix", "actions": ["upgrade", "info"], "message": "Upgrade to {fixed_in}."}}
+CODES = {
+    "partial_fix": {"level": "must_fix", "actions": ["upgrade"], "message": "Upgrade to {fixed_in}."},
+    "review_finding": {"level": "consider", "actions": ["info"], "message": "The review keeps findings."},
+}
 
 
 def file_view(tmp_path: Path, doc: Any) -> ToolPatchFileView:
@@ -46,11 +49,23 @@ def test_file_view_of_a_collection_fix(tmp_path: Path) -> None:
     )
 
 
-REVIEW_FINDING = {"fixed_in": "none", "vulnerable": True, "action": "info", "code": "partial_fix", "reason": "r"}
+REVIEW_FINDING_ADVISORY = {
+    "fixed_in": "none",
+    "vulnerable": True,
+    "action": "info",
+    "code": "review_finding",
+    "reason": "r",
+}
 
 
 def test_file_view_of_a_review_finding_advisory(tmp_path: Path) -> None:
-    doc = {"format_version": 1, "kind": "security", "review_finding": True, "upstream": [], "advisory": REVIEW_FINDING}
+    doc = {
+        "format_version": 1,
+        "kind": "security",
+        "review_finding": True,
+        "upstream": [],
+        "advisory": REVIEW_FINDING_ADVISORY,
+    }
     view = file_view(tmp_path, doc)
     assert (view.error, view.review_finding, view.collection_fix, view.upstream, view.ops) == (
         None,
@@ -71,7 +86,7 @@ def test_file_view_of_a_collection_fix_with_a_review_finding_advisory(tmp_path: 
         authoring="hand",
         collection_fix=True,
         review_finding=True,
-        advisory=REVIEW_FINDING,
+        advisory=REVIEW_FINDING_ADVISORY,
     )
     view = file_view(tmp_path, doc)
     assert (view.error, view.collection_fix, view.review_finding, view.upstream) == (None, True, True, [])

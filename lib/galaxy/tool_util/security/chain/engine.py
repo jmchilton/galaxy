@@ -76,6 +76,8 @@ from ..directory import macros_outside
 from ..vcs import write_private
 
 log = logging.getLogger(__name__)
+# The fixed_in of a review-finding advisory when no version without the findings is known.
+NO_FIXED_VERSION = "none"
 
 PATCH_EVENTS: dict[str, EventKind] = {
     APPLIED: "patch_applies",
@@ -349,6 +351,7 @@ def _derive(chain: ToolChain, found_at: list[_Found], threshold: str) -> None:
                     if (
                         state.advisory
                         and state.advisory.fixed_in
+                        and state.advisory.fixed_in != NO_FIXED_VERSION
                         and state.advisory.fixed_in not in summary.advisory_fixed_in
                     ):
                         summary.advisory_fixed_in.append(state.advisory.fixed_in)
