@@ -98,6 +98,7 @@ export const PATCH_FILE: ToolPatchFileView = {
     kind: "security",
     upstream: [{ repo: "galaxyproject/tools-iuc", pr: 1, merge_commit: "0123456789abcdef" }],
     collection_fix: false,
+    review_finding: false,
     reproducibility: "unusual_inputs",
     reproducibility_doc: "Jobs with dots now print underscores.",
     changes_requirements: false,

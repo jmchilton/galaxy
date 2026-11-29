@@ -129,6 +129,8 @@ class ToolPatchFileView(BaseModel):
     upstream: list[UpstreamRef] = []
     needed_from: str | None = None
     collection_fix: bool = False
+    # A security advisory for review findings with no upstream fix.
+    review_finding: bool = False
     reproducibility: str | None = None
     reproducibility_doc: str | None = None
     reproducibility_reason: str | None = None
@@ -284,6 +286,7 @@ class ToolSecurityService:
         view.upstream = patch.upstream
         view.needed_from = patch.needed_from
         view.collection_fix = bool(patch.collection_fix)
+        view.review_finding = bool(patch.review_finding)
         view.reproducibility = patch.reproducibility
         view.reproducibility_doc = patch.reproducibility_doc
         view.reproducibility_reason = patch.reproducibility_reason

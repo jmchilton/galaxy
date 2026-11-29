@@ -37,7 +37,45 @@ def test_file_view_of_an_upstream_fix(tmp_path: Path) -> None:
 def test_file_view_of_a_collection_fix(tmp_path: Path) -> None:
     doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", upstream=[], authoring="hand", collection_fix=True)
     view = file_view(tmp_path, doc)
-    assert (view.error, view.collection_fix, view.upstream, view.advisory) == (None, True, [], None)
+    assert (view.error, view.collection_fix, view.review_finding, view.upstream, view.advisory) == (
+        None,
+        True,
+        False,
+        [],
+        None,
+    )
+
+
+REVIEW_FINDING = {"fixed_in": "none", "vulnerable": True, "action": "info", "code": "partial_fix", "reason": "r"}
+
+
+def test_file_view_of_a_review_finding_advisory(tmp_path: Path) -> None:
+    doc = {"format_version": 1, "kind": "security", "review_finding": True, "upstream": [], "advisory": REVIEW_FINDING}
+    view = file_view(tmp_path, doc)
+    assert (view.error, view.review_finding, view.collection_fix, view.upstream, view.ops) == (
+        None,
+        True,
+        False,
+        [],
+        [],
+    )
+    assert view.advisory is not None and view.advisory.fixed_in == "none"
+
+
+def test_file_view_of_a_collection_fix_with_a_review_finding_advisory(tmp_path: Path) -> None:
+    doc = security_patch(
+        [OP],
+        "unusual_inputs",
+        "Jobs quote x.",
+        upstream=[],
+        authoring="hand",
+        collection_fix=True,
+        review_finding=True,
+        advisory=REVIEW_FINDING,
+    )
+    view = file_view(tmp_path, doc)
+    assert (view.error, view.collection_fix, view.review_finding, view.upstream) == (None, True, True, [])
+    assert view.advisory is not None and len(view.ops) == 1
 
 
 def test_file_view_of_an_invalid_file(tmp_path: Path) -> None:

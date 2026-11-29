@@ -4,7 +4,7 @@ import flushPromises from "flush-promises";
 import { describe, expect, it } from "vitest";
 
 import { useServerMock } from "@/api/client/__mocks__";
-import type { ToolSecurityOverview } from "@/api/toolSecurity";
+import type { ToolPatchFileView, ToolSecurityOverview } from "@/api/toolSecurity";
 
 import { assessment, overviewFor, PATCH_FILE, patchState } from "./testData";
 
@@ -17,7 +17,11 @@ const TOOLS = [
     assessment({ tool_id: "mismatched", patches: [patchState("mismatch", "patches/_local/mismatched/1.0.yml")] }),
 ];
 
-async function mountPatches(overview: ToolSecurityOverview, props: Record<string, string> = {}) {
+async function mountPatches(
+    overview: ToolSecurityOverview,
+    props: Record<string, string> = {},
+    patchFile: ToolPatchFileView = PATCH_FILE,
+) {
     const queries: Record<string, string>[] = [];
     const files: Record<string, string>[] = [];
     server.use(
@@ -28,7 +32,7 @@ async function mountPatches(overview: ToolSecurityOverview, props: Record<string
         }),
         http.get("/api/admin/tool_patches/file", ({ request, response }) => {
             files.push(Object.fromEntries(new URL(request.url).searchParams));
-            return response(200).json(PATCH_FILE);
+            return response(200).json(patchFile);
         }),
     );
     const wrapper = mount(ToolPatches as object, { global: getLocalVue(), props });
@@ -75,6 +79,32 @@ describe("ToolPatches", () => {
         expect(view.find('[data-description="tool-patches-raw"]').exists()).toBe(false);
         await view.find('[data-description="tool-patches-raw-toggle"]').trigger("click");
         expect(wrapper.find('[data-description="tool-patches-raw"]').text()).toContain("kind: security");
+    });
+
+    it("says when a file is an advisory for review findings with no upstream fix", async () => {
+        const reviewFinding: ToolPatchFileView = {
+            ...PATCH_FILE,
+            upstream: [],
+            collection_fix: true,
+            review_finding: true,
+            advisory: { fixed_in: "none", vulnerable: true, action: "info", code: "review_finding", reason: "r" },
+        };
+        const route = { collection: "test-patches", path: "patches/_local/cleaned/1.0.yml" };
+        const { wrapper } = await mountPatches(overviewFor("off"), route, reviewFinding);
+        const text = wrapper.find('[data-description="tool-patches-file"]').text();
+        expect(text).toContain("a fix of the collection with no upstream change");
+        expect(text).toContain("an advisory for review findings with no upstream fix");
+        expect(text).toContain("Advisory review_finding");
+    });
+
+    it("leaves the review finding note off other files", async () => {
+        const { wrapper } = await mountPatches(overviewFor("off"), {
+            collection: "test-patches",
+            path: "patches/_local/cleaned/1.0.yml",
+        });
+        const text = wrapper.find('[data-description="tool-patches-file"]').text();
+        expect(text).toContain("Matched by cleaned 1.0");
+        expect(text).not.toContain("review findings");
     });
 
     it("opens the file named in the route", async () => {

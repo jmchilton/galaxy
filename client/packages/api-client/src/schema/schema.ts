@@ -27062,6 +27062,11 @@ export interface components {
             reproducibility_doc?: string | null;
             /** Reproducibility Reason */
             reproducibility_reason?: string | null;
+            /**
+             * Review Finding
+             * @default false
+             */
+            review_finding: boolean;
             /** Sha256 */
             sha256?: string | null;
             /**
