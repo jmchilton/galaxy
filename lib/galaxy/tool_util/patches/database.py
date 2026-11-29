@@ -532,7 +532,16 @@ def _override_usable(states: Sequence[PatchState]) -> bool:
 
 def _log_state(state: PatchState) -> None:
     where = f"{state.collection.name}:{state.path}"
-    if state.state == APPLIED:
+    if state.state == APPLIED and state.advisory is not None:
+        # The ops applied, but the file's advisory describes what they leave.
+        log.warning(
+            "tool patches: %s %s patch applied from %s, advisory %s still open",
+            state.key,
+            state.kind,
+            where,
+            state.advisory.code,
+        )
+    elif state.state == APPLIED:
         log.info("tool patches: %s %s patch applied from %s", state.key, state.kind, where)
     elif state.state == MISMATCH:
         log.warning("tool patches: %s %s patch mismatch from %s: %s", state.key, state.kind, where, state.detail)

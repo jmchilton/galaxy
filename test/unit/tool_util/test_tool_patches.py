@@ -2046,9 +2046,26 @@ def test_applied_unit_keeps_its_advisory(
     (dumped,) = patches_as_dicts(patched.patch_state) or []
     assert dumped["state"] == "applied" and dumped["advisory"]["code"] == "partial_fix"
     logged = [(r.levelname, r.getMessage()) for r in caplog.records if "patch_probe" in r.getMessage()]
+    where = f"test-patches:patches/{LOCAL_PROBE}"
     assert logged == [
         (
-            "INFO",
-            f"tool patches: _local/patch_probe/1.0+galaxy0 security patch applied from test-patches:patches/{LOCAL_PROBE}",
+            "WARNING",
+            f"tool patches: _local/patch_probe/1.0+galaxy0 security patch applied from {where}, advisory partial_fix still open",
         )
     ]
+
+
+def test_mismatched_unit_logs_its_mismatch_and_advisory(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    tool = write_tool(tmp_path / "t.xml", PROBE_TOOL.replace("echo $label", 'echo "$label"'))
+    doc = security_doc(QUOTE_LABEL, advisory=APPLIED_ADVISORY)
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}, codes=CODES))
+    with caplog.at_level(logging.DEBUG, logger="galaxy.tool_util.patches"):
+        assert db.apply_patches(tool) is tool
+    assert [(s.state, s.advisory.code if s.advisory else None) for s in patch_states(tool)] == [
+        ("mismatch", "revision_mismatch"),
+        ("advisory", "partial_fix"),
+    ]
+    logged = [(r.levelname, r.getMessage()) for r in caplog.records if "patch_probe" in r.getMessage()]
+    assert [level for level, _ in logged] == ["WARNING", "WARNING"]
+    assert " security patch mismatch from " in logged[0][1]
+    assert logged[1][1].endswith(f"security advisory partial_fix from test-patches:patches/{LOCAL_PROBE}")
