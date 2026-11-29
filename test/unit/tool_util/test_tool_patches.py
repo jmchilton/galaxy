@@ -1411,6 +1411,20 @@ def test_walk_refuses_hidden_and_bundled_keys(tmp_path: Path, caplog: pytest.Log
     assert len([r for r in caplog.records if r.levelno >= logging.ERROR]) == 3
 
 
+def test_walk_loads_nothing_from_lost_and_found(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    doc = security_doc(QUOTE_LABEL)
+    plain = write_collection(tmp_path / "plain", {LOCAL_PROBE: doc})
+    root = write_collection(tmp_path / "c", {LOCAL_PROBE: doc, "_lost_and_found/patch_probe/1.0+galaxy0.yml": doc})
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        db = load_db(root)
+    assert db.digest_for(LOCAL_KEY) is not None
+    assert db.digest_for(("_lost_and_found", "patch_probe", "1.0+galaxy0")) is None
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1 and "_lost_and_found" in errors[0] and "wrong depth" in errors[0]
+    summary = db.collections_summary().collections[0]
+    assert summary.digest == load_db(plain).collections_summary().collections[0].digest
+
+
 def test_unknown_collection_format_is_skipped(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     bad = write_collection(tmp_path / "bad", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, format_version=2)
     good = write_collection(tmp_path / "good", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, name="good")
