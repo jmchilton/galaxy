@@ -78,8 +78,13 @@ def refs(report: Report) -> set[SourceRef]:
         # `.unsanitized` of what the sanitized user object reaches is the object as it is stored.
         ("echo '$__user__.unsanitized.addresses'", "", SourceRef(OPAQUE)),
         ("echo '$__user__.email.unsanitized'", "", SourceRef(OPAQUE)),
+        # A preference read through items() or a copy is sanitized and checkable.
+        ("#for $k, $v in $__user__.extra_preferences.items()\ntool $v\n#end for", "", SourceRef(USER_PREFERENCE)),
+        ("tool ${__user__.extra_preferences.copy()['x']}", "", SourceRef(USER_PREFERENCE, None, "x")),
         ("echo '${userEmail.unsanitized}'", "", SourceRef(OPAQUE)),
         ("echo '${dbkey.unsanitized}'", "", SourceRef(OPAQUE)),
+        # So is `.unsanitized` of a job parameter, which Galaxy wraps in the default sanitizer too.
+        ("tool '${unknown.unsanitized}'", "", SourceRef(OPAQUE)),
         ("echo ${__user_name__.split()[0]}", UNSANITIZED, SourceRef(SPECIAL, None, "__user_name__")),
         ("echo '${opts.adv.deep.element_identifier}'", "", SourceRef(ELEMENT_IDENTIFIER, "opts.adv.deep")),
         ("#for $r in $rows\necho '${r.label.value}'\n#end for", "", SourceRef(RAW, "rows.label")),

@@ -178,6 +178,8 @@ def test_contained_values_are_not_reported(tmp_path, command):
         ("printf -v line '$text'", True),
         ("printf -- '$text'", False),
         ("printf -v line '%s' '$text'", False),
+        # Each printf reads its own format.
+        ("printf '%s' a; printf '$text'", True),
         # What they write inside a command substitution are the arguments of another command.
         ("tool \"\\$(echo '$text')\"", True),
         ("tool `echo '$text'`", True),
@@ -242,6 +244,12 @@ def test_sanitizer_that_writes_a_shell_safe_quote(tmp_path):
         # A coprocess with a subshell body, and a function defined in a case arm.
         ("coproc x($text)", ("command-position", "high")),
         ("case a in a) int($text);; esac", ("command-position", "high")),
+        # After `function`, the word is the name of a function the template can call.
+        ("function int($text)\nint > '$out'", ("command-position", "high")),
+        # Bash reads these `(` too: an array assignment, an extglob pattern, a `[[` regex.
+        ("declare -a a=($text) > '$out'", ("command-position", "high")),
+        ("tool --start !($text) > '$out'", ("command-position", "high")),
+        ("[[ a =~ b($text) ]] > '$out'", ("command-position", "high")),
         ('sh -c "tool $text"', ("nested-interpreter", "medium")),
         ("awk '$1 == \"$no_quote\"' '$input'", ("nested-interpreter", "high")),
         ("python -c 'print($text)'", ("nested-interpreter", "high")),
@@ -267,6 +275,13 @@ def test_escaping_values_are_reported(tmp_path, command, expected):
     assert expected in rules(review(tmp_path, command))
 
 
+def test_newline_after_call_text_can_start_a_command(tmp_path):
+    # A value with a newline but none of `;&|` still has a separator after the `(` of an argument.
+    inputs = '<param name="p" type="text"><sanitizer sanitize="false"/><validator type="regex">^[a-z ]*\\n[a-z ]*$</validator></param>'
+    report = review(tmp_path, "tool --start int($p) > '$out'", inputs=inputs)
+    assert ("command-position", "high") in rules(report)
+
+
 @pytest.mark.parametrize(
     "command",
     [
@@ -289,6 +304,23 @@ def test_value_reaching_python_that_runs_on_the_server(tmp_path):
     command = "#import subprocess\n#set $first = subprocess.check_output('head -n1 ' + str($text), shell=True)\ntool"
     assert ("server-injection", "critical") in rules(review(tmp_path, command))
     assert ("server-injection", "high") in rules(review(tmp_path, "tool ${open(str($text)).read()}"))
+
+
+@pytest.mark.parametrize(
+    "command,reported",
+    [
+        # `.unsanitized` of what the user object reaches, also through what one of its methods gives, is that
+        # object as it is stored.
+        ("tool '${__user__.addresses[0].unsanitized.desc}'", True),
+        ("tool '${__user__.all_roles()[0].unsanitized.name}'", True),
+        ("tool '${__user__.all_roles()[0].name}'", False),
+        # What the template adds to a list of the user object in place is what it reads from it, as it is.
+        ("#set $a = $__user__.all_roles()\n#silent $a.append($free)\ntool '${a[-1]}'", True),
+        ("#set $a = $__user__.all_roles()\ntool '${a[-1]}'", False),
+    ],
+)
+def test_what_the_user_object_reaches_is_sanitized(tmp_path, command, reported):
+    assert (("shell-injection", "high") in rules(review(tmp_path, command))) is reported
 
 
 def test_file_read_by_the_template_is_user_data(tmp_path):
@@ -670,6 +702,12 @@ def test_capabilities(tmp_path, command, expected):
         # The value names the directory the server makes: that is reported, not a shell word.
         ("#import os\n$os.makedirs($text)", ("template-file-io", "high"), {("server-injection", "high")}),
         ("#from os import makedirs\n$makedirs($text)", ("template-file-io", "high"), {("server-injection", "high")}),
+        # So does a local set to what it returns.
+        (
+            "#import os\n#set $r = os.makedirs($text)\ntool $r",
+            ("template-file-io", "high"),
+            {("server-injection", "high")},
+        ),
         # Cheetah writes nothing for None: the word after it is the command.
         (
             "#import os\n$os.makedirs('d') $text",
@@ -984,6 +1022,7 @@ def test_default_of_a_lambda_argument_is_read(tmp_path, command):
         # Reordered, the list's items have no known position.
         "#set $l = ['safe', str($free)]\n#silent $l.reverse()\ntool '${l[0]}'",
         "#set $l = ['safe', str($free)]\n#silent l.pop(0)\ntool '${l[0]}'",
+        "#set $l = ['safe', str($free)]\n#del $l[0]\ntool '${l[0]}'",
     ],
 )
 def test_changes_a_lambda_or_comprehension_makes_to_locals_are_kept(tmp_path, command):
@@ -1859,9 +1898,13 @@ def test_narrowing_does_not_hide_raw_values(tmp_path, command, expected):
         ("r'$text' in ['x', 'y']", False),
         ("'$text' not in ['x', 'y']", True),
         ("'$text' == '$text'", True),
+        ("'$text' != '$text'", False),
+        ("'$text' not in ['$text', 'x']", False),
         ("not '$text' == 'x'", True),
+        ("not '$text' != 'x'", False),
         ("'a' < '$text' < 'b'", False),
         ("'a' < 'b' < 'c'", True),
+        ("'a' < 'b' < 'a'", False),
         # Anything but a comparison of literals is not folded.
         ("$letters == 'x'", True),
         ("$getVar('text') == 'x'", True),
@@ -1965,6 +2008,7 @@ def test_dict_literal_values(tmp_path, command, reported):
         # Another sanitizer can write any text for what it replaces.
         ("#if $letters == 'fast'\ntool ${letters.value}\n#end if", True),
         ("#if $no_quote == 'fast'\ntool ${no_quote.value}\n#end if", True),
+        ("#set $x = $text if $count else $letters\n#if $x == 'fast'\ntool ${x.value}\n#end if", True),
     ],
 )
 def test_plain_literal_narrows_the_raw_value(tmp_path, command, reported):
@@ -1980,6 +2024,19 @@ def test_plain_literal_narrows_the_raw_value(tmp_path, command, reported):
         ("#if not ($free == 'a' or $free == 'b')\ntool a\n#else\ntool '$free'\n#end if", False),
         ("#if $free == 'a' or $text == 'b'\ntool '$free'\n#end if", True),
         ("#if $free == 'a' or $count\ntool '$free'\n#end if", True),
+        ("#if str($free) == 'a' or $free == 'b'\ntool '$free'\n#end if", False),
+        # What each side allows, also a pattern, whichever side it is on.
+        ("#import re\n#if $free == 'a' or re.match('^[a-z;]+$', str($free))\ntool $free\n#end if", True),
+        ("#import re\n#if re.match('^[a-z;]+$', str($free)) or $free == 'a'\ntool $free\n#end if", True),
+        # A side's narrowings of the value apply in turn.
+        (
+            "#import re\n#if (re.match('^[a-z;]+$', str($free)) and $free == 'a') or $free == 'b'\ntool $free\n#end if",
+            False,
+        ),
+        (
+            "#import re\n#if ($free == 'a' and re.match('^[a-z;]+$', str($free))) or $free == 'b'\ntool $free\n#end if",
+            False,
+        ),
         ("#if not ($free == 'a' or $free == 'b')\ntool '$free'\n#end if", True),
         # Where `a and b` fails, one of its sides fails.
         ("#if $free != 'a' and $free != 'b'\ntool a\n#else\ntool '$free'\n#end if", False),
