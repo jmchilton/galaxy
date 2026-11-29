@@ -404,6 +404,22 @@ def test_invalid_collection_fix_files_are_rejected(doc: dict[str, Any], match: s
         PatchFile.model_validate(doc)
 
 
+@pytest.mark.parametrize(
+    "doc",
+    [
+        pytest.param(
+            security_doc(ops=None, reproducibility=None, reproducibility_doc=None, advisory=ADVISORY, upstream=[]),
+            id="advisory_only",
+        ),
+        pytest.param(security_doc(QUOTE_LABEL, advisory=ADVISORY, upstream=[]), id="ops_and_advisory"),
+        pytest.param(compat_doc(QUOTE_LABEL, advisory={**ADVISORY, "kind": "security"}), id="compat_file"),
+    ],
+)
+def test_security_advisory_needs_security_upstream(doc: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match=NEEDS_SECURITY_UPSTREAM):
+        PatchFile.model_validate(doc)
+
+
 def test_unquoted_needed_from_in_yaml_is_rejected() -> None:
     doc = yaml.safe_load(yaml.safe_dump(compat_doc(QUOTE_LABEL)).replace("'26.1'", "26.1"))
     assert doc["needed_from"] == 26.1
@@ -1239,6 +1255,12 @@ def test_advisory_only_file_uses_codes_table(tmp_path: Path, probe: XmlToolSourc
                 security_doc(**ADVISORY_ONLY, advisory={**ADVISORY, "code": "partial_fix", "expanded_sha256": "0" * 64})
             ),
             id="expanded_sha256_outside_override",
+        ),
+        pytest.param(
+            yaml.safe_dump(
+                security_doc(QUOTE_LABEL, upstream=[], advisory={**ADVISORY, "code": "partial_fix"}, **COLLECTION_FIX)
+            ),
+            id="collection_fix_with_security_advisory_without_upstream",
         ),
     ],
 )
