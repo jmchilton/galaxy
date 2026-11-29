@@ -4,6 +4,8 @@ from galaxy.tool_util.parser.interface import ToolSource
 from galaxy.util.tool_version import is_shed_guid
 
 LOCAL = "_local"
+# Holding area in a collection for tools with no Tool Shed release; Galaxy never reads it.
+LOST_AND_FOUND = "_lost_and_found"
 PatchKey = tuple[str, ...]
 
 
