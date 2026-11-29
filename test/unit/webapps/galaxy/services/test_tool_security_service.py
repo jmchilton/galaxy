@@ -31,22 +31,16 @@ def file_view(tmp_path: Path, doc: Any) -> ToolPatchFileView:
 
 def test_file_view_of_an_upstream_fix(tmp_path: Path) -> None:
     view = file_view(tmp_path, security_patch([OP], "unusual_inputs", "Jobs quote x.", advisory=ADVISORY))
-    assert (view.error, view.kind, view.collection_fix, view.tools) == (None, "security", False, ["probe 1.0"])
+    assert (view.error, view.kind, view.tools) == (None, "security", ["probe 1.0"])
     assert [u.repo for u in view.upstream] == [UPSTREAM["repo"]]
     assert view.advisory is not None and view.advisory.code == "partial_fix"
     assert [(op.op, op.selector) for op in view.ops] == [("replace_text", "command")]
 
 
-def test_file_view_of_a_collection_fix(tmp_path: Path) -> None:
-    doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", upstream=[], authoring="hand", collection_fix=True)
+def test_file_view_of_a_fix_with_no_upstream_entry(tmp_path: Path) -> None:
+    doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", upstream=[], authoring="hand")
     view = file_view(tmp_path, doc)
-    assert (view.error, view.collection_fix, view.review_finding, view.upstream, view.advisory) == (
-        None,
-        True,
-        False,
-        [],
-        None,
-    )
+    assert (view.error, view.upstream, view.advisory, len(view.ops)) == (None, [], None, 1)
 
 
 REVIEW_FINDING_ADVISORY = {
@@ -56,45 +50,26 @@ REVIEW_FINDING_ADVISORY = {
     "code": "review_finding",
     "reason": "r",
 }
+ADVISORY_ONLY = {"format_version": 1, "kind": "security", "upstream": [], "advisory": REVIEW_FINDING_ADVISORY}
 
 
-def test_file_view_of_a_review_finding_advisory(tmp_path: Path) -> None:
-    doc = {
-        "format_version": 1,
-        "kind": "security",
-        "review_finding": True,
-        "upstream": [],
-        "advisory": REVIEW_FINDING_ADVISORY,
-    }
-    view = file_view(tmp_path, doc)
-    assert (view.error, view.review_finding, view.collection_fix, view.upstream, view.ops) == (
-        None,
-        True,
-        False,
-        [],
-        [],
-    )
+def test_file_view_of_an_advisory_with_no_upstream_entry(tmp_path: Path) -> None:
+    view = file_view(tmp_path, ADVISORY_ONLY)
+    assert (view.error, view.upstream, view.ops) == (None, [], [])
     assert view.advisory is not None and view.advisory.fixed_in == "none"
 
 
-def test_file_view_of_a_collection_fix_with_a_review_finding_advisory(tmp_path: Path) -> None:
-    doc = security_patch(
-        [OP],
-        "unusual_inputs",
-        "Jobs quote x.",
-        upstream=[],
-        authoring="hand",
-        collection_fix=True,
-        review_finding=True,
-        advisory=REVIEW_FINDING_ADVISORY,
-    )
-    view = file_view(tmp_path, doc)
-    assert (view.error, view.collection_fix, view.review_finding, view.upstream) == (None, True, True, [])
-    assert view.advisory is not None and len(view.ops) == 1
+def test_file_view_ignores_the_deprecated_flags(tmp_path: Path) -> None:
+    flagged = file_view(tmp_path / "flagged", {**ADVISORY_ONLY, "review_finding": True, "collection_fix": True})
+    plain = file_view(tmp_path / "plain", ADVISORY_ONLY)
+    assert flagged.error is None
+    assert "review_finding" not in flagged.model_dump() and "collection_fix" not in flagged.model_dump()
+    assert flagged.model_dump(exclude={"raw", "sha256"}) == plain.model_dump(exclude={"raw", "sha256"})
 
 
 def test_file_view_of_an_invalid_file(tmp_path: Path) -> None:
-    doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", upstream=[], advisory=ADVISORY)
+    advisory = {**ADVISORY, "code": "unknown_code"}
+    doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", advisory=advisory)
     view = file_view(tmp_path, doc)
     assert view.error is not None and view.kind is None and view.ops == []
-    assert yaml.safe_load(view.raw)["advisory"] == ADVISORY
+    assert yaml.safe_load(view.raw)["advisory"] == advisory

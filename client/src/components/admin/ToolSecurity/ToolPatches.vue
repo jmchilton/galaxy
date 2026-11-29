@@ -194,9 +194,7 @@ onMounted(async () => {
             <p>
                 Kind {{ patchFile.kind
                 }}<span v-if="patchFile.reproducibility">, reproducibility {{ patchFile.reproducibility }}</span
-                ><span v-if="patchFile.collection_fix">, a fix of the collection with no upstream change</span
-                ><span v-if="patchFile.review_finding">, an advisory for review findings of the collection</span>.
-                Matched by {{ patchFile.tools.join(", ") }}.
+                >. Matched by {{ patchFile.tools.join(", ") }}.
             </p>
             <p v-if="patchFile.reproducibility_doc">{{ patchFile.reproducibility_doc }}</p>
             <ul v-if="patchFile.upstream.length">

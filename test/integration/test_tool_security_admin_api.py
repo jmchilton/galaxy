@@ -199,7 +199,7 @@ class BaseToolSecurityAdminApi(integration_util.IntegrationTestCase):
         assert (op["op"], op["kind"], op["selector"]) == ("replace_text", "security", "command")
         assert "clean_identifier" in op["new"] and "clean_identifier" in view["raw"]
         assert view["upstream"][0]["repo"] == "galaxyproject/tools-iuc"
-        assert (view["collection_fix"], view["review_finding"]) == (False, False)
+        assert "collection_fix" not in view and "review_finding" not in view
         for collection, path in (
             (COLLECTION, "patches/_local/not_loaded/1.0.yml"),
             (COLLECTION, "collection.yml"),

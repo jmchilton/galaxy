@@ -92,30 +92,27 @@ describe("ToolPatches", () => {
         expect(wrapper.find('[data-description="tool-patches-raw"]').text()).toContain("kind: security");
     });
 
-    it("says when a file is an advisory for review findings of the collection", async () => {
+    it("shows a file with no upstream entry and no fixed version", async () => {
         const reviewFinding: ToolPatchFileView = {
             ...PATCH_FILE,
             upstream: [],
-            collection_fix: true,
-            review_finding: true,
             advisory: { fixed_in: "none", vulnerable: true, action: "info", code: "review_finding", reason: "r" },
         };
         const route = { collection: "test-patches", path: "patches/_local/cleaned/1.0.yml" };
         const { wrapper } = await mountPatches(overviewFor("off"), route, reviewFinding);
-        const text = wrapper.find('[data-description="tool-patches-file"]').text();
-        expect(text).toContain("a fix of the collection with no upstream change");
-        expect(text).toContain("an advisory for review findings of the collection");
-        expect(text).toContain("Advisory review_finding: r (no fixed version known, info)");
+        const view = wrapper.find('[data-description="tool-patches-file"]');
+        expect(view.text()).toContain("Kind security, reproducibility unusual_inputs. Matched by cleaned 1.0");
+        expect(view.text()).toContain("Advisory review_finding: r (no fixed version known, info)");
+        expect(view.find("a[href*='/pull/']").exists()).toBe(false);
     });
 
-    it("leaves the review finding note off other files", async () => {
+    it("leaves the no fixed version note off other files", async () => {
         const { wrapper } = await mountPatches(overviewFor("off"), {
             collection: "test-patches",
             path: "patches/_local/cleaned/1.0.yml",
         });
         const text = wrapper.find('[data-description="tool-patches-file"]').text();
         expect(text).toContain("Matched by cleaned 1.0");
-        expect(text).not.toContain("review findings");
         expect(text).not.toContain("no fixed version known");
     });
 
