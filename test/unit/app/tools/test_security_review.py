@@ -20,6 +20,10 @@ from galaxy.tool_util.parser import get_tool_source
 from galaxy.tool_util.security import (
     review_tool_source,
 )
+from galaxy.tool_util.security.exclusions import (
+    Exclusions,
+    stock_exclusions,
+)
 from galaxy.tool_util.security.model import (
     REPLACEABLE_SPECIALS,
     SAFE_SPECIALS,
@@ -59,6 +63,7 @@ from galaxy.tools.wrappers import (
     RawObjectWrapper,
     SelectToolParameterWrapper,
 )
+from galaxy.util import galaxy_directory
 
 ECHO_IDS = """<tool id="echo_ids" name="Echo identifiers" version="1.0" profile="24.0">
   <command><![CDATA[
@@ -1162,3 +1167,150 @@ def test_strict_check_counts_spaces_a_rewrite_adds_as_option_words(app, tmp_path
     tool = make_tool(app, tmp_path, unsure(ids_tool(command)), "words.xml")
     job = evaluator(app, tool, ["x"], word="a_--checkpoint=1_--checkpoint-action=exec=id")
     assert "contains [-]" in strict_refusal(reviewer(tmp_path, ENFORCE_CODE), tool, job)
+
+
+# -- reviewed exclusions -----------------------------------------------------------------------
+
+
+# `w` keeps `;` and no quote: its finding is high but can close no quotes, so an exclusion can take it out.
+SEMICOLONS = """<tool id="semi" name="Semicolons" version="1.0" profile="24.0">
+  <command><![CDATA[
+#for $e in $input
+echo '$e.element_identifier' >> '$out';
+#end for
+WRITE_W
+  ]]></command>
+  <inputs>
+    <param name="input" type="data_collection" collection_type="list" format="txt"/>
+    <param name="w" type="text"><sanitizer><valid initial="string.ascii_letters"><add value=";"/></valid></sanitizer></param>
+  </inputs>
+  <outputs><data name="out" format="txt"/></outputs>
+</tool>
+"""
+IDENTIFIER = {"rule": "shell-injection", "location": "command", "expr": "$e.element_identifier"}
+W = {"rule": "shell-injection", "location": "command", "expr": "$w"}
+
+
+def semicolons(app, tmp_path, write_w: str = "echo $w >> '$out'", identifiers: bool = True) -> Tool:
+    contents = SEMICOLONS.replace("WRITE_W", write_w)
+    if not identifiers:
+        contents = contents.replace("#for $e in $input\necho '$e.element_identifier' >> '$out';\n#end for\n", "")
+    return make_tool(app, tmp_path, contents, "semicolons.xml")
+
+
+def semicolons_job(app, tool: Tool, identifiers: list[str], w: str) -> Any:
+    stub = SimpleNamespace(job=SimpleNamespace(id=7), consumes_names=False, consumes_identifiers=False)
+    collection = DatasetCollectionWrapper(
+        None,
+        hdca("my list", identifiers),
+        datatypes_registry=app.datatypes_registry,
+        tool_evaluator=cast(ToolEvaluator, stub),
+    )
+    stub.param_dict = {"input": collection, "w": InputValueWrapper(cast(ToolParameter, tool.inputs["w"]), w)}
+    return stub
+
+
+def excluding(*matches: dict, tool_id: str = "semi", version: str = "1.0") -> list[Exclusions]:
+    entries = [
+        {
+            "tool_id": tool_id,
+            "version": version,
+            "match": match,
+            "reason": "Reviewed.",
+            "reviewers": [{"human": "jmchilton", "model": "Opus 5.5 High Effort"}],
+        }
+        for match in matches
+    ]
+    return [Exclusions.model_validate({"exclusions": entries})]
+
+
+def test_reviewer_applies_the_stock_exclusions_to_galaxy_s_own_tools_only(app, tmp_path):
+    stock = os.path.join(galaxy_directory(), "tools", "filters", "axt_to_fasta.xml")
+    tool = create_tool_from_source(app, get_tool_source(stock), config_file=stock)
+    assert reviewer(tmp_path).exclusions_for(tool) == [stock_exclusions()]
+    # The same tool loaded from another directory, as a local tool with a stock id and version, gets none.
+    with open(stock) as f:
+        copy = make_tool(app, tmp_path, f.read(), "axt_to_fasta.xml")
+    assert reviewer(tmp_path).exclusions_for(copy) == []
+    # A Tool Shed tool neither, wherever its file is.
+    tool.tool_shed = "toolshed.example.org"
+    assert reviewer(tmp_path).exclusions_for(tool) == []
+    # Exclusions given to the reviewer apply to every tool.
+    assert ToolSecurityReviewer(LOG, exclusions=[]).exclusions_for(copy) == []
+
+
+def test_an_excluded_finding_refuses_no_job(app, tmp_path):
+    tool = semicolons(app, tmp_path)
+    job = semicolons_job(app, tool, ["x"], "a;id")
+    with pytest.raises(ToolInputRejected):
+        reviewer(tmp_path, ENFORCE_CODE).check_job(tool, job)
+    r = ToolSecurityReviewer(ENFORCE_CODE, exclusions=excluding(W))
+    review = r.review(tool)
+    assert review is not None and review.report is not None
+    assert [f.expr for f in review.checked_findings] == ["$e.element_identifier"]
+    assert [e.finding.expr for e in review.report.excluded] == ["$w"]
+    r.check_job(tool, job)
+
+
+def test_another_value_s_stray_quote_still_frees_the_value_of_an_excluded_finding(app, tmp_path):
+    # `echo 'Bob's' ...; echo a;id`: what the template writes (Report.writes) stays, excluded or not.
+    tool = semicolons(app, tmp_path)
+    r = ToolSecurityReviewer(ENFORCE_CODE, exclusions=excluding(W))
+    with pytest.raises(ToolInputRejected) as e:
+        r.check_job(tool, semicolons_job(app, tool, ["Bob's"], "a;id"))
+    assert str(e.value).startswith("[stray-quote]")
+    assert "input 'w' contains the characters [;]" in str(e.value)
+    r.check_job(tool, semicolons_job(app, tool, ["Bob's"], "aid"))
+
+
+def test_a_finding_whose_values_can_close_quotes_is_not_excluded(app, tmp_path):
+    # Its quote would flip the quoting of every other value: the review keeps it, and it refuses as before.
+    tool = semicolons(app, tmp_path)
+    r = ToolSecurityReviewer(ENFORCE_CODE, exclusions=excluding(IDENTIFIER))
+    review = r.review(tool)
+    assert review is not None and review.report is not None and review.report.excluded == []
+    with pytest.raises(ToolInputRejected):
+        r.check_job(tool, semicolons_job(app, tool, ["it';id;'s"], "a"))
+
+
+def test_an_excluded_finding_that_cannot_be_checked_asks_for_no_strict_check(app, tmp_path):
+    tool = semicolons(app, tmp_path, "echo ${str($w).replace('X', ';')} >> '$out'", identifiers=False)
+    job = semicolons_job(app, tool, ["sample (1)"], "a(b)")
+    assert strict_refusal(ToolSecurityReviewer(ENFORCE_CODE, exclusions=[]), tool, job).startswith(
+        "[uncheckable-rewrites]"
+    )
+    rewritten = {**W, "expr": "${str($w).replace('X', ';')}"}
+    ToolSecurityReviewer(ENFORCE_CODE, exclusions=excluding(rewritten)).check_job(tool, job)
+
+
+def test_exclusions_match_galaxy_s_id_and_version_of_the_tool(app, tmp_path):
+    tool = semicolons(app, tmp_path)
+    job = semicolons_job(app, tool, ["x"], "a;id")
+    for exclusions in (excluding(W, version="1.0.0"), excluding(W, tool_id="sem")):
+        with pytest.raises(ToolInputRejected):
+            ToolSecurityReviewer(ENFORCE_CODE, exclusions=exclusions).check_job(tool, job)
+    # Galaxy's id of a Tool Shed tool is its guid: an entry for the bare id does not match it.
+    tool.id = "toolshed.example.org/repos/owner/semi/semi/1.0"
+    with pytest.raises(ToolInputRejected):
+        ToolSecurityReviewer(ENFORCE_CODE, exclusions=excluding(W)).check_job(tool, job)
+
+
+def test_excluded_findings_are_logged_with_the_review(app, tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger=security_review.__name__)
+    ToolSecurityReviewer(LOG, exclusions=excluding(W)).review(semicolons(app, tmp_path))
+    assert (
+        "Security review of tool semi version 1.0: high shell-injection at command line 4 (`$w`) is excluded,"
+        " reviewed by jmchilton (with Opus 5.5 High Effort): Reviewed." in caplog.text
+    )
+    assert "1 high finding(s)" in caplog.text
+
+
+def test_a_stock_file_that_does_not_load_stops_galaxy_from_starting(monkeypatch):
+    def broken_file():
+        raise ValueError("not a valid exclusions file")
+
+    monkeypatch.setattr(security_review, "stock_exclusions", broken_file)
+    config = SimpleNamespace(tool_security_review=ENFORCE_CODE, tool_security_review_when_unsure=STRICT)
+    with pytest.raises(ValueError, match="not a valid exclusions file"):
+        ToolSecurityReviewer.from_config(config)
+    ToolSecurityReviewer.from_config(SimpleNamespace(tool_security_review=OFF, tool_security_review_when_unsure=STRICT))

@@ -1,0 +1,7 @@
+# Reviewed exclusions for Galaxy's own tools (tools/, lib/galaxy/tools/ and the datatype converters).
+#
+# Each entry names a tool by id and version and matches every finding of the security review of that
+# tool version with exactly this rule, location and expr. Galaxy applies this file to the tools it loads
+# from those directories: no check of a job acts on the findings an entry matches, and the review still
+# shows them as excluded. See doc/source/admin/tool_security_review.md, "Reviewed exclusions".
+exclusions: []

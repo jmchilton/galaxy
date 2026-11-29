@@ -35,6 +35,72 @@ To see what the review finds in a tool, run
 $ python -m galaxy.tool_util.security path/to/tool.xml
 ```
 
+The command applies Galaxy's reviewed exclusions to the files of Galaxy's own tool directories, as Galaxy
+does (below), and lists the findings they match apart, under `excluded`. Add `--exclusions FILE`, once per
+file, to apply other exclusions to every tool given.
+
+## Reviewed exclusions
+
+The review reports some findings that are false positives for a reason it can't see in the templates: a
+script in the tool's directory that reads its arguments by position, a configfile that holds a single
+value, a value the server builds itself. A reviewed exclusion records that judgement for one finding of one
+tool version, so that no check of a job acts on it.
+
+Galaxy ships the exclusions for its own tools in `lib/galaxy/tool_util/security/stock_exclusions.yml`, part
+of `galaxy-tool-util`. It applies them to the review of each tool it loads from a file under its own `tools/`,
+`lib/galaxy/tools/` or `lib/galaxy/datatypes/` directories, and not from the Tool Shed. A local tool that
+reuses the id and version of one of Galaxy's tools doesn't get them. Each entry looks like this:
+
+```yaml
+exclusions:
+  - tool_id: axt_to_fasta
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$dbkey_1"}
+    reason: >-
+      Positional argument to the tool's own script, which parses no options; a leading dash is read as
+      data.
+    reviewers:
+      - {human: jmchilton, model: "Opus 5.5 High Effort"}
+```
+
+- **Tool:** `tool_id` and `version` name the tool as Galaxy does, including the version Galaxy gives a tool
+  of an old profile that has none (`1.0.0`). Both are compared as exact strings, so write the version in
+  quotes: an unquoted `1.0` is a number and is refused.
+- **Match:** `rule`, `location` and `expr` are compared exactly with the fields of the same names in the
+  review's findings, as `--json` prints them. Severity, line and context are not part of the match. An
+  entry matches every finding of that tool version with those three values. The review reports the places
+  where a template writes the same value in the same kind of place as one finding (its `line` and
+  `more_lines`), and the places of different kinds as findings of their own, so an entry can match several
+  places.
+- **Reason:** required. It says what the reviewer checked.
+- **Reviewers:** optional, for tracking only. Each is a person who signed off on the entry: `human`, a
+  GitHub login, and optionally `model`, the model and effort they ran to do the review. Galaxy honours every
+  valid entry, with or without reviewers.
+
+Only a vulnerability finding whose values can't close the quotes they are written in can be excluded. A
+quote that one value closes flips the quoting of every other value its template writes, which no exclusion
+of one finding can account for, and a capability finding (code the template runs, reflection, a sanitizer
+turned off) changes how the review reads the whole tool. An entry that matches any other finding leaves it
+where it is.
+
+A file that doesn't validate (a missing reason, a reviewer without `human` or with another key, an
+unknown key, a name with spaces around it, an entry listed twice) is refused. If Galaxy's own file doesn't
+load, Galaxy doesn't start while the review is on.
+
+An exclusion never hides a finding. The review moves each finding an entry matches from its findings to
+its excluded findings, with the entry's reason and any reviewers:
+
+- the command prints them in a section of their own, and `--json` lists them under `excluded`, each with
+  its `exclusion`;
+- Galaxy logs each one when it reviews the tool, next to the summary of the other findings;
+- the review's highest severity leaves them out.
+
+No check of a job acts on an excluded finding: its values aren't refused for what it says, and it doesn't
+make the job's values unsure, which would call for the strict check. Everything else the review found
+stays: the other findings, what each template writes (a stray quote of another value still frees the
+excluded value, `stray-quote`), and the template-wide reasons for the strict check (parts of a template that
+weren't analysed, text sent to a shell, rewrites).
+
 ## Refusal codes
 
 Every refused job carries one or more codes: the message of the failed job starts with them

@@ -5,7 +5,9 @@ the quotes or the argument it is written into. A process that prepares jobs revi
 prepares the tool's first job and keeps the review as long as it keeps the tool: a reloaded tool is
 a new object and is reviewed again. A review takes a few milliseconds and at most about two seconds
 of CPU for the largest templates known; it has no time limit, since it runs once per tool and process,
-and the analyser's step budget bounds the work on any one template. It is never stored.
+and the analyser's step budget bounds the work on any one template. It is never stored. The review
+applies Galaxy's reviewed exclusions (:mod:`galaxy.tool_util.security.exclusions`): the findings they
+match are logged with the review and no check acts on them.
 
 Before a job's command line is built, :meth:`ToolSecurityReviewer.check_job` compares the values of
 the job's inputs with the tool's high and critical findings: a value that contains a character that
@@ -63,10 +65,17 @@ from galaxy.tool_util.security.charsets import (
     WHITESPACE,
 )
 from galaxy.tool_util.security.codes import RefusalCode
+from galaxy.tool_util.security.exclusions import (
+    apply_exclusions,
+    Exclusions,
+    stock_exclusions,
+    stock_tool_path,
+)
 from galaxy.tool_util.security.report import (
     CODE_CAPABILITIES,
     DATASET_ATTRIBUTE,
     DATASET_CONTENT,
+    describe_reviewers,
     ELEMENT_IDENTIFIER,
     enforced_findings,
     GROUP_TAGS,
@@ -182,6 +191,16 @@ class ToolReview:
         return serious_findings(self.report) if self.report is not None else []
 
 
+def stock_tool(tool: "Tool") -> bool:
+    """Whether ``tool`` is one of Galaxy's own tools, the ones its stock exclusions are for: a tool loaded from a
+    file of Galaxy's own tool directories, not from the Tool Shed. A local tool that reuses a stock tool's id and
+    version is not one."""
+    path = tool.config_file
+    if not path or getattr(tool, "tool_shed", None) or getattr(tool, "guid", None):
+        return False
+    return stock_tool_path(path)
+
+
 def reviewed_tool_source(tool: "Tool") -> Optional[ToolSource]:
     """The source the review reads: the tool as parsed, macros expanded; None for a tool without a template."""
     if tool.tool_type_local or tool.tool_type in _UNREVIEWED_TOOL_TYPES or not tool.command:
@@ -195,7 +214,9 @@ def reviewed_tool_source(tool: "Tool") -> Optional[ToolSource]:
 class ToolSecurityReviewer:
     """Reviews tools when their jobs are prepared, and checks job values against the reviews."""
 
-    def __init__(self, mode: str, when_unsure: str = STRICT) -> None:
+    def __init__(self, mode: str, when_unsure: str = STRICT, exclusions: Optional[list[Exclusions]] = None) -> None:
+        """``exclusions`` are reviewed exclusions applied to every review; None for the stock file, applied to
+        Galaxy's own tools only (:func:`stock_tool`)."""
         if mode not in MODES:
             raise ValueError(f"tool_security_review must be one of {', '.join(MODES)}, not '{mode}'")
         if when_unsure not in WHEN_UNSURE:
@@ -204,6 +225,7 @@ class ToolSecurityReviewer:
             )
         self.mode = mode
         self.when_unsure = when_unsure
+        self._exclusions = exclusions
         # The level of the findings the check acts on.
         self.level = _LEVELS.get(mode, CODE)
         # Keyed by the Tool object: a review lives as long as the tool it is about.
@@ -213,10 +235,20 @@ class ToolSecurityReviewer:
 
     @classmethod
     def from_config(cls, config: Any) -> "ToolSecurityReviewer":
-        return cls(
+        reviewer = cls(
             mode=config.tool_security_review,
             when_unsure=config.tool_security_review_when_unsure,
         )
+        if reviewer.enabled:
+            # A stock file that does not load stops Galaxy from starting, rather than failing every review.
+            stock_exclusions()
+        return reviewer
+
+    def exclusions_for(self, tool: "Tool") -> list[Exclusions]:
+        """The exclusions that apply to the review of ``tool``."""
+        if self._exclusions is not None:
+            return self._exclusions
+        return [stock_exclusions()] if stock_tool(tool) else []
 
     @property
     def enabled(self) -> bool:
@@ -268,6 +300,8 @@ class ToolSecurityReviewer:
                 template_job_parameters=tool.template_job_parameters,
                 keeps_undeclared_job_parameters=tool.keeps_undeclared_job_parameters,
             )
+            # Galaxy's id of a Tool Shed tool is its guid, which no entry of the stock file names.
+            apply_exclusions(report, self.exclusions_for(tool), tool.id, tool.version)
         except Exception as e:
             log.warning("Security review of tool %s version %s failed: %s", tool.id, tool.version, e)
             log.debug("Security review of tool %s failed", tool.id, exc_info=True)
@@ -291,6 +325,20 @@ class ToolSecurityReviewer:
                 review.tool_version,
                 location,
                 reason,
+            )
+        for excluded in review.report.sorted_excluded() if review.report else []:
+            finding = excluded.finding
+            log.info(
+                "Security review of tool %s version %s: %s %s at %s line %s (`%s`) is excluded%s: %s",
+                review.tool_id,
+                review.tool_version,
+                finding.severity,
+                finding.rule,
+                finding.location,
+                finding.line,
+                finding.expr,
+                f", reviewed by {describe_reviewers(excluded)}" if excluded.reviewers else "",
+                excluded.reason,
             )
         serious = serious_findings(review.report) if review.report else []
         if not serious:

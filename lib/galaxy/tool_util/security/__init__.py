@@ -24,6 +24,7 @@ from functools import partial
 from Cheetah.Parser import ParseError
 
 from galaxy.tool_util.parser.interface import ToolSource
+from galaxy.tool_util.parser.util import parse_tool_version_with_defaults
 from galaxy.util import string_as_bool
 from .capabilities import (
     audit_shell_events,
@@ -236,6 +237,14 @@ def _analyse(
     return analysis
 
 
+def _tool_version(tool_source: ToolSource) -> str | None:
+    """The version Galaxy gives the tool (1.0.0 for an old profile without one); None when Galaxy would not load it."""
+    try:
+        return parse_tool_version_with_defaults(tool_source.parse_id(), tool_source)
+    except Exception:
+        return None
+
+
 def _keeps_undeclared_job_parameters(tool_source: ToolSource) -> bool:
     """A data source tool, or `<inputs check_values="false">`: Galaxy passes the request parameters as sent."""
     if (tool_source.parse_tool_type() or "").startswith("data_source"):
@@ -261,7 +270,7 @@ def review_tool_source(
     The work on one template is bounded by the analysis' step budget: a template past it counts as
     not fully analysed.
     """
-    report = Report(tool_id=tool_source.parse_id())
+    report = Report(tool_id=tool_source.parse_id(), tool_version=_tool_version(tool_source))
     if sys.version_info < (3, 9):
         # The analysis needs ast.unparse and the subscript syntax tree of Python 3.9.
         report.unanalyzed.append("the security review needs Python 3.9 or later")

@@ -175,10 +175,27 @@ class Finding:
         return (self.rule, self.location, self.expr)
 
 
+@dataclass(frozen=True)
+class ExcludedFinding:
+    """A finding that a reviewed exclusion (see exclusions.py) matched, with that exclusion's reason and reviewers.
+
+    Each reviewer is a pair of a GitHub login and the model that person ran to review it, or None.
+    """
+
+    finding: Finding
+    reason: str
+    reviewers: tuple[tuple[str, str | None], ...]
+
+
 @dataclass
 class Report:
     tool_id: str | None = None
+    # The version Galaxy gives the tool: exclusions name tools by id and version.
+    tool_version: str | None = None
     findings: list[Finding] = field(default_factory=list)
+    # Findings that reviewed exclusions matched (exclusions.apply_exclusions), moved out of ``findings``: no check
+    # acts on them, but the report keeps them so that none is hidden.
+    excluded: list[ExcludedFinding] = field(default_factory=list)
     # Template sites the analysis could not follow; an honest list of what was not checked.
     unanalyzed: list[str] = field(default_factory=list)
     # Every user value each template (location) writes, by source, with the characters that do
@@ -249,14 +266,14 @@ class Report:
         self.findings = [replace(f, assessment=assessment) if f is finding else f for f in self.findings]
 
     def sorted(self) -> list[Finding]:
-        return sorted(
-            self.findings,
-            # Down to the message: findings that tie otherwise come in the order the analysis met them.
-            key=lambda f: (-SEVERITIES.index(f.severity), f.kind, f.location, f.line or 0, f.rule, f.message),
-        )
+        return sorted(self.findings, key=_order)
+
+    def sorted_excluded(self) -> list[ExcludedFinding]:
+        return sorted(self.excluded, key=lambda e: _order(e.finding))
 
     @property
     def max_severity(self) -> str | None:
+        """The worst severity of the findings; excluded findings do not count."""
         severity = None
         for finding in self.findings:
             severity = finding.severity if severity is None else worst(severity, finding.severity)
@@ -265,8 +282,16 @@ class Report:
     def to_dict(self) -> dict[str, Any]:
         return {
             "tool_id": self.tool_id,
+            "tool_version": self.tool_version,
             "max_severity": self.max_severity,
             "findings": [_finding_to_dict(f) for f in self.sorted()],
+            "excluded": [
+                {
+                    **_finding_to_dict(e.finding),
+                    "exclusion": {"reason": e.reason, "reviewers": [_reviewer_dict(*r) for r in e.reviewers]},
+                }
+                for e in self.sorted_excluded()
+            ],
             "unanalyzed": self.unanalyzed,
             "writes": _by_location(self.writes),
             "closers": _by_location(self.closers),
@@ -279,6 +304,20 @@ class Report:
             ],
             "reads": {location: [asdict(ref) for ref in refs] for location, refs in sorted(self.reads.items())},
         }
+
+
+def _reviewer_dict(human: str, model: str | None) -> dict[str, str]:
+    return {"human": human, **({"model": model} if model else {})}
+
+
+def describe_reviewers(excluded: ExcludedFinding) -> str:
+    """Who signed off on an exclusion, as text: ``jmchilton (with Opus 5.5 High Effort)``; empty for nobody."""
+    return ", ".join(f"{human} (with {model})" if model else human for human, model in excluded.reviewers)
+
+
+def _order(f: Finding) -> tuple[Any, ...]:
+    # Down to the message: findings that tie otherwise come in the order the analysis met them.
+    return (-SEVERITIES.index(f.severity), f.kind, f.location, f.line or 0, f.rule, f.message)
 
 
 def _by_location(chars_by_location: dict[str, dict[SourceRef, frozenset[str]]]) -> list[dict[str, Any]]:
