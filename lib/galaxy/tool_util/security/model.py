@@ -254,7 +254,9 @@ def _value(input_source: InputSource, path: str, tool_sanitize: bool, wrapped: b
             return Value(path, ptype, options=_static_options(input_source, ptype), listed=listed)
         label = f"{reason} param '{path}'" if reason in _USER_SELECT_TYPES else f"'{path}' ({reason})"
         if ptype == "data_column":
-            # Galaxy checks a column against the dataset's columns, except for an empty dataset.
+            # Galaxy checks a column against the dataset's columns, and takes only a column number where the
+            # dataset is empty (52c5f9dc180). What it can check depends on the datasets the job runs with, which
+            # the review does not see: the value stays the user's text, one level lower.
             label += f", {CONDITIONAL}"
         as_raw = tainted(PROBE, source(f"raw value of {label} (not sanitized)", RAW, path))
         as_text = tainted(rendered(PROBE), source(label, TEXT, path))

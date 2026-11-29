@@ -1,0 +1,11 @@
+<tool id="spec_data_column_multiple_unquoted" name="Columns unquoted" version="1.0" profile="24.0">
+    <description>writes a multiple data_column param unquoted</description>
+    <command><![CDATA[echo $cols > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="tabular"/>
+        <param name="cols" type="data_column" data_ref="input" multiple="true"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

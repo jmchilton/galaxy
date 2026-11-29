@@ -1,0 +1,14 @@
+<tool id="spec_data_column_value_single_quoted" name="Column value in single quotes" version="1.0" profile="24.0">
+    <description>writes the value of a data_column param in single quotes</description>
+    <command><![CDATA[#for $c in $cols
+echo '$c' '$col.value' >> '$out'
+#end for]]></command>
+    <inputs>
+        <param name="input" type="data" format="tabular"/>
+        <param name="col" type="data_column" data_ref="input"/>
+        <param name="cols" type="data_column" data_ref="input" multiple="true"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

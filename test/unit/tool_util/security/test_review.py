@@ -228,7 +228,7 @@ def test_sanitizer_that_writes_a_shell_safe_quote(tmp_path):
         ("#set $alias = $text.value\ntool '$alias'", ("shell-injection", "high")),
         # A regex validator without a final $ does not restrict the tail of the value.
         ("tool '$prefix_only.value'", ("shell-injection", "high")),
-        # Iterating a multiple column parameter yields raw values; they are only free on an empty dataset.
+        # Iterating a multiple column parameter yields raw values, read one level lower (see test_data_column_params).
         ("#for $c in $column\ntool '$c'\n#end for", ("shell-injection", "medium")),
         # A hidden parameter is whatever the client submits.
         ("tool $secret", ("argument-injection", "medium")),
@@ -620,6 +620,41 @@ def test_color_and_directory_uri_params(tmp_path, command, expected):
     inputs = '<param name="col" type="color" value="#000000"/><param name="dir" type="directory_uri"/>'
     inputs += '<repeat name="rows" title="rows"><param name="c" type="color" value="#000000"/></repeat>'
     report = review(tmp_path, command, inputs=inputs)
+    assert {rule for rule in rules(report) if rule != ("option-injection", "low")} == expected
+
+
+_COLUMNS = """<param name="table" type="data" format="tabular"/>
+<param name="col" type="data_column" data_ref="table"/>
+<param name="cols" type="data_column" data_ref="table" multiple="true"/>
+<param name="spaced" type="data_column" data_ref="table" multiple="true" separator=" "/>
+<repeat name="rows" title="rows"><param name="c" type="data_column" data_ref="table"/></repeat>
+<conditional name="cond">
+  <param name="sel" type="select"><option value="a">a</option><option value="b">b</option></param>
+  <when value="a"><param name="c" type="data_column" data_ref="table"/></when>
+  <when value="b"/>
+</conditional>
+"""
+
+
+@pytest.mark.parametrize(
+    "command,extra,expected",
+    [
+        ("tool '$col' > '$out'", "", set()),
+        ("tool $col > '$out'", "", {("argument-injection", "low")}),
+        ("tool $cols > '$out'", "", {("argument-injection", "low")}),
+        ("tool $spaced > '$out'", "", {("argument-injection", "low")}),
+        ("tool '$col.value' > '$out'", "", {("shell-injection", "medium")}),
+        ("#for $c in $cols\ntool '$c'\n#end for\n> '$out'", "", {("shell-injection", "medium")}),
+        ("tool '${','.join($cols.value)}' > '$out'", "", {("shell-injection", "medium")}),
+        ("#for $r in $rows\ntool '$r.c.value'\n#end for\n> '$out'", "", {("shell-injection", "medium")}),
+        ("tool '$cond.c.value' > '$out'", "", {("shell-injection", "medium")}),
+        ("tool \"$col\" > '$out'", '<options sanitize="false"/>', {("shell-injection", "medium")}),
+    ],
+)
+def test_data_column_params(tmp_path, command, extra, expected):
+    # Galaxy checks a column against the referenced dataset's columns, but what it can check depends on the
+    # datasets of the job: the value is the user's text, one level lower.
+    report = review(tmp_path, command, inputs=_COLUMNS, extra=extra)
     assert {rule for rule in rules(report) if rule != ("option-injection", "low")} == expected
 
 

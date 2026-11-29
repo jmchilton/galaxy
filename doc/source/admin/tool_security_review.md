@@ -3927,6 +3927,107 @@ inputs:
   col: '#FF0000'
 ```
 
+#### data_column_checked_unquoted
+
+Galaxy checks a data_column value against the columns of the referenced dataset as it evaluates the job, however the value reached the job (a step saved in the workflow editor skips the check of the request), and fails the job when its parameters do not hold the referenced dataset param. What it can check depends on the datasets the job runs with, which a review of the tool does not see: the review reads the value as text the user chose, one level lower.
+
+Tool `data_column_unquoted.xml`:
+
+```
+echo $col > '$out'
+```
+
+Runs
+
+```
+inputs:
+  col: '2'
+datasets:
+  input:
+    ext: tabular
+    content: "a\tb\tc\n"
+    metadata:
+      columns: 3
+config:
+  mode: enforce_all
+```
+
+#### data_column_multiple_checked_unquoted
+
+A data_column with `multiple="true"` renders its column numbers joined by commas, `1,3`.
+
+Tool `data_column_multiple_unquoted.xml`:
+
+```
+echo $cols > '$out'
+```
+
+Runs
+
+```
+inputs:
+  cols: 1,3
+datasets:
+  input:
+    ext: tabular
+    content: "a\tb\tc\n"
+    metadata:
+      columns: 3
+config:
+  mode: enforce_all
+```
+
+#### data_column_optional_unset_unquoted
+
+An optional data_column with no column selected renders as `None`.
+
+Tool `data_column_optional_unquoted.xml`:
+
+```
+echo $col > '$out'
+```
+
+Runs
+
+```
+inputs:
+  col: null
+datasets:
+  input:
+    ext: tabular
+    content: "a\tb\tc\n"
+    metadata:
+      columns: 3
+config:
+  mode: enforce_all
+```
+
+#### data_column_value_checked_single_quoted
+
+`.value` of a data_column, and each column of a multiple one, is the column number Galaxy checked, which stays inside its single quotes; the review reads it as raw text the user chose, one level lower.
+
+Tool `data_column_value_single_quoted.xml`:
+
+```
+#for $c in $cols
+echo '$c' '$col.value' >> '$out'
+#end for
+```
+
+Runs
+
+```
+inputs:
+  col: '2'
+  cols: 1,3
+datasets:
+  input:
+    ext: tabular
+    content: "a\tb\tc\n"
+    metadata:
+      columns: 3
+```
+
 #### dataset_name_stays_quoted
 
 Outside a collection, the element identifier of a dataset input is its name, which Galaxy sanitizes. The review counts it as written as the user set it; the job check reads it as the template does.

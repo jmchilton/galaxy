@@ -1,0 +1,11 @@
+<tool id="spec_data_column_optional_unquoted" name="Optional column unquoted" version="1.0" profile="24.0">
+    <description>writes an optional data_column param unquoted</description>
+    <command><![CDATA[echo $col > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="tabular"/>
+        <param name="col" type="data_column" data_ref="input" optional="true"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

@@ -13,6 +13,8 @@ from galaxy.tool_util.security.spec import (
     expected_codes,
     expected_warnings,
     iter_jobs,
+    JobCase,
+    JobExpectation,
     load_cases,
     sweep_jobs,
 )
@@ -20,6 +22,7 @@ from galaxy.tools.parameters.basic import ParameterValueError
 from galaxy.tools.security_review import (
     ENFORCE_ALL,
     LOG,
+    OFF,
 )
 
 CASES = load_cases()
@@ -97,3 +100,46 @@ def test_sweep_refuses_or_stays_harmless(runner, case_id, slot, job):
     if not outcome.rejected:
         harmed, _ = spec_runner.harms(job)
         assert not harmed, outcome.command_line
+
+
+def test_galaxy_checks_a_data_column_value_as_it_evaluates_the_job(runner):
+    # The job's parameters are written as the job stores them, so the value never went through the check of
+    # the request, as a value saved in the workflow editor does not.
+    case_id = "data_column_checked_unquoted"
+    job = CASES[case_id].green[0].model_copy(update={"inputs": {"col": "2;touch harm-marker"}})
+    with pytest.raises(ParameterValueError):
+        runner(case_id).run(job, mode=OFF)
+
+
+DATA_COLUMN_OF_OPTIONAL_DATASET = """<tool id="t" name="t" version="1.0" profile="24.0">
+    <command><![CDATA[echo '$col.value' > '$out']]></command>
+    <inputs>
+        <param name="input" type="data" format="tabular" optional="true"/>
+        <param name="col" type="data_column" data_ref="input"/>
+    </inputs>
+    <outputs><data name="out" format="txt"/></outputs>
+</tool>"""
+
+
+def test_galaxy_evaluates_no_data_column_without_its_dataset(tmp_path):
+    # Where the job's parameters do not hold the referenced dataset param at all (the spec's runner leaves an
+    # unset input out of them), Galaxy skips the check of column numbers, and evaluating the column fails.
+    path = tmp_path / "tool.xml"
+    path.write_text(DATA_COLUMN_OF_OPTIONAL_DATASET)
+    job = JobCase(inputs={"col": "2;touch harm-marker"}, expect=JobExpectation(rejected=False))
+    with pytest.raises(ValueError, match="data_ref"):
+        SpecJobRunner(str(path), str(tmp_path)).run(job, mode=OFF)
+
+
+@pytest.mark.parametrize(
+    "case_id,rendered",
+    [
+        ("data_column_checked_unquoted", "echo 2 >"),
+        ("data_column_multiple_checked_unquoted", "echo 1,3 >"),
+        ("data_column_optional_unset_unquoted", "echo None >"),
+        ("data_column_value_checked_single_quoted", "echo '1' '2' >>"),
+    ],
+)
+def test_data_column_renders_column_numbers(runner, case_id, rendered):
+    outcome = runner(case_id).run(CASES[case_id].green[0], mode=OFF)
+    assert outcome.command_line and rendered in outcome.command_line

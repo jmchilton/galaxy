@@ -76,7 +76,7 @@ CLEAN = AV()
 # Python writes a list as ['a', 'b']: quotes and brackets of the repr surround the user's text.
 REPR_PUNCTUATION: Chars = frozenset("'\"\\ ,[](){}:")
 # Marks a source that is only user-controlled under a condition; findings from it rank one level lower.
-CONDITIONAL = "only when the referenced dataset is empty"
+CONDITIONAL = "only where Galaxy cannot check it against the referenced dataset's columns"
 
 
 # Receives (sources, characters, escape) when the model puts characters into a user value that the
