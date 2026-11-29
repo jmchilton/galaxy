@@ -1793,6 +1793,60 @@ dataset_content_substitution_quoted:
         fields: {content: "1 -o harm-marker\n"}
       expect: {rejected: false}
 
+dataset_content_nested_shell:
+  doc: >-
+    Cheetah writes `\$` as `$`, so the outer shell runs a command substitution inside the double quotes of
+    `sh -c "..."` and writes the dataset's content into the program text of the nested shell, which reads it
+    as code.
+  tool: dataset_content_nested_shell.xml
+  code: nested-interpreter
+  review:
+    serious_rules: [nested-interpreter]
+    findings:
+      - {rule: nested-interpreter, severity: high, accessor: dataset_content, param: fields, checkable: true}
+  red:
+    - datasets:
+        fields: {content: "a; touch harm-marker\n"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the content of a dataset of input 'fields' contains the characters [;]"]
+  green:
+    - datasets:
+        fields: {content: "a b\n"}
+      harm: true
+      expect: {rejected: false}
+
+dataset_content_nested_shell_escaped:
+  doc: >-
+    With `\\$` the outer shell gets `\$` inside double quotes and passes `$(...)` on as text: the nested shell
+    runs the command substitution, and reads its output as words, not as code.
+  tool: dataset_content_nested_shell_escaped.xml
+  review:
+    absent:
+      - {rule: nested-interpreter, param: fields}
+  green:
+    - doc: The nested shell's `echo` writes the words; nothing else runs.
+      datasets:
+        fields: {content: "a; touch harm-marker\n"}
+      harm: true
+      expect: {rejected: false}
+
+dataset_content_nested_shell_single_quoted:
+  doc: >-
+    Inside single quotes the outer shell expands nothing: the nested shell runs the command substitution, and
+    reads its output as words, not as code.
+  tool: dataset_content_nested_shell_single_quoted.xml
+  review:
+    absent:
+      - {rule: nested-interpreter, param: fields}
+  green:
+    - doc: The nested shell's `echo` writes the words; nothing else runs.
+      datasets:
+        fields: {content: "a; touch harm-marker\n"}
+      harm: true
+      expect: {rejected: false}
+
 check_values_false_ignores_param_sanitizer:
   doc: >-
     A tool that does not check its values gets its inputs without parameter wrappers: Galaxy writes a text value

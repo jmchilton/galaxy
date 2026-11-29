@@ -1420,6 +1420,36 @@ inputs:
   word: hello world
 ```
 
+#### dataset_content_nested_shell
+
+Cheetah writes `\$` as `$`, so the outer shell runs a command substitution inside the double quotes of `sh -c "..."` and writes the dataset's content into the program text of the nested shell, which reads it as code.
+
+Tool `dataset_content_nested_shell.xml`:
+
+```
+sh -c "echo \$(cat '$fields')" > '$out'
+```
+
+Refused
+
+```
+datasets:
+  fields:
+    content: 'a; touch harm-marker
+
+      '
+```
+
+Runs
+
+```
+datasets:
+  fields:
+    content: 'a b
+
+      '
+```
+
 ### `configfile-injection`
 
 A value is written into a configfile that a script runs and can end its string and add code.
@@ -4452,6 +4482,46 @@ datasets:
       '
 config:
   mode: enforce_data
+```
+
+#### dataset_content_nested_shell_escaped
+
+With `\\$` the outer shell gets `\$` inside double quotes and passes `$(...)` on as text: the nested shell runs the command substitution, and reads its output as words, not as code.
+
+Tool `dataset_content_nested_shell_escaped.xml`:
+
+```
+sh -c "echo \\$(cat '$fields')" > '$out'
+```
+
+Runs: The nested shell's `echo` writes the words; nothing else runs.
+
+```
+datasets:
+  fields:
+    content: 'a; touch harm-marker
+
+      '
+```
+
+#### dataset_content_nested_shell_single_quoted
+
+Inside single quotes the outer shell expands nothing: the nested shell runs the command substitution, and reads its output as words, not as code.
+
+Tool `dataset_content_nested_shell_single_quoted.xml`:
+
+```
+sh -c 'echo \$(cat "$fields")' > '$out'
+```
+
+Runs: The nested shell's `echo` writes the words; nothing else runs.
+
+```
+datasets:
+  fields:
+    content: 'a; touch harm-marker
+
+      '
 ```
 
 #### param_sanitizer_applies_with_check_values

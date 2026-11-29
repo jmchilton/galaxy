@@ -1,0 +1,10 @@
+<tool id="spec_dataset_content_nested_shell_escaped" name="Words from a dataset, read by a nested shell" version="1.0" profile="24.0">
+    <description>gives sh -c a program with a command substitution that reads the input, escaped from the outer shell</description>
+    <command><![CDATA[sh -c "echo \\$(cat '$fields')" > '$out']]></command>
+    <inputs>
+        <param name="fields" type="data" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

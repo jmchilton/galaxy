@@ -369,6 +369,45 @@ def test_dataset_content_a_command_substitution_writes(tmp_path, command, expect
     assert rules(review(tmp_path, command)) == expected
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Cheetah writes `\$` as `$`: the outer shell runs the substitution and writes the content into the
+        # program text.
+        "sh -c \"tool \\$(cat '$input')\" > '$out'",
+        "bash -c \"tool \\$(cat '$input')\" > '$out'",
+        "sh -c \"tool `cat '$input'`\" > '$out'",
+        "sh -c \"tool \\${x:-\\$(cat '$input')}\" > '$out'",
+        # Cheetah's `\\\$` gives the shell `\\$` inside the inner double quotes: the outer shell reads a
+        # backslash and still runs `$(`.
+        "sh -c \"sh -c \\\"tool \\\\\\$(cat '$input')\\\"\" > '$out'",
+        "eval \"tool \\$(cat '$input')\" > '$out'",
+        "python -c \"print(\\$(cat '$input'))\" > '$out'",
+    ],
+)
+def test_dataset_content_the_outer_shell_writes_into_program_text_is_code(tmp_path, command):
+    assert rules(review(tmp_path, command)) == {("nested-interpreter", "high")}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # The outer shell passes the substitution on as text; the nested shell runs it.
+        "sh -c \"tool \\\\$(cat '$input')\" > '$out'",
+        "bash -c \"tool \\\\$(cat '$input')\" > '$out'",
+        "sh -c \"tool \\`cat '$input'\\`\" > '$out'",
+        "sh -c 'tool \\$(cat \"$input\")' > '$out'",
+        "sh -c $'tool \\$(cat \"$input\")' > '$out'",
+        "sh -c 'tool `cat \"$input\"`' > '$out'",
+        "eval 'tool \\$(cat \"$input\")' > '$out'",
+        # Python reads `$(` as text: no content reaches it.
+        "python -c \"print(\\\\$(cat '$input'))\" > '$out'",
+    ],
+)
+def test_dataset_content_a_nested_shell_substitutes_is_not_code(tmp_path, command):
+    assert "nested-interpreter" not in {rule for rule, _ in rules(review(tmp_path, command))}
+
+
 def test_decompressed_dataset_content_is_not_checkable(tmp_path):
     report = review(tmp_path, "tool \\$(zcat '$input') > '$out'")
     assert rules(report) == SPLIT_CONTENT
