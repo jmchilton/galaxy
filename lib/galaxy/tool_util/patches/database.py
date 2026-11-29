@@ -4,6 +4,7 @@ import hashlib
 import logging
 import os
 import re
+import stat
 import threading
 from collections import Counter
 from collections.abc import (
@@ -47,6 +48,7 @@ from .engine import (
     PatchUnit,
     plan_units,
     SKIPPED,
+    UnitResult,
 )
 from .hg import (
     find_repository_dir,
@@ -63,6 +65,7 @@ from .model import (
     ChangeKind,
     CollectionRef,
     CollectionSummary,
+    FileSignature,
     level_index,
     NEEDED_FROM_PATTERN,
     op_touches_requirements,
@@ -72,6 +75,7 @@ from .model import (
     PatchStateName,
     PYTHON2TO3,
     ReproducibilityLevel,
+    ScriptGuard,
     SECURITY,
     ToolPatchCollectionsSummary,
     ToolPatchInfo,
@@ -94,6 +98,94 @@ def _sha256(text: str) -> str:
 
 def _tree_text(tree: ElementTree) -> str:
     return str(xml_to_string(tree.getroot()))
+
+
+def _tool_dir(tool_path: str | None) -> str | None:
+    """The directory of a tool's file: ``$__tool_directory__``, where script_sha256 paths are resolved."""
+    return os.path.dirname(os.path.abspath(tool_path)) if tool_path else None
+
+
+def file_signature(st: os.stat_result) -> FileSignature:
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def stat_signature(path: str) -> FileSignature:
+    """The signature of the file at path, following symlinks; None when it can't be stat'ed."""
+    try:
+        return file_signature(os.stat(path))
+    except OSError:
+        return None
+
+
+def _open_nonblocking(path: str, flags: int) -> int:
+    # Should the file become a FIFO after the type check, opening it must not block the tool load.
+    return os.open(path, flags | os.O_NONBLOCK)
+
+
+@dataclass(frozen=True)
+class ScriptGuardResult:
+    """One script_sha256 check: why it failed (None when the script matches), and the file it read."""
+
+    failure: str | None
+    # the guarded path joined to the tool directory, which caches watch; None without a tool directory
+    path: str | None = None
+    # the signature of the file the check read, or of the path when it read none
+    signature: FileSignature = None
+
+
+def check_script_guard(guard: ScriptGuard, tool_dir: str | None) -> ScriptGuardResult:
+    """Check the installed script ``guard`` names under ``tool_dir``.
+
+    The path is resolved with symlinks followed, and refused when it ends up outside the tool directory. Only a
+    regular file is opened, and it is only read, never run.
+    """
+    script = f"the installed script {guard.path}"
+    if tool_dir is None:
+        return ScriptGuardResult(f"no tool directory is known, so {script} can't be checked against script_sha256")
+    path = os.path.join(tool_dir, guard.path)
+    root = os.path.realpath(tool_dir)
+    resolved = os.path.realpath(os.path.join(root, guard.path))
+    if os.path.commonpath([root, resolved]) != root:
+        return ScriptGuardResult(f"{script} resolves outside the tool directory", path, stat_signature(path))
+    try:
+        st = os.stat(resolved)
+        if not stat.S_ISREG(st.st_mode):
+            return ScriptGuardResult(f"{script} is not a regular file", path, file_signature(st))
+        with open(resolved, "rb", opener=_open_nonblocking) as f:
+            opened = os.fstat(f.fileno())
+            if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino):
+                return ScriptGuardResult(f"{script} changed while it was checked", path, None)
+            sha256 = hashlib.file_digest(f, "sha256").hexdigest()
+    except FileNotFoundError:
+        return ScriptGuardResult(f"{script} is missing", path, None)
+    except OSError as e:
+        return ScriptGuardResult(f"can't read {script}: {e.strerror or e}", path, stat_signature(path))
+    signature = file_signature(opened)
+    if sha256 != guard.sha256:
+        return ScriptGuardResult(f"{script} differs from the one in script_sha256 (sha256 {sha256})", path, signature)
+    return ScriptGuardResult(None, path, signature)
+
+
+@dataclass
+class _ScriptCheck:
+    """script_sha256 checks under one tool directory, each guard checked once.
+
+    One check serves a whole apply, so the states, the digest and the watched files recorded with them all see
+    the same script.
+    """
+
+    tool_dir: str | None
+    _results: dict[tuple[str, str], ScriptGuardResult] = field(default_factory=dict, init=False)
+
+    def failure(self, guard: ScriptGuard) -> str | None:
+        k = (guard.path, guard.sha256)
+        if k not in self._results:
+            self._results[k] = check_script_guard(guard, self.tool_dir)
+        return self._results[k].failure
+
+    def watched_files(self) -> dict[str, FileSignature]:
+        """The guarded scripts checked so far, with the signature each had when checked."""
+        return {r.path: r.signature for r in self._results.values() if r.path is not None}
 
 
 def _dirstate_signature(repo_dir: str) -> tuple[int, int, int] | None:
@@ -151,20 +243,35 @@ class ToolPatchDatabase:
         parts = (ENGINE_VERSION, self.policy.reproducibility, self.policy.requirement_changes, self.galaxy_series or "")
         return "\0".join(map(str, parts)).encode()
 
-    def digest_for(self, key: PatchKey, changeset: str | None = None) -> str | None:
-        """sha256 over the files matched for key, their codes, the policy and series; None on a miss."""
-        h = hashlib.sha256()
-        matched = override_used = False
+    def _matched_files(self, key: PatchKey, changeset: str | None) -> list[tuple[PatchCollection, list[str], bool]]:
+        """Per active collection with a file for key: the override (when one is chosen) and version file, in order."""
+        matched = []
         for c in self._active:
             override = c.override_for(key, changeset)
             rels = [rel for rel in (override, c.version_file(key)) if rel is not None]
-            if not rels:
-                continue
+            if rels:
+                matched.append((c, rels, override is not None))
+        return matched
+
+    def digest_for(self, key: PatchKey, changeset: str | None = None, *, tool_dir: str | None = None) -> str | None:
+        """sha256 over the files matched for key, their codes, the policy and series; None on a miss.
+
+        A file's script_sha256 guard is folded in as its outcome under ``tool_dir``, so a script that changes on
+        disk under an unchanged tool file changes the digest, and digest-keyed caches check it again.
+        """
+        return self._digest(key, changeset, _ScriptCheck(tool_dir))
+
+    def _digest(self, key: PatchKey, changeset: str | None, scripts: _ScriptCheck) -> str | None:
+        h = hashlib.sha256()
+        matched = override_used = False
+        for c, rels, override in self._matched_files(key, changeset):
             matched = True
             for rel in rels:
                 h.update(f"{c.name}\0{rel}\0{c.file_sha256(rel) or ''}\0".encode())
+                if (guard := c.script_guard(rel)) is not None:
+                    h.update(f"script_sha256\0{scripts.failure(guard) or 'matches'}\0".encode())
             h.update(f"{c.codes_sha256}\0".encode())
-            override_used = override_used or override is not None
+            override_used = override_used or override
         if not matched:
             return None
         h.update(self._policy_bytes())
@@ -193,7 +300,7 @@ class ToolPatchDatabase:
 
     def tool_digest(self, key: PatchKey, tool_path: str | None = None) -> str | None:
         """The digest :meth:`apply_patches` records for key, computed without parsing the tool."""
-        return self.digest_for(key, self.changeset_for(key, tool_path))
+        return self.digest_for(key, self.changeset_for(key, tool_path), tool_dir=_tool_dir(tool_path))
 
     def apply_patches(
         self, tool_source: ToolSource, guid: str | None = None, tool_path: str | None = None
@@ -207,21 +314,26 @@ class ToolPatchDatabase:
         matching = [c for c in self._active if c.has_key(key)]
         if not matching:
             return tool_source
-        changeset = self.changeset_for(key, tool_path or tool_source.source_path)
+        tool_path = tool_path or tool_source.source_path
+        changeset = self.changeset_for(key, tool_path)
+        tool_dir = _tool_dir(tool_path)
+        scripts = _ScriptCheck(tool_dir)
         current = _Input(tree=tool_source.xml_tree, text=tool_source.to_string)
         states: list[PatchState] = []
         for c in matching:
-            result = self._apply_collection(c, key, changeset, current)
+            result = self._apply_collection(c, key, changeset, current, scripts)
             states.extend(result.states)
             if result.tree is not None:
                 current = _Input(tree=result.tree, text=partial(_tree_text, result.tree))
-        info = ToolPatchInfo(digest=self.digest_for(key, changeset), states=states)
+        info = ToolPatchInfo(digest=self._digest(key, changeset, scripts), states=states)
         patched: ToolSource = tool_source
         if current.tree is not tool_source.xml_tree:
             patched = get_tool_source(
                 xml_tree=current.tree, config_file=tool_source.source_path, macro_paths=tool_source.macro_paths
             )
         patched.patch_state = info
+        # The digest checked the guards of every matched file, so these are all the scripts the states depend on.
+        patched.patch_watched_files = scripts.watched_files()
         with self._counts_lock:
             self._state_counts.update(state.state for state in states)
         for state in states:
@@ -257,12 +369,12 @@ class ToolPatchDatabase:
             return cached[1]
 
     def _apply_collection(
-        self, c: PatchCollection, key: PatchKey, changeset: str | None, current: _Input
+        self, c: PatchCollection, key: PatchKey, changeset: str | None, current: _Input, scripts: _ScriptCheck
     ) -> _FileResult:
         version_rel = c.version_file(key)
         override_rel = c.override_for(key, changeset)
         if override_rel is not None:
-            result = self._apply_file(c, key, override_rel, current, override=True)
+            result = self._apply_file(c, key, override_rel, current, scripts, override=True)
             if result is not None and _override_usable(result.states):
                 return result
             if version_rel is None:
@@ -272,10 +384,16 @@ class ToolPatchDatabase:
             )
         if version_rel is None:
             return _FileResult([], None)
-        return self._apply_file(c, key, version_rel, current) or _FileResult([], None)
+        return self._apply_file(c, key, version_rel, current, scripts) or _FileResult([], None)
 
     def _apply_file(
-        self, c: PatchCollection, key: PatchKey, rel: str, current: _Input, override: bool = False
+        self,
+        c: PatchCollection,
+        key: PatchKey,
+        rel: str,
+        current: _Input,
+        scripts: _ScriptCheck,
+        override: bool = False,
     ) -> _FileResult | None:
         loaded = c.load(rel)
         if loaded is None:
@@ -298,6 +416,8 @@ class ToolPatchDatabase:
             )
 
         file_advisory = self._file_advisory(c, patch, key)
+        # The ops are written for the installed script the guard names: any other script mismatches every unit.
+        guard_failure = scripts.failure(patch.script_sha256) if patch.script_sha256 else None
         states: list[PatchState] = []
         tree = current.tree
         units = plan_units(patch, self.galaxy_series)
@@ -305,7 +425,10 @@ class ToolPatchDatabase:
             if unit.skipped:
                 states.append(state(unit.kind, SKIPPED))
                 continue
-            result = evaluate_unit(tree, [op.body for op in unit.ops])
+            if guard_failure is not None:
+                result = UnitResult(MISMATCH, detail=guard_failure)
+            else:
+                result = evaluate_unit(tree, [op.body for op in unit.ops])
             advisory = file_advisory if patch.advisory_kind == unit.kind else None
             demotion = self._demotion(patch, unit) if result.state == APPLIED else None
             if result.state == ALREADY_APPLIED:

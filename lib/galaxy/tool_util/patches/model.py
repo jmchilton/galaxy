@@ -1,5 +1,6 @@
 """Pydantic models for tool patch files and the runtime patch state."""
 
+import posixpath
 import re
 from typing import (
     Annotated,
@@ -58,13 +59,22 @@ NonEmptyStr = Annotated[str, Field(strict=True, min_length=1)]
 GitSha = Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{7,40}$")]
 RepoName = Annotated[str, Field(strict=True, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 PositiveInt = Annotated[int, Field(strict=True, gt=0)]
+# (st_dev, st_ino, st_size, st_mtime_ns, st_ctime_ns) of a file, or None when it can't be stat'ed
+FileSignature = tuple[int, int, int, int, int] | None
 
 # Generator proposal (validator-only < sanitizer/command/configfile < everything else).
 _STRUCTURAL_TAGS = frozenset({"tool", "inputs", "section", "conditional", "when", "repeat"})
 _VALIDATOR_TAGS = frozenset({"validator", "param"})
 _UNUSUAL_TAGS = frozenset({"sanitizer", "valid", "mapping", "add", "remove", "command", "configfile", "configfiles"})
 _OPS_ONLY_FIELDS = frozenset(
-    {"reproducibility", "reproducibility_doc", "reproducibility_reason", "changes_requirements", "fixes"}
+    {
+        "reproducibility",
+        "reproducibility_doc",
+        "reproducibility_reason",
+        "changes_requirements",
+        "fixes",
+        "script_sha256",
+    }
 )
 
 
@@ -269,6 +279,28 @@ class Advisory(_FileModel):
     expanded_sha256: Sha256 | None = None
 
 
+class ScriptGuard(_FileModel):
+    """sha256 of a script installed in the tool directory, which the file's ops are written for. Read only."""
+
+    path: StrictStr
+    sha256: Sha256
+
+    @field_validator("path")
+    @classmethod
+    def _check_path(cls, path: str) -> str:
+        if (
+            not path
+            or "\\" in path
+            or "\0" in path
+            or path.startswith("/")
+            or posixpath.normpath(path) != path
+            or path == "."
+            or path.split("/")[0] == ".."
+        ):
+            raise ValueError("script_sha256 path must be a normalised path relative to the tool directory")
+        return path
+
+
 class PatchFile(_FileModel):
     format_version: Literal[1]
     kind: FileKind
@@ -285,6 +317,8 @@ class PatchFile(_FileModel):
     reproducibility_reason: StrictStr | None = None
     changes_requirements: StrictBool = False
     fixes: Any = None
+    # the installed script the ops are written for; a missing or different script makes every unit a mismatch
+    script_sha256: ScriptGuard | None = None
     ops: list[PatchOp] | None = Field(default=None, min_length=1)
     advisory: Advisory | None = None
 

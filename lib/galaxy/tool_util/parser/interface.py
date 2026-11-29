@@ -65,7 +65,10 @@ if TYPE_CHECKING:
         ToolOutputBase,
         ToolOutputCollection,
     )
-    from galaxy.tool_util.patches.model import ToolPatchInfo
+    from galaxy.tool_util.patches.model import (
+        FileSignature,
+        ToolPatchInfo,
+    )
     from galaxy.tool_util.security.refusal import StaticReview
     from galaxy.tool_util_models.yaml_parameters import YamlReferenceDataParameter
     from .stdio import (
@@ -158,6 +161,8 @@ class ToolSource(metaclass=ABCMeta):
     patch_state: Optional["ToolPatchInfo"] = None
     # set by galaxy.tools.static_findings when static findings refuse jobs
     static_review: Optional["StaticReview"] = None
+    # set with patch_state: installed scripts its script_sha256 guards read, with the signature each had then
+    patch_watched_files: dict[str, "FileSignature"] | None = None
 
     @abstractmethod
     def parse_id(self) -> str | None:
