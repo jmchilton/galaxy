@@ -3075,6 +3075,35 @@ config:
   when_unsure: log
 ```
 
+#### local_named_os_holding_the_module
+
+A local named `os` is the local only when what it is set to is built from literals and inputs. Set through another local to the os module, `$os.environ` is the module's.
+
+Tool `local_named_os_holding_the_module.xml`:
+
+```
+#set $module = $os
+#set $os = $module
+#set $home = $os.environ.get("HOME")
+echo '$mode' > '$out'
+```
+
+Refused
+
+```
+inputs:
+  mode: a
+```
+
+Runs
+
+```
+inputs:
+  mode: a
+config:
+  when_unsure: log
+```
+
 #### output_size_limit_reach
 
 Reading past the output size limit, or keeping the configuration in a variable, is still flagged.
@@ -4864,6 +4893,133 @@ user:
     spec|label: a';touch harm-marker;'
 ```
 
+#### filter_on_conditional_named_os
+
+Galaxy evaluates an output filter with the job's parameters as its locals, which hold every input at the top level of a job's tool: `os` is the conditional's values, not the os module (a state without it, such as an old workflow step's, leaves the name unbound), and the filter only subscripts it and compares with a literal.
+
+Tool `filter_on_conditional_named_os.xml`:
+
+```
+echo '$os.type' > '$out' && echo extra > '$extra'
+```
+
+Runs
+
+```
+inputs:
+  os:
+    type: fasta
+```
+
+#### filter_on_conditional_named_commands
+
+The same with a conditional named `commands`, the Python 2 module that starts processes.
+
+Tool `filter_on_conditional_named_commands.xml`:
+
+```
+echo '$commands.type' > '$out' && echo extra > '$extra'
+```
+
+Runs
+
+```
+inputs:
+  commands:
+    type: other
+```
+
+#### loop_variable_named_os
+
+A `#for` variable named `os` is a local of the template in the loop's body, where Cheetah finds it before the os module. Here it is a dataset of a multiple data input, written as its path.
+
+Tool `loop_variable_named_os.xml`:
+
+```
+#for $i, $os in enumerate($sources):
+cp '${os}' source_${i}.txt &&
+#end for
+cat source_*.txt > '$out'
+```
+
+Runs
+
+```
+datasets:
+  sources:
+    name: a';touch harm-marker;'
+```
+
+#### local_list_named_commands
+
+`#set commands = []` makes a local list, set before every read of it and only ever to values built from literals and inputs: `.append` on it and the loop over it touch no module. The strings appended are template literals.
+
+Tool `local_list_named_commands.xml`:
+
+```
+#set commands = []
+#silent commands.append("echo start")
+#if $mode == "b":
+#silent commands.append("echo b")
+#end if
+#for $command in $commands:
+$command >> '$out' &&
+#end for
+true
+```
+
+Runs
+
+```
+inputs:
+  mode: b
+```
+
+#### local_named_eval
+
+A template variable named `eval`, set before it is read, is not the builtin.
+
+Tool `local_named_eval.xml`:
+
+```
+#set $eval = 'a' + str($threshold)
+#if $eval != 'a':
+echo $threshold > '$out'
+#else:
+echo none > '$out'
+#end if
+```
+
+Runs
+
+```
+inputs:
+  threshold: 0.5
+```
+
+#### local_named_os_in_one_branch
+
+A local named `os` set in one branch is not set in the other, where `$os` is the os module. Reading the server's environment is reported; the job check has nothing to refuse for it.
+
+Tool `local_named_os_in_one_branch.xml`:
+
+```
+#if $mode == "a":
+#set $os = "local"
+#end if
+#if $mode == "b":
+#set $home = $os.environ.get("HOME")
+#end if
+echo '$mode' > '$out'
+```
+
+Runs
+
+```
+inputs:
+  mode: b
+```
+
 #### request_parameters_sanitized
 
 In a tool that keeps all its job parameters and sanitizes, a request parameter, also one named like a value Galaxy sets, is sanitized like any other value, so it cannot close its single quotes.
@@ -5089,7 +5245,7 @@ A case marked as a known bypass is a tool whose jobs run whatever their values.
 
 Reaches objects by name (`getattr`, `__getattribute__`, `getVar` with a computed name, Python or Cheetah internals). The review loses track of what is read, `.unsanitized` values included.
 
-Refused cases with it: `reflection_bypass`, `getvar_user_name`.
+Refused cases with it: `reflection_bypass`, `getvar_user_name`, `local_named_os_holding_the_module`.
 
 ##### output_filter_vars
 
@@ -5106,6 +5262,25 @@ Runs
 ```
 inputs:
   label: a;b|c
+```
+
+##### filter_on_section_conditional_named_os
+
+A conditional in a section is not in a filter's locals under its own name: `os` in the filter is read as the os module.
+
+Tool `filter_on_section_conditional_named_os.xml`:
+
+```
+echo '$s.os.type' > '$out' && echo extra > '$extra'
+```
+
+Runs
+
+```
+inputs:
+  s:
+    os:
+      type: fasta
 ```
 
 #### `model-access`
@@ -5191,6 +5366,23 @@ Refused cases with it: `dataset_content_shell_injection`, `server_file_call_name
 Runs Python the review cannot follow (`exec`, `compile`, imports of modules that start processes or open connections, `#include` of anything but a template macro, a lambda that reads more than its arguments or changes a value).
 
 Refused cases with it: `include_dataset`, `template_macro_rebound`, `rewrites_and_template_code`, `lambda_late_binding`, `lambda_changes_a_list`, `template_code`.
+
+##### filter_on_param_named_eval
+
+A top-level param named like a builtin keeps the builtin's finding: should a state lack the input, the name would be the builtin. Like every filter, it runs as Galaxy creates the outputs, not in the command.
+
+Tool `filter_on_param_named_eval.xml`:
+
+```
+echo '$eval' > '$out' && echo extra > '$extra'
+```
+
+Runs
+
+```
+inputs:
+  eval: fasta
+```
 
 ### Reads of values the server sets
 

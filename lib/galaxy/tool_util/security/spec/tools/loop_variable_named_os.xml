@@ -1,0 +1,13 @@
+<tool id="spec_loop_variable_named_os" name="loop variable named os" version="1.0" profile="24.0">
+    <description>a #for variable shares the name of the os module</description>
+    <command><![CDATA[#for $i, $os in enumerate($sources):
+cp '${os}' source_${i}.txt &&
+#end for
+cat source_*.txt > '$out']]></command>
+    <inputs>
+        <param name="sources" type="data" format="txt" multiple="true"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

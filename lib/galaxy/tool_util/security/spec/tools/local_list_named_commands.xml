@@ -1,0 +1,18 @@
+<tool id="spec_local_list_named_commands" name="local list named commands" version="1.0" profile="24.0">
+    <description>a template list shares the name of the Python 2 commands module</description>
+    <command><![CDATA[#set commands = []
+#silent commands.append("echo start")
+#if $mode == "b":
+#silent commands.append("echo b")
+#end if
+#for $command in $commands:
+$command >> '$out' &&
+#end for
+true]]></command>
+    <inputs>
+        <param name="mode" type="select"><option value="a">a</option><option value="b">b</option></param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

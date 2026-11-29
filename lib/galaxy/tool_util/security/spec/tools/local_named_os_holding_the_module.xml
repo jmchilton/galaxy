@@ -1,0 +1,13 @@
+<tool id="spec_local_named_os_holding_the_module" name="local named os that holds the os module" version="1.0" profile="24.0">
+    <description>a template local named os is set, through another local, to the os module</description>
+    <command><![CDATA[#set $module = $os
+#set $os = $module
+#set $home = $os.environ.get("HOME")
+echo '$mode' > '$out']]></command>
+    <inputs>
+        <param name="mode" type="select"><option value="a">a</option><option value="b">b</option></param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

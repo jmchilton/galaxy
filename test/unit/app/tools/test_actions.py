@@ -1,4 +1,5 @@
 import string
+from types import SimpleNamespace
 from typing import (
     cast,
     Optional,
@@ -10,11 +11,14 @@ from galaxy.exceptions import UserActivationRequiredException
 from galaxy.objectstore import BaseObjectStore
 from galaxy.tool_util.parser.output_objects import ToolOutput
 from galaxy.tool_util.parser.xml import parse_change_format
+from galaxy.tool_util.security.capabilities import NEVER_SHADOWED
+from galaxy.tools import execution_helpers
 from galaxy.tools.actions import (
     DefaultToolAction,
     determine_output_format,
 )
 from galaxy.tools.execution_helpers import (
+    filter_output,
     on_text_for_dataset_and_collections,
     on_text_for_numeric_ids,
 )
@@ -50,6 +54,21 @@ TWO_OUTPUTS = """<tool id="test_tool" name="Test Tool">
     </outputs>
 </tool>
 """
+
+
+def test_output_filter_names_are_job_parameters_or_unbound():
+    """The security review reads a filter's name of a top-level input as that input, where it is a name of
+    ``NEVER_SHADOWED`` (``capabilities._filter_locals``): the job's parameters are the filter's locals, and the module
+    it runs in binds none of those names, so without the parameter the name is unbound."""
+    tool = SimpleNamespace(id="t")
+    output = SimpleNamespace(name="out", filters=[SimpleNamespace(text="os['type'] == 'a'")])
+    assert filter_output(tool, output, {"os": {"type": "a"}}) is False
+    assert filter_output(tool, output, {"os": {"type": "b"}}) is True
+    # Without the parameter the name is unbound: the filter fails, and the output is created.
+    assert filter_output(tool, output, {}) is False
+    # Names that start with `_` keep their finding: `__builtins__` is in every module's globals.
+    credited = {name for name in NEVER_SHADOWED if not name.startswith("_")}
+    assert not credited & set(vars(execution_helpers))
 
 
 def test_on_text_for_numeric_ids():
@@ -204,12 +223,10 @@ def test_determine_output_format():
     # Test change_format but no match
     __assert_output_format_is("fastq", change_format_output, param_context={"options_type": {"output_type": "sanger"}})
 
-    change_on_metadata_xml_template = string.Template(
-        """<data><change_format>
+    change_on_metadata_xml_template = string.Template("""<data><change_format>
         <when input_dataset="${input}" attribute="random_field" value="1" format="fastqsolexa" />
         <when input_dataset="${input}" attribute="random_field" value="2" format="fastqillumina" />
-    </change_format></data>"""
-    )
+    </change_format></data>""")
 
     change_on_metadata_illumina = change_on_metadata_xml_template.safe_substitute({"input": "i2"})
     change_on_metadata_output = quick_output("fastq", change_format_xml=change_on_metadata_illumina)

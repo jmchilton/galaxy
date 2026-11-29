@@ -1,0 +1,13 @@
+<tool id="spec_filter_on_param_named_eval" name="output filter on a param named eval" version="1.0" profile="24.0">
+    <description>an output filter names a top-level param called like a builtin</description>
+    <command><![CDATA[echo '$eval' > '$out' && echo extra > '$extra']]></command>
+    <inputs>
+        <param name="eval" type="select"><option value="fasta">fasta</option><option value="other">other</option></param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+        <data name="extra" format="txt">
+            <filter>eval == 'fasta'</filter>
+        </data>
+    </outputs>
+</tool>

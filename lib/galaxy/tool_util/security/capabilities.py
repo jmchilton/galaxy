@@ -15,6 +15,7 @@ Three places are inspected:
 from __future__ import annotations
 
 import ast
+import builtins
 import re
 import warnings
 from functools import (
@@ -36,12 +37,18 @@ from .charsets import (
     MEDIUM,
     plain_text,
 )
-from .interp import OS_WRITE
+from .interp import (
+    OS_WRITE,
+    TEMPLATE_NAMES,
+)
 from .lambdas import (
+    import_bindings,
     imported_names,
     impurity,
+    local_reads,
     method_locals,
     nested_lambdas,
+    top_level_names,
     unbound_lookups,
     unfollowed_changes,
 )
@@ -99,6 +106,14 @@ _GENERATED_SELF = frozenset(("_CHEETAH__globalSetVars", "_CHEETAH__isBuffering",
 # Modules that act when passed around as a value (`#set $o = $os`): the call on them cannot be followed.
 _MODULE_VALUES = frozenset(("os", "sys", "builtins", "__builtins__", "builtin"))
 _GENERATED_NAMES = frozenset(("trans", "SL", "KWS", "write", "_filter", "_dummyTrans", "Template", "types"))
+# Names a `#set` or a loop variable does not hide by itself: an assignment the template never runs (`#if False`)
+# leaves the builtin in place when the name is read as `$name`. A read that can only give the local is one of
+# `PythonAudit.local_reads`.
+NEVER_SHADOWED = (
+    _EXEC_BUILTINS | _REFLECTION_BUILTINS | _FILE_BUILTINS | _EXEC_MODULES | _NETWORK_MODULES | _MODULE_VALUES
+) - {"dir", "vars", "code", "http", "imp"}
+# Builtins the `site` module adds, which Python run without it lacks.
+_SITE_BUILTINS = frozenset("exit quit help copyright credits license".split())
 _REFLECTION_ATTRS = re.compile(
     r"^(__(class|globals|dict|subclasses|mro|bases|base|init|code|builtins|reduce|reduce_ex|getattribute|import"
     r"|loader|spec|module|closure|func|self|wrapped)__|func_globals|gi_frame|f_globals|f_locals|f_back|f_builtins)$"
@@ -134,6 +149,7 @@ class PythonAudit:
         model: Model | None = None,
         assigned: set[str] | None = None,
         analysed: bool = False,
+        eval_locals: frozenset[str] = frozenset(),
     ):
         self.report = report
         self.location = location
@@ -157,11 +173,13 @@ class PythonAudit:
         self.assigned = assigned or set()
         # Local name -> dotted origin, from `import os as o` and `from os import system`.
         self.aliases: dict[str, str] = {}
-        # Names a `#set` or a loop variable cannot hide: an assignment the template never runs
-        # (`#if False`) leaves the builtin in place when the name is read as `$name`.
-        self.never_shadowed = (
-            _EXEC_BUILTINS | _REFLECTION_BUILTINS | _FILE_BUILTINS | _EXEC_MODULES | _NETWORK_MODULES | _MODULE_VALUES
-        ) - {"dir", "vars", "code", "http", "imp"}
+        self.never_shadowed = NEVER_SHADOWED
+        # The names Python finds in the locals of an expression before the module and the builtins, where it reads
+        # them at the top level of it (not in a lambda or a comprehension): the job parameters of an output filter.
+        # The reads (by id) of these, or of the method being walked, that give a local where the name is that of a
+        # module or builtin (:func:`~.lambdas.local_reads`).
+        self.eval_locals = eval_locals
+        self.local_reads: set[int] = set()
         # The names the method being walked binds, and what its lambdas can reach of the template.
         self.method_locals: frozenset[str] = frozenset()
         self.imported: frozenset[str] | None = frozenset()
@@ -214,12 +232,20 @@ class PythonAudit:
         for method in [template.main, *template.helpers.values()]:
             self.unbound_lookups.update(unbound_lookups(method))
             self.method_locals = method_locals(method)
+            self.local_reads = local_reads(
+                method,
+                self.never_shadowed,
+                import_bindings(template.imports),
+                self.changing,
+                self.is_input,
+            )
             for stmt in method.body:
                 self.walk(stmt, template)
             for _, message in unfollowed_changes(method, self.method_locals):
                 self.unanalysed(f"{message}, what it changes was not followed")
             # Argument defaults and decorators run when the template class is created.
             self.method_locals = frozenset()
+            self.local_reads = set()
             for expression in method.at_definition:
                 self.walk(expression, template)
         for stmt in template.attrs:
@@ -241,7 +267,14 @@ class PythonAudit:
                 tree = ast.parse(source.strip(), mode="eval")
         except SyntaxError:
             return
+        if self.eval_locals:
+            self.local_reads = {
+                id(node)
+                for node in top_level_names(tree)
+                if isinstance(node.ctx, ast.Load) and node.id in self.eval_locals
+            }
         self.walk(tree, None)
+        self.local_reads = set()
 
     def import_(self, node: ast.stmt, line: int | None) -> None:
         modules = (
@@ -380,7 +413,7 @@ class PythonAudit:
             parts = lookup[1].split(".")
             if parts[0] in self.aliases:
                 return self.aliases[parts[0]].split(".") + parts[1:]
-            if self.is_template_name(parts[0]):
+            if id(node) in self.local_reads or self.is_template_name(parts[0]):
                 # A tool input or a template variable; only its attributes are of interest.
                 return ["$"] + parts[1:]
             return parts
@@ -401,7 +434,9 @@ class PythonAudit:
             seen.add(id(current))
             if current.id in self.aliases:
                 return self.aliases[current.id].split(".") + attrs[::-1]
-            if current.id in self.assigned and current.id not in self.never_shadowed:
+            if (current.id in self.assigned and current.id not in self.never_shadowed) or id(
+                current
+            ) in self.local_reads:
                 return ["$"] + attrs[::-1] if attrs else None
             return [current.id] + attrs[::-1]
         if attrs and isinstance(node, ast.Attribute):
@@ -498,6 +533,15 @@ class PythonAudit:
     def is_special(self, name: str) -> bool:
         """A name Galaxy puts in the namespace of every job (`__tool_directory__`, `__user_email__`)."""
         return name in SAFE_SPECIALS or (self.model is not None and name in self.model.specials)
+
+    def is_input(self, name: str) -> bool:
+        """Whether a lookup of the name that nothing before the namespace answers gives a tool input. Of a name the
+        module or Python also have (`$types`, `$str`), only an input at the top level is in the namespace."""
+        if self.model is None:
+            return False
+        if name in TEMPLATE_NAMES:
+            return name in self.model.root.children
+        return self.model.lookup(name) is not None
 
     def is_template_name(self, name: str) -> bool:
         if name in ("__app__", "__user__"):
@@ -656,7 +700,7 @@ def audit_tool(tool_source: ToolSource, report: Report) -> None:
 
     xml_tree = getattr(tool_source, "xml_tree", None)
     if xml_tree is not None:
-        _audit_xml_code(xml_tree.getroot(), report, add)
+        _audit_xml_code(xml_tree.getroot(), report, add, _parsed(partial(_filter_locals, tool_source), frozenset()))
     for variable in _parsed(tool_source.parse_environment_variables, []):
         inject = variable.get("inject") or ""
         if inject == "api_key":
@@ -721,7 +765,30 @@ def _outside_job_directory(path: str) -> bool:
     return path.startswith("/") or ".." in path.split("/")
 
 
-def _audit_xml_code(root: Any, report: Report, add: Callable[..., None]) -> None:
+def _filter_locals(tool_source: ToolSource) -> frozenset[str]:
+    """The names an output filter finds in its locals, never in the module or Python's builtins: the names of the
+    tool's inputs at the top level that are not those of builtins.
+
+    Galaxy evaluates a filter with the job's parameters as its locals (``eval(text, globals(), incoming)``). The
+    state it runs a tool with holds every input at the top level; the state of a workflow step it lists outputs
+    for can lack one. A name of :data:`NEVER_SHADOWED` then raises, as the module Galaxy evaluates filters in
+    binds none of them (a test of Galaxy's tool actions pins that), but a builtin's name would be the builtin: it
+    keeps its finding, as does a name that starts with ``_`` (every module's globals hold ``__builtins__``). Only
+    a read at the top level of the filter looks in its locals: a lambda's body, and a comprehension's before
+    Python 3.12, read the module and the builtins (:func:`~.lambdas.top_level_names`)."""
+    names = set()
+    for page_source in tool_source.parse_input_pages().page_sources:
+        for input_source in page_source.parse_input_sources():
+            try:
+                names.add(input_source.parse_name())
+            except ValueError:
+                continue
+    return frozenset(
+        name for name in names if not name.startswith("_") and name not in vars(builtins) and name not in _SITE_BUILTINS
+    )
+
+
+def _audit_xml_code(root: Any, report: Report, add: Callable[..., None], filter_locals: frozenset[str]) -> None:
     """Python that only the XML of a tool can carry: code files, dynamic options, expressions, filters."""
     for code in root.findall("code"):
         file_name = code.get("file") or ""
@@ -745,4 +812,4 @@ def _audit_xml_code(root: Any, report: Report, add: Callable[..., None]) -> None
                 PythonAudit(report, "inputs", assigned={"tool", "obj"}).expression(options.get(attribute))
     for output_filter in root.findall("./outputs//filter"):
         if output_filter.text:
-            PythonAudit(report, "outputs").expression(output_filter.text)
+            PythonAudit(report, "outputs", eval_locals=filter_locals).expression(output_filter.text)

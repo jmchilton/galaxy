@@ -1,0 +1,15 @@
+<tool id="spec_local_named_eval" name="local variable named eval" version="1.0" profile="24.0">
+    <description>a template variable shares the name of the eval builtin</description>
+    <command><![CDATA[#set $eval = 'a' + str($threshold)
+#if $eval != 'a':
+echo $threshold > '$out'
+#else:
+echo none > '$out'
+#end if]]></command>
+    <inputs>
+        <param name="threshold" type="float" optional="true"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

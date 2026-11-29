@@ -1,0 +1,16 @@
+<tool id="spec_local_named_os_in_one_branch" name="local named os set in one branch" version="1.0" profile="24.0">
+    <description>a template local named os is set in one branch, and the os module is read in another</description>
+    <command><![CDATA[#if $mode == "a":
+#set $os = "local"
+#end if
+#if $mode == "b":
+#set $home = $os.environ.get("HOME")
+#end if
+echo '$mode' > '$out']]></command>
+    <inputs>
+        <param name="mode" type="select"><option value="a">a</option><option value="b">b</option></param>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

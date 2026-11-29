@@ -1,0 +1,19 @@
+<tool id="spec_filter_on_section_conditional_named_os" name="output filter on a conditional named os in a section" version="1.0" profile="24.0">
+    <description>an output filter names a conditional called like a module that is not at the top level of the tool</description>
+    <command><![CDATA[echo '$s.os.type' > '$out' && echo extra > '$extra']]></command>
+    <inputs>
+        <section name="s">
+            <conditional name="os">
+                <param name="type" type="select"><option value="fasta">fasta</option><option value="other">other</option></param>
+                <when value="fasta"/>
+                <when value="other"/>
+            </conditional>
+        </section>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+        <data name="extra" format="txt">
+            <filter>os['type'] == 'fasta'</filter>
+        </data>
+    </outputs>
+</tool>

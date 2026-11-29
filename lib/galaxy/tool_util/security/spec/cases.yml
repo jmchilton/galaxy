@@ -2848,6 +2848,58 @@ output_filter_vars:
       harm: true
       expect: {rejected: false}
 
+filter_on_conditional_named_os:
+  doc: >-
+    Galaxy evaluates an output filter with the job's parameters as its locals, which hold every input at the
+    top level of a job's tool: `os` is the conditional's values, not the os module (a state without it, such as
+    an old workflow step's, leaves the name unbound), and the filter only subscripts it and compares with a
+    literal.
+  tool: filter_on_conditional_named_os.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: template-reflection, location: outputs}
+  green:
+    - inputs: {os: {type: fasta}}
+      expect: {rejected: false}
+
+filter_on_conditional_named_commands:
+  doc: The same with a conditional named `commands`, the Python 2 module that starts processes.
+  tool: filter_on_conditional_named_commands.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: template-exec, location: outputs}
+  green:
+    - inputs: {commands: {type: other}}
+      expect: {rejected: false}
+
+filter_on_section_conditional_named_os:
+  doc: >-
+    A conditional in a section is not in a filter's locals under its own name: `os` in the filter is read as
+    the os module.
+  tool: filter_on_section_conditional_named_os.xml
+  review:
+    patterns: [reflection]
+    findings:
+      - {rule: template-reflection, severity: high, location: outputs}
+  green:
+    - inputs: {s: {os: {type: fasta}}}
+      expect: {rejected: false}
+
+filter_on_param_named_eval:
+  doc: >-
+    A top-level param named like a builtin keeps the builtin's finding: should a state lack the input, the
+    name would be the builtin. Like every filter, it runs as Galaxy creates the outputs, not in the command.
+  tool: filter_on_param_named_eval.xml
+  review:
+    patterns: [template-code]
+    findings:
+      - {rule: template-exec, severity: critical, location: outputs}
+  green:
+    - inputs: {eval: fasta}
+      expect: {rejected: false}
+
 getvar_user_name:
   doc: >-
     A name the user gives (`$getVar(str($which))`) can be any variable, which no check of the job's values sees:
@@ -3039,6 +3091,79 @@ maybe_unset_local:
     - inputs: {mode: given, label: "a;b|c && d"}
       harm: true
       expect: {rejected: false}
+
+loop_variable_named_os:
+  doc: >-
+    A `#for` variable named `os` is a local of the template in the loop's body, where Cheetah finds it before
+    the os module. Here it is a dataset of a multiple data input, written as its path.
+  tool: loop_variable_named_os.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: template-reflection}
+  green:
+    - datasets: {sources: {name: "a';touch harm-marker;'"}}
+      harm: true
+      expect: {rejected: false}
+
+local_list_named_commands:
+  doc: >-
+    `#set commands = []` makes a local list, set before every read of it and only ever to values built from
+    literals and inputs: `.append` on it and the loop over it touch no module. The strings appended are
+    template literals.
+  tool: local_list_named_commands.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: template-exec}
+  green:
+    - inputs: {mode: b}
+      harm: true
+      expect: {rejected: false}
+
+local_named_eval:
+  doc: A template variable named `eval`, set before it is read, is not the builtin.
+  tool: local_named_eval.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: template-exec}
+  green:
+    - inputs: {threshold: 0.5}
+      harm: true
+      expect: {rejected: false}
+
+local_named_os_in_one_branch:
+  doc: >-
+    A local named `os` set in one branch is not set in the other, where `$os` is the os module. Reading the
+    server's environment is reported; the job check has nothing to refuse for it.
+  tool: local_named_os_in_one_branch.xml
+  review:
+    serious_rules: []
+    findings:
+      - {rule: template-env, severity: high}
+  green:
+    - inputs: {mode: b}
+      expect: {rejected: false}
+
+local_named_os_holding_the_module:
+  doc: >-
+    A local named `os` is the local only when what it is set to is built from literals and inputs. Set through
+    another local to the os module, `$os.environ` is the module's.
+  tool: local_named_os_holding_the_module.xml
+  code: uncheckable-template-code
+  review:
+    patterns: [reflection]
+    findings:
+      - {rule: template-env, severity: high}
+      - {rule: template-reflection, severity: high}
+  red:
+    - inputs: {mode: a}
+      expect: {rejected: true}
+  green:
+    - config: {when_unsure: log}
+      inputs: {mode: a}
+      expect: {rejected: false, warns: [uncheckable-template-code]}
 
 galaxy_url_replaced:
   doc: >-

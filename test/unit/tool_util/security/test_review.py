@@ -1696,6 +1696,124 @@ def test_capability_evasions_found_by_review(tmp_path, command, expected):
 @pytest.mark.parametrize(
     "command",
     [
+        "#for $i, $os in enumerate($flat)\ntool '${os}'\n#end for",
+        "#set commands = []\n#silent commands.append('a')\n#for $c in $commands\ntool $c\n#end for",
+        "#set commands = []\n#if $choice == 'a'\n#silent commands.append('a')\n#end if\n#for c in commands\ntool $c\n#end for",
+        "#set $eval = 'a' + str($count)\n#if $eval != 'a'\ntool\n#end if",
+        "#if $choice == 'a'\n#set $os = str($text).upper()\ntool '$os'\n#end if",
+        "#set $os = [$text, $count]\n#set $sys = $os\ntool '${sys[0]}'",
+        # Python reads a name the method assigns as its local, even before the assignment: there it raises.
+        "#if False\n#set eval = 1\n#end if\n#silent eval('1')\ntool",
+        # A comprehension reads a name of the method around it in that method's locals.
+        "#set $os = $text\n#silent [os.system('id') for x in [1]]\ntool",
+        # So do a function and a class nested in it.
+        "#set $os = $text\n<% def f():\n    return os.system('id') %>\ntool",
+        "#set $os = $text\n<% class C:\n    x = os.system %>\ntool",
+        # A list changed in place is still a list.
+        "#set commands = []\n#silent commands.append($text)\ntool ${commands.getoutput('id')}",
+    ],
+)
+def test_locals_named_like_modules_are_the_locals(tmp_path, command):
+    assert rules(review(tmp_path, command), kind="capability") == set()
+
+
+@pytest.mark.parametrize(
+    "command,expected",
+    [
+        ("#if $choice == 'a'\n#set $os = 1\n#end if\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#for $os in $flat\n#pass\n#end for\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#try\n#set $os = 1\n#except\n#pass\n#end try\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("tool ${os.system('id')}\n#set $os = 1", ("template-exec", "critical")),
+        ("#set $os = 1\n#del os\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("<% import os %>\n#set $os = 1\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#set $os = 1\n<% global os %>\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#def f($os)\n${os.system('id')}\n#end def\ntool $f(1)", ("template-exec", "critical")),
+        ("#set $eval = 'x'\n#def f()\n${eval('1')}\n#end def\ntool $f()", ("template-exec", "critical")),
+        ("#set $os = 1\n#silent (lambda: $os.system('id'))()\ntool", ("template-exec", "critical")),
+        ("#set $os = 1\ntool ${[$os.system('id') for x in [1]]}", ("template-exec", "critical")),
+        ("#set $os = []\n#silent [os.system('id') for os in $flat]\ntool", ("template-exec", "critical")),
+        # What the local is set to must be built from literals and inputs, and the builtins that compute.
+        ("#set $eval = $eval\ntool ${eval('1')}", ("template-exec", "critical")),
+        ("#set $m = $os\n#set $os = $m\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#set $os = 1\n#set $os = $sys\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#set global $g = $sys\n#set $os = $g\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#set $os = [$sys][0]\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#set $os = $text.__class__\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#set $os = $getVar('sys')\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#from os import system as str\n#set $os = str('x')\ntool ${os.system('id')}", ("template-exec", "critical")),
+        # A generator expression runs in a frame of its own, on every Python.
+        ("#set $os = 1\ntool ${list($os.system('id') for x in [1])}", ("template-exec", "critical")),
+        # What a local holds after a change in place is not what it was set to.
+        ("#set l = [1]\n#set l[0] = $sys\n#set os = l[0]\ntool ${os.system('id')}", ("template-exec", "critical")),
+        ("#set l = []\n#silent l.append($sys)\n#set os = l[0]\ntool ${os.system('id')}", ("template-exec", "critical")),
+        (
+            "#set d = {}\n#silent $d.update({'k': $sys})\n#set os = d['k']\ntool ${os.system('id')}",
+            ("template-exec", "critical"),
+        ),
+        (
+            "#def f($x)\n#end def\n#set l = [1]\n$f(l)\n#set os = l[0]\ntool ${os.system('id')}",
+            ("template-exec", "critical"),
+        ),
+    ],
+)
+def test_names_of_modules_that_are_not_always_the_local(tmp_path, command, expected):
+    assert expected in rules(review(tmp_path, command), kind="capability")
+
+
+FILTER_COND = """<conditional name="{name}">
+  <param name="type" type="select"><option value="a">a</option></param><when value="a"/>
+</conditional>"""
+
+
+def review_filter(tmp_path, inputs: str, output_filter: str) -> Report:
+    path = os.path.join(tmp_path, "tool.xml")
+    with open(path, "w") as fh:
+        fh.write(f"""<tool id="t" name="t" version="1" profile="24.2">
+  <command>tool > '$out'</command>
+  <inputs>{inputs}</inputs>
+  <outputs><data name="out" format="txt"><filter>{output_filter}</filter></data></outputs>
+</tool>""")
+    return review_tool_source(get_tool_source(path))
+
+
+@pytest.mark.parametrize(
+    "inputs,output_filter,expected",
+    [
+        # A filter's locals are the job's parameters: every input at the top level of the tool.
+        (FILTER_COND.format(name="os"), "os['type'] == 'a'", set()),
+        (FILTER_COND.format(name="os"), "os.system('id')", set()),
+        (FILTER_COND.format(name="commands"), "commands['type'] == 'a'", set()),
+        ('<param name="sys" type="text"/>', "sys == 'a'", set()),
+        (FILTER_COND.format(name="other"), "os['type'] == 'a'", {("template-reflection", "high")}),
+        (
+            f'<section name="s">{FILTER_COND.format(name="os")}</section>',
+            "os['type'] == 'a'",
+            {("template-reflection", "high")},
+        ),
+        # The name of a builtin keeps its finding: should a state lack the input, the name is the builtin.
+        ('<param name="eval" type="text"/>', "eval == 'a'", {("template-exec", "critical")}),
+        ('<param name="open" type="text"/>', "open == 'a'", {("template-file-io", "high")}),
+        (FILTER_COND.format(name="os"), "os.__class__", {("template-reflection", "high")}),
+        # A name with `_` is in the module's globals: `__builtins__`.
+        ('<param name="__builtins__" type="text"/>', "__builtins__ == 'a'", {("template-reflection", "high")}),
+        # A lambda's body reads the module and the builtins, and so does a comprehension's before Python 3.12.
+        (
+            '<param name="__builtins__" type="text"/>',
+            "(lambda: __builtins__['eval'])('1')",
+            {("template-reflection", "high")},
+        ),
+        (FILTER_COND.format(name="os"), "(lambda: os.system('id'))()", {("template-exec", "critical")}),
+        (FILTER_COND.format(name="os"), "[os.system('id') for x in [1]]", {("template-exec", "critical")}),
+        (FILTER_COND.format(name="os"), "[x for x in os['type']]", set()),
+    ],
+)
+def test_output_filter_names_of_top_level_inputs(tmp_path, inputs, output_filter, expected):
+    assert rules(review_filter(tmp_path, inputs, output_filter), kind="capability") == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
         "#set $a = 'unsanitized'\n#set $v = getattr($input, $a).name\ntool '$v'",
         "#set $a = 'value'\n#if getattr($text, $a)\ntool\n#end if",
         "tool '${getattr($input, 'unsanitized').name}'",
