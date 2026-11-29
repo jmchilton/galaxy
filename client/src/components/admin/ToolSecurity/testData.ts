@@ -53,6 +53,20 @@ export function patchState(state: PatchState["state"], path = "patches/_local/cl
     };
 }
 
+// The advisory of a file whose ops applied but leave part of the hole.
+export const OPEN_ADVISORY = {
+    code: "partial_fix",
+    level: "must_fix",
+    action: "upgrade",
+    fixed_in: "1.1",
+    vulnerable: true,
+    message: "The patch fixes part of the hole. Upgrade to 1.1 or later.",
+} as const;
+
+export function appliedWithAdvisory(): PatchState {
+    return { ...patchState("applied"), advisory: { ...OPEN_ADVISORY } };
+}
+
 export function assessment(overrides: Partial<ToolAssessment> = {}): ToolAssessment {
     return {
         tool_id: "unsafe",

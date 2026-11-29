@@ -139,9 +139,10 @@ onMounted(load);
                 <div v-if="state.reproducibility" class="small">
                     Reproducibility: {{ state.reproducibility }}. {{ state.reproducibility_doc }}
                 </div>
-                <div v-if="state.advisory" class="small">
+                <div v-if="state.advisory" class="small" data-description="tool-security-patch-advisory">
                     Advisory {{ state.advisory.code
-                    }}<span v-if="state.advisory.vulnerable"> (vulnerable: {{ state.advisory.vulnerable }})</span>:
+                    }}<span v-if="state.advisory.vulnerable"> (vulnerable: {{ state.advisory.vulnerable }})</span
+                    ><span v-if="state.state === 'applied'">, still open after the patch</span>:
                     {{ state.advisory.message || state.advisory.action }}
                 </div>
                 <div v-if="state.detail" class="small text-muted">{{ state.detail }}</div>

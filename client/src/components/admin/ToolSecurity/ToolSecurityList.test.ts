@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { useServerMock } from "@/api/client/__mocks__";
 import type { ToolAssessment, ToolSecurityOverview } from "@/api/toolSecurity";
 
-import { assessment, overviewFor, patchState } from "./testData";
+import { appliedWithAdvisory, assessment, overviewFor, patchState } from "./testData";
 
 import ToolSecurityList from "./ToolSecurityList.vue";
 
@@ -80,6 +80,19 @@ describe("ToolSecurityList", () => {
         expect(rows[1]!.find('[data-badge-type="patch"]').text()).toBe("applied");
         expect(rows[2]!.text()).toContain("not refused: it is an interactive tool");
         expect(rows[2]!.findAll('[data-badge-value="mismatch"]')).toHaveLength(2);
+    });
+
+    it("lists the advisory an applied patch leaves open with its code", async () => {
+        const partly = assessment({
+            tool_id: "partly_fixed",
+            name: "Partly fixed",
+            patches: [appliedWithAdvisory()],
+            advisories_outstanding: [appliedWithAdvisory()],
+        });
+        const { wrapper } = await mountList(overviewFor("refusing"), [partly]);
+        const advisory = wrapper.find('[data-description="tool-security-advisory"]');
+        expect(advisory.find('[data-badge-type="patch"]').attributes("data-badge-value")).toBe("applied");
+        expect(advisory.text()).toContain("partial_fix");
     });
 
     it("links each tool to its detail page with the id in the query", async () => {

@@ -87,7 +87,7 @@ can be patched differently at two revisions. The events, derived per tool id in 
   of consecutive revisions per patch file, change kind and state;
 - `exposed`: a revision checked for exposure whose patched content has a finding at or above `--severity`
   (default `high`), or an outstanding advisory (a mismatched security patch, or an advisory that says the tool
-  is vulnerable), or whose review failed. With `--installed`, the installed revisions are checked; otherwise the installable ones; for
+  is vulnerable, also on a patch that applied), or whose review failed. With `--installed`, the installed revisions are checked; otherwise the installable ones; for
   a source without installability (git, trees), the last revision;
 - `same_version_drift`: one id and version with more than one content, the case per-changeset overrides exist
   for.

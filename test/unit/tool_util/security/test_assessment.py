@@ -176,8 +176,11 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         (_state("advisory", kind="compat", advisory=_advisory(None)), False),
         (_state("mismatch", kind="compat", advisory=_advisory(None)), False),
         (_state("mismatch", kind="python2to3"), False),
-        # Applied, the patch fixed what its advisory describes.
-        (_state("applied", advisory=_advisory(True)), False),
+        # Applied, the advisory describes what the ops leave.
+        (_state("applied", advisory=_advisory(True)), True),
+        (_state("applied", advisory=_advisory("unknown")), True),
+        (_state("applied", kind="compat", advisory=_advisory(None)), False),
+        (_state("applied"), False),
         (_state("already_applied"), False),
         # Skipped: for another Galaxy release.
         (_state("skipped"), False),
@@ -190,6 +193,9 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         "compat_advisory",
         "compat_mismatch",
         "python2to3_mismatch",
+        "applied_vulnerable_advisory",
+        "applied_unknown_advisory",
+        "applied_compat_advisory",
         "applied",
         "already_applied",
         "skipped",

@@ -200,6 +200,24 @@ def test_detail_adds_the_reviews(galaxy_yml: Path, capsys: pytest.CaptureFixture
     assert tools["sec_unsafe"]["patch_review"] is None
 
 
+def test_an_open_advisory_on_an_applied_patch_is_outstanding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    conf, collection = _write_tools(tmp_path / "tools")
+    advisory = {"fixed_in": "1.0.1", "vulnerable": True, "action": "upgrade", "code": "partial_fix", "reason": "r"}
+    write_collection(collection, {"_local/sec_cleaned/1.0.0.yml": {**CLEANING, "advisory": advisory}})
+    yml = _galaxy_yml(tmp_path, conf, collection)
+    code, document = _run(["-c", str(yml), "--tool-id", "sec_cleaned", "--fail-on", "advisory"], capsys)
+    # The patch cleans the tool, but its advisory says the hole is not all fixed.
+    assert code == 1
+    cleaned = _by_id(document)["sec_cleaned"]
+    assert cleaned["severities"] == {}
+    assert [(s["state"], s["advisory"]["code"]) for s in cleaned["advisories_outstanding"]] == [
+        ("applied", "partial_fix")
+    ]
+    assert document["summary"]["with_outstanding_advisories"] == 1
+
+
 @pytest.mark.parametrize(
     "fail_on, exit_code",
     [("critical", 0), ("high", 1), ("info", 1), ("advisory", 0)],

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { useServerMock } from "@/api/client/__mocks__";
 import type { ToolPatchFileView, ToolSecurityOverview } from "@/api/toolSecurity";
 
-import { assessment, overviewFor, PATCH_FILE, patchState } from "./testData";
+import { appliedWithAdvisory, assessment, overviewFor, PATCH_FILE, patchState } from "./testData";
 
 import ToolPatches from "./ToolPatches.vue";
 
@@ -15,6 +15,7 @@ const { server, http } = useServerMock();
 const TOOLS = [
     assessment({ tool_id: "cleaned", patches: [patchState("applied")] }),
     assessment({ tool_id: "mismatched", patches: [patchState("mismatch", "patches/_local/mismatched/1.0.yml")] }),
+    assessment({ tool_id: "partly_fixed", patches: [appliedWithAdvisory()] }),
 ];
 
 async function mountPatches(
@@ -58,13 +59,23 @@ describe("ToolPatches", () => {
         const states = wrapper
             .findAll('#g-table-tool-patches-tools [data-badge-type="patch"]')
             .map((w) => w.attributes("data-badge-value"));
-        expect(states).toEqual(["mismatch", "applied"]);
+        expect(states).toEqual(["mismatch", "applied", "applied"]);
+    });
+
+    it("shows the advisory an applied patch leaves open", async () => {
+        const { wrapper } = await mountPatches(overviewFor("off"));
+        const rows = wrapper.findAll("#g-table-tool-patches-tools tbody tr");
+        const partly = rows.find((row) => row.text().includes("partly_fixed"))!;
+        expect(partly.find('[data-badge-type="patch"]').attributes("data-badge-value")).toBe("applied");
+        expect(partly.text()).toContain("partial_fix: The patch fixes part of the hole. Upgrade to 1.1 or later.");
+        const cleaned = rows.find((row) => row.text().includes("cleaned"))!;
+        expect(cleaned.text()).not.toContain("partial_fix");
     });
 
     it("filters the patched tools by state", async () => {
         const { wrapper } = await mountPatches(overviewFor("off"));
         await wrapper.find('[data-filter="state"]').setValue("applied");
-        expect(wrapper.findAll("#g-table-tool-patches-tools tbody tr")).toHaveLength(1);
+        expect(wrapper.findAll("#g-table-tool-patches-tools tbody tr")).toHaveLength(2);
         expect(wrapper.find("#g-table-tool-patches-tools").text()).toContain("cleaned");
     });
 

@@ -146,8 +146,9 @@ Each rule with outstanding findings gets a **disposition**, from its worst sever
 A tool patch that only lowers a finding leaves it outstanding at its new severity. The list also shows the
 [uncheckable codes](#uncheckable-codes) of each review, which never refuse, and each tool's **outstanding
 advisories**: the security units of its tool patches that mismatched, and advisories that say the tool is
-vulnerable. A tool with no finding can still have one, because a patch collection can describe holes the
-review cannot see. Filters narrow the list by status, disposition, finding kind, severity, patch state, codes,
+vulnerable. Such an advisory stays outstanding when its patch applied: it describes what the patch leaves,
+such as part of a hole. A tool with no finding can still have one, because a patch collection can describe
+holes the review cannot see. Filters narrow the list by status, disposition, finding kind, severity, patch state, codes,
 advisories and the tool's id or name.
 
 ### A tool's page

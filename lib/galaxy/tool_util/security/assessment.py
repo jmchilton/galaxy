@@ -341,10 +341,11 @@ def declared_exclusion(tool_source: ToolSource) -> str | None:
 def outstanding_advisories(patch: ToolPatchInfo | None) -> list[PatchState]:
     """The patch units that leave a tool exposed: a security unit that mismatched, or a vulnerable advisory.
 
-    An applied or already applied unit fixed what its advisory describes, and a skipped one is for another
-    Galaxy release: neither is outstanding. The patch database can describe holes the review cannot see, so a
-    tool with no finding can still have one. A mismatched security unit whose file has its own advisory gives two
-    states, the mismatch and the file's advisory, and both are listed.
+    A vulnerable advisory counts on an applied unit too: in a file with ops, it describes the content after the
+    ops (a partial fix, or review findings the ops leave). An already applied unit has no advisory, and a skipped
+    one is for another Galaxy release: neither is outstanding. The patch database can describe holes the review
+    cannot see, so a tool with no finding can still have one. A mismatched security unit whose file has its own
+    advisory gives two states, the mismatch and the file's advisory, and both are listed.
     """
     if patch is None:
         return []
@@ -352,7 +353,11 @@ def outstanding_advisories(patch: ToolPatchInfo | None) -> list[PatchState]:
         state
         for state in patch.states
         if (state.kind == SECURITY and state.state == MISMATCH)
-        or (state.state in (MISMATCH, ADVISORY) and state.advisory is not None and state.advisory.vulnerable)
+        or (
+            state.state in (MISMATCH, ADVISORY, APPLIED)
+            and state.advisory is not None
+            and state.advisory.vulnerable
+        )
     ]
 
 

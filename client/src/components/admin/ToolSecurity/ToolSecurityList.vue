@@ -267,11 +267,14 @@ onMounted(async () => {
                     <ToolSecurityBadges v-for="state in patchStates(item)" :key="state" type="patch" :value="state" />
                 </template>
                 <template v-slot:cell(advisories)="{ item }">
-                    <ToolSecurityBadges
+                    <div
                         v-for="(state, index) in item.advisories_outstanding"
                         :key="index"
-                        type="patch"
-                        :value="state.state" />
+                        class="small"
+                        data-description="tool-security-advisory">
+                        <ToolSecurityBadges type="patch" :value="state.state" />
+                        <span v-if="state.advisory">{{ state.advisory.code }}</span>
+                    </div>
                 </template>
             </GTable>
             <GPagination

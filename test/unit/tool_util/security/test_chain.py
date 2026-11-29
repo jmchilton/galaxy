@@ -358,3 +358,23 @@ def test_load_installed_ignores_empty_entries(tmp_path: Path) -> None:
     listed = tmp_path / "list.yml"
     listed.write_text("- ''\n- abc\n")
     assert load_installed(str(listed)) == ["abc"]
+
+
+def test_a_guarded_script_is_checked_in_each_revision(tmp_path: Path) -> None:
+    # The same tool XML in both revisions; the script the patch is written for differs in the second.
+    trees = _trees(tmp_path, history=[(R[0], "1.0", UNSAFE), (R[1], "1.0", UNSAFE)])
+    (trees / R[0] / "t" / "s.py").write_text("print('installed')\n")
+    (trees / R[1] / "t" / "s.py").write_text("print('changed')\n")
+    guard = {"path": "s.py", "sha256": hashlib.sha256(b"print('installed')\n").hexdigest()}
+    collection = write_collection(tmp_path / "c", {f"{KEY}/1.0.yml": {**VERSION_FILE, "script_sha256": guard}})
+    revisions = TreeSource(str(trees), order=R[:2]).revisions()
+    for cache in (str(tmp_path / "cache"), str(tmp_path / "cache")):
+        chain = build_chain(
+            revisions, repository=REPOSITORY, patch_db=offline_patch_database([str(collection)]), cache=cache
+        )
+        (content,) = chain.contents
+        assert content.revisions == [R[0], R[1]]
+        assert [s.state for s in content.assessment.patches] == ["applied"]
+        (override,) = content.overrides
+        assert override.revisions == [R[1]]
+        assert [s.state for s in override.assessment.patches] == ["mismatch"]

@@ -276,7 +276,9 @@ def _assess(
     """The assessment of one content under the patch files chosen for ``changeset``, reviewed once."""
     digest = None
     if patch_db is not None and (key := patch_key(tool_source, guid)) is not None:
-        digest = patch_db.digest_for(key, changeset)
+        # script_sha256 guards read the revision's scripts, so their outcome under its tree is in the key.
+        tool_dir = os.path.dirname(os.path.abspath(tool_source.source_path)) if tool_source.source_path else None
+        digest = patch_db.digest_for(key, changeset, tool_dir=tool_dir)
     cache_key = f"{sha}-{VERSION}-{ENGINE_VERSION}-{digest or 'none'}"
     found = reviews.get(cache_key)
     if found is None:

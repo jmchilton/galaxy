@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { useServerMock } from "@/api/client/__mocks__";
 import type { ToolAssessment } from "@/api/toolSecurity";
 
-import { assessment, finding, overviewFor, patchState } from "./testData";
+import { appliedWithAdvisory, assessment, finding, overviewFor, patchState } from "./testData";
 
 import ToolSecurityDetail from "./ToolSecurityDetail.vue";
 
@@ -44,6 +44,27 @@ const REVIEWED = assessment({
 });
 
 describe("ToolSecurityDetail", () => {
+    it("shows the advisory an applied patch leaves open", async () => {
+        const { wrapper } = await mountDetail(
+            assessment({ tool_id: "partly_fixed", patches: [appliedWithAdvisory()] }),
+        );
+        const advisory = wrapper.find('[data-description="tool-security-patch-advisory"]');
+        expect(advisory.text().replace(/\s+/g, " ")).toContain(
+            "Advisory partial_fix (vulnerable: true), still open after the patch: The patch fixes part of the hole.",
+        );
+    });
+
+    it("shows a mismatch's advisory without calling it open after the patch", async () => {
+        const mismatch = {
+            ...patchState("mismatch"),
+            advisory: { code: "revision_mismatch", action: "update_revision", vulnerable: "unknown" },
+        } as const;
+        const { wrapper } = await mountDetail(assessment({ tool_id: "drifted", patches: [mismatch] }));
+        const advisory = wrapper.find('[data-description="tool-security-patch-advisory"]');
+        expect(advisory.text()).toContain("Advisory revision_mismatch (vulnerable: unknown)");
+        expect(advisory.text()).not.toContain("still open after the patch");
+    });
+
     it("asks for the tool by query, guid and version included, and for the catalogs without counts", async () => {
         const { queries, overviews } = await mountDetail(assessment({ tool_id: GUID }), {
             toolId: GUID,
