@@ -24,6 +24,7 @@ from galaxy.tool_util.patches import (
     collection as patch_collection,
     engine as patch_engine,
     load_tool_patch_database,
+    patches_as_dicts,
     PatchState,
     ToolPatchDatabase,
 )
@@ -1683,3 +1684,42 @@ def test_duplicate_yaml_keys_reject_the_file(tmp_path: Path, probe: XmlToolSourc
     db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
     patched = db.apply_patches(probe)
     assert patched is probe and patched.patch_state is not None and patched.patch_state.states == []
+
+
+# --- script_sha256 guards and the advisories of applied units ---
+
+PROBE_SCRIPT = "print('installed')\n"
+SCRIPT_GUARD = {"path": "scripts/probe.py", "sha256": sha256_text(PROBE_SCRIPT)}
+APPLIED_ADVISORY = {**ADVISORY, "code": "partial_fix"}
+
+
+def test_script_sha256_file_is_refused(tmp_path: Path, probe: XmlToolSource, caplog: pytest.LogCaptureFixture) -> None:
+    script = tmp_path / "tools" / "scripts" / "probe.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(PROBE_SCRIPT)
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD)}))
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        assert db.apply_patches(probe) is probe
+    assert states_of(probe) == []
+    assert any("invalid, skipped" in r.getMessage() and "script_sha256" in r.getMessage() for r in caplog.records)
+
+
+def test_applied_unit_keeps_its_advisory(
+    tmp_path: Path, probe: XmlToolSource, caplog: pytest.LogCaptureFixture
+) -> None:
+    doc = security_doc(QUOTE_LABEL, advisory=APPLIED_ADVISORY)
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}, codes=CODES))
+    with caplog.at_level(logging.DEBUG, logger="galaxy.tool_util.patches"):
+        patched = db.apply_patches(probe)
+    (state,) = patch_states(patched)
+    assert state.state == "applied" and state.advisory is not None
+    assert (state.advisory.code, state.advisory.level, state.advisory.vulnerable) == ("partial_fix", "must_fix", True)
+    (dumped,) = patches_as_dicts(patched.patch_state) or []
+    assert dumped["state"] == "applied" and dumped["advisory"]["code"] == "partial_fix"
+    logged = [(r.levelname, r.getMessage()) for r in caplog.records if "patch_probe" in r.getMessage()]
+    assert logged == [
+        (
+            "INFO",
+            f"tool patches: _local/patch_probe/1.0+galaxy0 security patch applied from test-patches:patches/{LOCAL_PROBE}",
+        )
+    ]
