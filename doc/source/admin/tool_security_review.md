@@ -101,6 +101,10 @@ stays: the other findings, what each template writes (a stray quote of another v
 excluded value, `stray-quote`), and the template-wide reasons for the strict check (parts of a template that
 weren't analysed, text sent to a shell, rewrites).
 
+Galaxy's unit tests review each stock tool an entry names. They fail when the entry names a tool version
+that isn't found, excludes nothing, or matches more places than were reviewed, so that a place added later
+with the same three fields is reviewed rather than hidden.
+
 ## Refusal codes
 
 Every refused job carries one or more codes: the message of the failed job starts with them

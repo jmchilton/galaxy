@@ -4,4 +4,346 @@
 # tool version with exactly this rule, location and expr. Galaxy applies this file to the tools it loads
 # from those directories: no check of a job acts on the findings an entry matches, and the review still
 # shows them as excluded. See doc/source/admin/tool_security_review.md, "Reviewed exclusions".
-exclusions: []
+#
+# reviewers (a GitHub login, and the model that person ran to review the entry) only tracks who signed
+# off. The entries below were drafted with Opus 5.5 High Effort and no person has signed them off yet.
+#
+# test/unit/tool_util/security/test_stock_exclusions.py fails when an entry names a tool version that
+# isn't found, excludes nothing, or matches more places than were reviewed.
+exclusions:
+  # FP-E: a value passed by position to a script shipped with the tool that parses no options. For each
+  # entry the script was read to check that it reads its arguments by position, with no argparse,
+  # optparse, getopt or Getopt, and that it doesn't pass the value on as a word of its own to a program
+  # that reads options.
+  - tool_id: CONVERTER_maf_to_interval_0
+    version: "1.0.3"
+    match: {rule: option-injection, location: command, expr: "${input1.metadata.dbkey}"}
+    reason: >-
+      `maf_to_interval_converter.py` reads its arguments by position (sys.argv.pop(1)) and parses no options,
+      so a leading dash is data. The dbkey is the species whose MAF components it writes.
+  - tool_id: lped2fpedconvert
+    version: "0.02"
+    match: {rule: option-injection, location: command, expr: "$input1.metadata.base_name"}
+    reason: >-
+      `lped_to_fped_converter.py` reads its arguments by position (sys.argv) and parses no options, so a
+      leading dash is data. The value follows the input's extra files path in the same word, and the script
+      only opens that path's .map and .ped files.
+  - tool_id: lped2pbedconvert
+    version: "0.02"
+    match: {rule: option-injection, location: command, expr: "$input1.metadata.base_name"}
+    reason: >-
+      `lped_to_pbed_converter.py` reads its arguments by position (sys.argv) and parses no options, so a
+      leading dash is data. The value follows the input's extra files path in the same word, which the script
+      passes to plink as the value of --file.
+  - tool_id: pbed2ldindepconvert
+    version: "0.02"
+    match: {rule: option-injection, location: command, expr: "$input1.metadata.base_name"}
+    reason: >-
+      `pbed_ldreduced_converter.py` reads its arguments by position (sys.argv) and parses no options, so a
+      leading dash is data. The value follows the input's extra files path in the same word, which the script
+      passes to plink as the value of --bfile.
+  - tool_id: pbed2lpedconvert
+    version: "0.02"
+    match: {rule: option-injection, location: command, expr: "$input1.metadata.base_name"}
+    reason: >-
+      `pbed_to_lped_converter.py` reads its arguments by position (sys.argv) and parses no options, so a
+      leading dash is data. The value follows the input's extra files path in the same word, which the script
+      passes to plink as the value of --bfile.
+  - tool_id: genbank
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$text"}
+    reason: >-
+      `genbank.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash is
+      data. The text is split into GenBank ids or used as a search term.
+  - tool_id: liftOver1
+    version: "1.0.6"
+    match: {rule: option-injection, location: command, expr: "$dbkey"}
+    reason: >-
+      `liftOver_wrapper.py` reads its arguments by position (sys.argv) and parses no options, so a leading
+      dash is data. The input's dbkey is only compared with "?".
+  - tool_id: liftOver1
+    version: "1.0.6"
+    match: {rule: option-injection, location: command, expr: "${multiple.minChainT}"}
+    reason: >-
+      `liftOver_wrapper.py` reads its arguments by position (sys.argv) and parses no options, so a leading
+      dash is data. The integer is written only as part of liftOver's `-minChainT=` word.
+  - tool_id: liftOver1
+    version: "1.0.6"
+    match: {rule: option-injection, location: command, expr: "${multiple.minChainQ}"}
+    reason: >-
+      `liftOver_wrapper.py` reads its arguments by position (sys.argv) and parses no options, so a leading
+      dash is data. The integer is written only as part of liftOver's `-minChainQ=` word.
+  - tool_id: liftOver1
+    version: "1.0.6"
+    match: {rule: option-injection, location: command, expr: "${multiple.minSizeQ}"}
+    reason: >-
+      `liftOver_wrapper.py` reads its arguments by position (sys.argv) and parses no options, so a leading
+      dash is data. The integer is written only as part of liftOver's `-minSizeQ=` word.
+  - tool_id: createInterval
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$chrom"}
+    reason: >-
+      `CreateInterval.pl` reads its arguments by position (@ARGV, run as `perl script`, no -s on its #! line)
+      and parses no options, so a leading dash is data. The chromosome is printed into the output line.
+  - tool_id: createInterval
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$name"}
+    reason: >-
+      `CreateInterval.pl` reads its arguments by position (@ARGV, run as `perl script`, no -s on its #! line)
+      and parses no options, so a leading dash is data. The name is printed into the output line.
+  - tool_id: axt_to_concat_fasta
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$dbkey_1"}
+    reason: >-
+      `axt_to_concat_fasta.py` reads its arguments by position (sys.argv) and parses no options, so a leading
+      dash is data. The build is a species name for bx's AXT reader and the FASTA header.
+  - tool_id: axt_to_concat_fasta
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$dbkey_2"}
+    reason: >-
+      `axt_to_concat_fasta.py` reads its arguments by position (sys.argv) and parses no options, so a leading
+      dash is data. The build is a species name for bx's AXT reader and the FASTA header.
+  - tool_id: axt_to_fasta
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$dbkey_1"}
+    reason: >-
+      `axt_to_fasta.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash is
+      data. The build is a species name for bx's AXT reader.
+  - tool_id: axt_to_fasta
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$dbkey_2"}
+    reason: >-
+      `axt_to_fasta.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash is
+      data. The build is a species name for bx's AXT reader.
+  - tool_id: ChangeCase
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$cols"}
+    reason: >-
+      `changeCase.pl` reads its arguments by position (@ARGV, run as `perl script`, no -s on its #! line) and
+      parses no options, so a leading dash is data. The columns are parsed as `c<number>` items.
+  - tool_id: Cut1
+    version: "1.0.2"
+    match: {rule: option-injection, location: command, expr: "${columnList}"}
+    reason: >-
+      `cutWrapper.pl` reads its arguments by position (@ARGV, run as `perl script`) and parses no options, so
+      a leading dash is data. The columns are parsed as `c<number>` items or ranges.
+  - tool_id: addValue
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$exp"}
+    reason: >-
+      `fixedValueColumn.pl` reads its arguments by position (@ARGV, run as `perl script`) and parses no
+      options, so a leading dash is data. The value is printed into the new column.
+  - tool_id: gff_filter_by_attribute
+    version: "0.2"
+    match: {rule: option-injection, location: command, expr: "$cond"}
+    reason: >-
+      `gff_filter_by_attribute.py` reads its arguments by position (sys.argv) and parses no options, so a
+      leading dash is data. The condition goes through the script's own expression checks.
+  - tool_id: gff_filter_by_attribute
+    version: "0.2"
+    match: {rule: option-injection, location: command, expr: "${input.metadata.attribute_types}"}
+    reason: >-
+      `gff_filter_by_attribute.py` reads its arguments by position (sys.argv) and parses no options, so a
+      leading dash is data. The metadata is parsed as JSON.
+  - tool_id: gff_filter_by_feature_count
+    version: "0.1.1"
+    match: {rule: option-injection, location: command, expr: "$feature_name"}
+    reason: >-
+      `gff_filter_by_feature_count.py` reads its arguments by position (sys.argv) and parses no options, so a
+      leading dash is data. The name is compared with the features of the input.
+  - tool_id: gff_filter_by_feature_count
+    version: "0.1.1"
+    match: {rule: option-injection, location: command, expr: "$cond"}
+    reason: >-
+      `gff_filter_by_feature_count.py` reads its arguments by position (sys.argv) and parses no options, so a
+      leading dash is data. The condition is parsed as an operator and a number.
+  - tool_id: gtf2bedgraph
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$attribute_name"}
+    reason: >-
+      `gtf_to_bedgraph_converter.py` reads its arguments by position (sys.argv) and parses no options, so a
+      leading dash is data. The name is a key of the GTF attributes; only temporary file names reach its
+      os.system calls.
+  - tool_id: interactive_tool_cellxgene
+    version: "1.1.1"
+    match: {rule: option-injection, location: command, expr: "${var_name}"}
+    reason: >-
+      The configfile `anndata_unique_var_gene_symbols` reads its arguments by position (sys.argv) and parses
+      no options, so a leading dash is data. The value names a var field of the AnnData object. Its other use,
+      after `--var-names`, is a separate finding with expr `$var_name`.
+  - tool_id: interactive_tool_cellxgene
+    version: "1.1.1"
+    match: {rule: option-injection, location: command, expr: "${layer}"}
+    reason: >-
+      The configfile `anndata_unique_var_gene_symbols` reads its arguments by position (sys.argv) and parses
+      no options, so a leading dash is data. The value names a layer of the AnnData object.
+  - tool_id: maf_by_block_number1
+    version: "1.0.1"
+    match: {rule: option-injection, location: command, expr: "$species"}
+    reason: >-
+      `maf_by_block_number.py` reads its arguments by position (sys.argv) and parses no options, so a leading
+      dash is data. The species are split on commas into names.
+  - tool_id: MAF_filter
+    version: "1.0.1"
+    match: {rule: option-injection, location: command, expr: "$species"}
+    reason: >-
+      `maf_filter.py` reads its arguments by position (sys.argv.pop(1)) and parses no options, so a leading
+      dash is data. The species are split on commas into names.
+  - tool_id: MAF_filter
+    version: "1.0.1"
+    match: {rule: option-injection, location: command, expr: "${input1.metadata.species}"}
+    reason: >-
+      `maf_filter.py` reads its arguments by position (sys.argv.pop(1)) and parses no options, so a leading
+      dash is data. The metadata is only split on commas and counted.
+  - tool_id: MAF_Limit_To_Species1
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$species"}
+    reason: >-
+      `maf_limit_to_species.py` reads its arguments by position (sys.argv) and parses no options, so a leading
+      dash is data. The species are split on commas into names.
+  - tool_id: MAF_Reverse_Complement_1
+    version: "1.0.1"
+    match: {rule: option-injection, location: command, expr: "$species"}
+    reason: >-
+      `maf_reverse_complement.py` reads its arguments by position (sys.argv.pop(1)) and parses no options, so
+      a leading dash is data. The species are split on commas into names.
+  - tool_id: maf_stats1
+    version: "1.0.1"
+    match: {rule: option-injection, location: command, expr: "$dbkey"}
+    reason: >-
+      `maf_stats.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash is
+      data. The dbkey is a species name for the MAF index and the output.
+  - tool_id: MAF_Thread_For_Species1
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$species"}
+    reason: >-
+      `maf_thread_for_species.py` reads its arguments by position (sys.argv.pop(1)) and parses no options, so
+      a leading dash is data. The species are split on commas into names.
+  - tool_id: MAF_To_BED1
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "${species}"}
+    reason: >-
+      `maf_to_bed.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash is
+      data. The species are split on commas into names.
+  - tool_id: MAF_To_Fasta1
+    version: "1.0.1"
+    match: {rule: option-injection, location: command, expr: "$fasta_target_type.species"}
+    reason: >-
+      Both scripts the command can run, `maf_to_fasta_multiple_sets.py` and `maf_to_fasta_concat.py`, read
+      their arguments by position (sys.argv) and parse no options, so a leading dash is data. The species are
+      split on commas into names.
+  - tool_id: MAF_To_Interval1
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "${input1.dbkey}"}
+    reason: >-
+      `maf_to_interval.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash
+      is data. The dbkey is the primary species name.
+  - tool_id: MAF_To_Interval1
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "${species}"}
+    reason: >-
+      `maf_to_interval.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash
+      is data. The species are split on commas into names.
+  - tool_id: MAF_To_Interval1
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "${input1.metadata.species}"}
+    reason: >-
+      `maf_to_interval.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash
+      is data. The species are split on commas into names.
+  - tool_id: blat_wrapper
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$source.dbkey"}
+    reason: >-
+      `blat_wrapper.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash is
+      data. The build only names the .nib or .2bit files to look up; blat gets their resolved paths.
+  - tool_id: shrimp_color_wrapper
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$param.spaced_seed"}
+    reason: >-
+      `shrimp_color_wrapper.py` reads its arguments by position (sys.argv) and parses no options, so a leading
+      dash is data. It accepts the seed only when it is all digits, and stops otherwise.
+  - tool_id: hgv_sift
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "${input.metadata.dbkey}"}
+    reason: >-
+      `sift_variants_wrapper.sh` reads its arguments by position ($1 to $11, no getopts) and parses no
+      options, so a leading dash is data. The dbkey reaches awk only after its program text, in the operand
+      `org=$org`, where awk reads no options.
+  - tool_id: barchart_gnuplot
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$title"}
+    reason: >-
+      `bar_chart.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash is
+      data. The title goes into gnuplot's `set title` string.
+  - tool_id: barchart_gnuplot
+    version: "1.0.0"
+    match: {rule: option-injection, location: command, expr: "$ylabel"}
+    reason: >-
+      `bar_chart.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash is
+      data. The label goes into gnuplot's `set ylabel` string.
+  - tool_id: Summary_Statistics1
+    version: "1.1.2"
+    match: {rule: option-injection, location: command, expr: "$cond"}
+    reason: >-
+      `gsummary.py` reads its arguments by position (sys.argv) and parses no options, so a leading dash is
+      data. The expression is checked against the terms and operators it allows.
+  # FP-H: a data configfile that holds one user value and nothing else.
+  - tool_id: Grep1
+    version: "1.0.1"
+    match: {rule: configfile-injection, location: "configfile:pattern_file", expr: "$pattern"}
+    reason: >-
+      The configfile `pattern_file` holds only `$pattern`, which grep reads with `-f` as its patterns. With no
+      other text in the file, the value has no structure to break out of.
+  - tool_id: Grep1
+    version: "1.0.4"
+    match: {rule: configfile-injection, location: "configfile:pattern_file", expr: "$pattern"}
+    reason: >-
+      The configfile `pattern_file` holds only `$pattern`, which grep reads with `-f` as its patterns. With no
+      other text in the file, the value has no structure to break out of.
+  - tool_id: __DATA_FETCH__
+    version: "0.1.0"
+    match: {rule: configfile-injection, location: "configfile:request_path", expr: "$request_json"}
+    reason: >-
+      The configfile `request_path` holds only `$request_json`, which `data_fetch.py` reads with `--request`
+      as the whole JSON request. With no other text in the file, the value has no structure to break out of.
+  # FP-K: the history export tools' job parameters that Galaxy builds itself.
+  - tool_id: __EXPORT_HISTORY__
+    version: "0.1"
+    match: {rule: option-injection, location: command, expr: "$__EXPORT_HISTORY_COMMAND_INPUTS_OPTIONS__"}
+    reason: >-
+      Galaxy builds this job parameter itself in lib/galaxy/tools/actions/history_imp_exp.py, after reading
+      the request: `--galaxy-version '<major version>'`, `-G` when compressing, and the export directory it
+      creates. It is written unquoted on purpose, to give `export_history` those options and that argument,
+      and holds no user value.
+  - tool_id: __EXPORT_HISTORY__
+    version: "0.1"
+    match: {rule: argument-injection, location: command, expr: "$__EXPORT_HISTORY_COMMAND_INPUTS_OPTIONS__"}
+    reason: >-
+      Galaxy builds this job parameter itself in lib/galaxy/tools/actions/history_imp_exp.py, after reading
+      the request: `--galaxy-version '<major version>'`, `-G` when compressing, and the export directory it
+      creates. It is written unquoted on purpose, to give `export_history` those options and that argument,
+      and holds no user value.
+  - tool_id: __EXPORT_HISTORY_TO_URI__
+    version: "0.1"
+    match: {rule: option-injection, location: command, expr: "$__EXPORT_HISTORY_COMMAND_INPUTS_OPTIONS__"}
+    reason: >-
+      Galaxy builds this job parameter itself in lib/galaxy/tools/actions/history_imp_exp.py, after reading
+      the request: `--galaxy-version '<major version>'`, `-G` when compressing, and the export directory it
+      creates. It is written unquoted on purpose, to give `export_history` those options and that argument,
+      and holds no user value.
+  - tool_id: __EXPORT_HISTORY_TO_URI__
+    version: "0.1"
+    match: {rule: argument-injection, location: command, expr: "$__EXPORT_HISTORY_COMMAND_INPUTS_OPTIONS__"}
+    reason: >-
+      Galaxy builds this job parameter itself in lib/galaxy/tools/actions/history_imp_exp.py, after reading
+      the request: `--galaxy-version '<major version>'`, `-G` when compressing, and the export directory it
+      creates. It is written unquoted on purpose, to give `export_history` those options and that argument,
+      and holds no user value.
+  - tool_id: __EXPORT_HISTORY_TO_URI__
+    version: "0.1"
+    match: {rule: option-injection, location: command, expr: "$__EXPORT_TO_URI__"}
+    reason: >-
+      Galaxy builds it in lib/galaxy/tools/actions/history_imp_exp.py from the request's directory URI and a
+      file name reduced to its basename, and it is the last argument of `export_history`. If optparse reads it
+      as an option, the script is one positional argument short and fails (its assert, or `args[1]` under
+      python -O) before it writes anything.
