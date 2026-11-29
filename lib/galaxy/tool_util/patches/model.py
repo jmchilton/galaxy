@@ -18,6 +18,7 @@ from pydantic import (
     model_validator,
     StrictBool,
     StrictStr,
+    ValidationInfo,
 )
 
 from .xmlutil import (
@@ -277,6 +278,8 @@ class PatchFile(_FileModel):
     authoring: Literal["hand"] | None = None
     # security ops the collection authored with no upstream fix
     collection_fix: Literal[True] | None = None
+    # a security advisory for review findings with no upstream fix
+    review_finding: Literal[True] | None = None
     reproducibility: ReproducibilityLevel | None = None
     reproducibility_doc: StrictStr | None = None
     reproducibility_reason: StrictStr | None = None
@@ -285,11 +288,11 @@ class PatchFile(_FileModel):
     ops: list[PatchOp] | None = Field(default=None, min_length=1)
     advisory: Advisory | None = None
 
-    @field_validator("collection_fix", mode="before")
+    @field_validator("collection_fix", "review_finding", mode="before")
     @classmethod
-    def _collection_fix_only_true(cls, value: Any) -> Any:
+    def _flag_only_true(cls, value: Any, info: ValidationInfo) -> Any:
         if value is not True:
-            raise ValueError("collection_fix is written only when true")
+            raise ValueError(f"{info.field_name} is written only when true")
         return value
 
     def _default_kind(self) -> ChangeKind | None:
@@ -375,7 +378,12 @@ class PatchFile(_FileModel):
                 raise ValueError("collection_fix needs authoring: hand")
             if not has_security_ops:
                 raise ValueError("collection_fix needs security ops")
-        needs_security_upstream = (has_security_ops and not self.collection_fix) or self.advisory_kind == SECURITY
+        if self.review_finding and self.advisory_kind != SECURITY:
+            raise ValueError("review_finding needs a security advisory")
+        # collection_fix exempts the security ops from the upstream rule, review_finding the security advisory.
+        needs_security_upstream = (has_security_ops and not self.collection_fix) or (
+            self.advisory_kind == SECURITY and not self.review_finding
+        )
         if needs_security_upstream and not any(self.upstream_kind(u) == SECURITY for u in self.upstream):
             raise ValueError("security ops or advisories need a security upstream entry")
         return self
