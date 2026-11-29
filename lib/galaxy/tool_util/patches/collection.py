@@ -28,12 +28,14 @@ from .model import (
     CodeEntry,
     CodesFile,
     PatchFile,
+    ScriptGuard,
 )
 
 log = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 PATCH_SUFFIX = ".yml"
+SCRIPT_GUARD_FIELD = b"script_sha256"
 REFUSED_LOCAL_PREFIXES = ("CONVERTER_", "__")
 _OVERRIDE_NAME = re.compile(r"^@([0-9a-f]{12}|[0-9a-f]{40})\.yml$")
 
@@ -115,6 +117,7 @@ class PatchCollection:
         self._resolved: dict[str, str] = {}
         self._lock = threading.Lock()
         self._sha256: dict[str, str | None] = {}
+        self._names_script_guard: dict[str, bool] = {}
         self._loaded: dict[str, LoadedPatch | None] = {}
         self._digest: str | None = None
         self._walk()
@@ -276,7 +279,18 @@ class PatchCollection:
             if rel not in self._sha256:
                 data = self._read(rel)
                 self._sha256[rel] = hashlib.sha256(data).hexdigest() if data is not None else None
+                self._names_script_guard[rel] = data is not None and SCRIPT_GUARD_FIELD in data
             return self._sha256[rel]
+
+    def script_guard(self, rel: str) -> ScriptGuard | None:
+        """The file's script_sha256 guard. Only files whose bytes name the field are parsed for it."""
+        self.file_sha256(rel)
+        with self._lock:
+            names_guard = self._names_script_guard.get(rel, False)
+        if not names_guard:
+            return None
+        loaded = self.load(rel)
+        return loaded.patch.script_sha256 if loaded else None
 
     def load(self, rel: str) -> LoadedPatch | None:
         """Parse a patch file once; None (logged) when it is invalid."""
@@ -290,6 +304,7 @@ class PatchCollection:
         if data is None:
             return None
         sha256 = hashlib.sha256(data).hexdigest()
+        self._names_script_guard.setdefault(rel, SCRIPT_GUARD_FIELD in data)
         if self._sha256.setdefault(rel, sha256) != sha256:
             log.error("tool patches: %s: %s changed after it was hashed, skipped", self.name, rel)
             return None
@@ -298,6 +313,9 @@ class PatchCollection:
             self._check_codes(patch)
             if patch.advisory and patch.advisory.expanded_sha256 and not os.path.basename(rel).startswith("@"):
                 raise ValueError("expanded_sha256 is only for per-changeset overrides")
+            if patch.script_sha256 is not None and SCRIPT_GUARD_FIELD not in data:
+                # Digests find guards by these bytes without parsing (script_guard), so they must be there.
+                raise ValueError("script_sha256 must be written as a plain key")
         except (yaml.YAMLError, ValidationError, ValueError) as e:
             log.error("tool patches: %s: %s is invalid, skipped: %s", self.name, rel, e)
             return None

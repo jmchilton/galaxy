@@ -65,7 +65,10 @@ if TYPE_CHECKING:
         ToolOutputBase,
         ToolOutputCollection,
     )
-    from galaxy.tool_util.patches.model import ToolPatchInfo
+    from galaxy.tool_util.patches.model import (
+        FileSignature,
+        ToolPatchInfo,
+    )
     from galaxy.tool_util_models.yaml_parameters import YamlReferenceDataParameter
     from .stdio import (
         ToolStdioExitCode,
@@ -155,6 +158,8 @@ class ToolSource(metaclass=ABCMeta):
     language: str
     # set by galaxy.tool_util.patches when a patch file matched this tool
     patch_state: Optional["ToolPatchInfo"] = None
+    # set with patch_state: installed scripts its script_sha256 guards read, with the signature each had then
+    patch_watched_files: dict[str, "FileSignature"] | None = None
 
     @abstractmethod
     def parse_id(self) -> str | None:

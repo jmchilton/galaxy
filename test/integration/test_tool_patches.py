@@ -162,6 +162,42 @@ class TestToolPatchAppliedWithAdvisory(BaseToolPatchesIntegrationTestCase):
         assert "#set $clean_identifier" in self._raw_tool_source()
 
 
+class TestToolPatchScriptGuard(BaseToolPatchesIntegrationTestCase):
+    """script_sha256 names a file in the tool directory whose content matches, so the ops apply."""
+
+    collection = "identifier_single_unsanitized_script_guard"
+
+    def test_matching_script_guard_applies(self):
+        (state,) = self._patch_states()
+        assert (state["state"], state["detail"]) == ("applied", None)
+        assert "#set $clean_identifier" in self._raw_tool_source()
+
+
+class TestToolPatchScriptGuardCachedToolbox(TestToolPatchScriptGuard):
+    """The populator checks the guard against the tool directory of the file it stores."""
+
+    @classmethod
+    def handle_galaxy_config_kwds(cls, config) -> None:
+        super().handle_galaxy_config_kwds(config)
+        config["use_cached_toolbox"] = True
+
+
+class TestToolPatchScriptGuardMismatch(BaseToolPatchesIntegrationTestCase):
+    """script_sha256 names a file whose content differs: the tool loads unpatched, with the file's advisory."""
+
+    collection = "identifier_single_unsanitized_script_guard_mismatch"
+
+    def test_differing_script_guard_is_a_mismatch(self):
+        mismatch, advisory = self._patch_states()
+        assert (mismatch["state"], mismatch["advisory"]["code"]) == ("mismatch", "revision_mismatch")
+        assert mismatch["detail"].startswith(
+            "the installed script identifier_single_unsanitized.xml differs from the one in script_sha256"
+        )
+        assert (advisory["state"], advisory["advisory"]["code"]) == ("advisory", "partial_fix")
+        unpatched = get_tool_source(os.path.join(FUNCTIONAL_TOOLS, f"{TOOL_ID}.xml"))
+        assert self._raw_tool_source() == unpatched.to_string()
+
+
 class TestToolPatchAlreadyApplied(BaseToolPatchesIntegrationTestCase):
     """The same id and version, already holding the patched text."""
 

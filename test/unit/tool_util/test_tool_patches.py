@@ -22,12 +22,14 @@ from galaxy.tool_util.parser.interface import ToolSource
 from galaxy.tool_util.parser.xml import XmlToolSource
 from galaxy.tool_util.patches import (
     collection as patch_collection,
+    database as patch_database,
     engine as patch_engine,
     load_tool_patch_database,
     patches_as_dicts,
     PatchState,
     ToolPatchDatabase,
 )
+from galaxy.tool_util.patches.database import stat_signature
 from galaxy.tool_util.patches.engine import (
     ALREADY_APPLIED,
     APPLIED,
@@ -44,12 +46,15 @@ from galaxy.tool_util.patches.keys import (
 from galaxy.tool_util.patches.model import (
     PatchFile,
     PatchOp,
+    ScriptGuard,
+    ToolPatchInfo,
 )
 from galaxy.tool_util.unittest_utils import functional_test_tool_path
 from galaxy.tool_util.unittest_utils.tool_patches import (
     UPSTREAM,
     write_collection,
 )
+from galaxy.util import galaxy_directory
 from galaxy.util.template import fill_template
 
 GALAXY_CHANGE = [{"repo": "galaxyproject/galaxy", "pr": 2}]
@@ -1693,15 +1698,339 @@ SCRIPT_GUARD = {"path": "scripts/probe.py", "sha256": sha256_text(PROBE_SCRIPT)}
 APPLIED_ADVISORY = {**ADVISORY, "code": "partial_fix"}
 
 
-def test_script_sha256_file_is_refused(tmp_path: Path, probe: XmlToolSource, caplog: pytest.LogCaptureFixture) -> None:
+GUARD_FIXTURES = Path(galaxy_directory()) / "test" / "functional" / "tool_patches"
+GUARD_REL = "_local/identifier_single_unsanitized/1.0.0.yml"
+LOCAL_PROBE_REL = f"patches/{LOCAL_PROBE}"
+FIXED_SCRIPT = "print('fixed')\n"
+FIXED_SHA256 = sha256_text(FIXED_SCRIPT)
+BAD_SCRIPT_PATH = "script_sha256 path must be a normalised path relative to the tool directory"
+
+
+def guarded_probe(tmp_path: Path, script: str | None = PROBE_SCRIPT) -> XmlToolSource:
+    """The probe tool, with scripts/probe.py next to it unless script is None."""
+    if script is not None:
+        (tmp_path / "tools" / "scripts").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "tools" / "scripts" / "probe.py").write_text(script)
+    return write_tool(tmp_path / "tools" / "probe.xml")
+
+
+def guarded_db(tmp_path: Path, *ops: dict[str, Any], **fields: Any) -> ToolPatchDatabase:
+    doc = security_doc(*(ops or (QUOTE_LABEL,)), **{"script_sha256": SCRIPT_GUARD, **fields})
+    return load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}, codes=CODES))
+
+
+@pytest.mark.parametrize("path", ["s.py", "scripts/probe.py", "a.b/c-d_e.py", "...py", "x/..y"])
+def test_script_sha256_accepts_normalised_relative_paths(path: str) -> None:
+    patch = PatchFile.model_validate(security_doc(QUOTE_LABEL, script_sha256={**SCRIPT_GUARD, "path": path}))
+    assert patch.script_sha256 is not None and patch.script_sha256.path == path
+
+
+@pytest.mark.parametrize(
+    "guard,match",
+    [
+        pytest.param({**SCRIPT_GUARD, "path": ""}, BAD_SCRIPT_PATH, id="empty"),
+        pytest.param({**SCRIPT_GUARD, "path": "."}, BAD_SCRIPT_PATH, id="dot"),
+        pytest.param({**SCRIPT_GUARD, "path": ".."}, BAD_SCRIPT_PATH, id="dotdot"),
+        pytest.param({**SCRIPT_GUARD, "path": "../s.py"}, BAD_SCRIPT_PATH, id="parent"),
+        pytest.param({**SCRIPT_GUARD, "path": "a/../../s.py"}, BAD_SCRIPT_PATH, id="parent_inside"),
+        pytest.param({**SCRIPT_GUARD, "path": "a/../s.py"}, BAD_SCRIPT_PATH, id="not_normalised"),
+        pytest.param({**SCRIPT_GUARD, "path": "./s.py"}, BAD_SCRIPT_PATH, id="leading_dot"),
+        pytest.param({**SCRIPT_GUARD, "path": "a//s.py"}, BAD_SCRIPT_PATH, id="double_slash"),
+        pytest.param({**SCRIPT_GUARD, "path": "a/"}, BAD_SCRIPT_PATH, id="trailing_slash"),
+        pytest.param({**SCRIPT_GUARD, "path": "/opt/tools/s.py"}, BAD_SCRIPT_PATH, id="absolute"),
+        pytest.param({**SCRIPT_GUARD, "path": "//s.py"}, BAD_SCRIPT_PATH, id="double_slash_absolute"),
+        pytest.param({**SCRIPT_GUARD, "path": "..\\s.py"}, BAD_SCRIPT_PATH, id="backslash_parent"),
+        pytest.param({**SCRIPT_GUARD, "path": "a\\s.py"}, BAD_SCRIPT_PATH, id="backslash"),
+        pytest.param({**SCRIPT_GUARD, "path": "s\0.py"}, BAD_SCRIPT_PATH, id="nul"),
+        pytest.param({**SCRIPT_GUARD, "path": 1}, "string", id="path_not_a_string"),
+        pytest.param({**SCRIPT_GUARD, "sha256": SCRIPT_GUARD["sha256"].upper()}, "pattern", id="uppercase_sha256"),
+        pytest.param({**SCRIPT_GUARD, "sha256": SCRIPT_GUARD["sha256"][:-1]}, "pattern", id="short_sha256"),
+        pytest.param({**SCRIPT_GUARD, "sha256": SCRIPT_GUARD["sha256"] + "0"}, "pattern", id="long_sha256"),
+        pytest.param({**SCRIPT_GUARD, "sha256": "g" * 64}, "pattern", id="not_hex"),
+        pytest.param({"path": "s.py"}, "sha256", id="no_sha256"),
+        pytest.param({"sha256": SCRIPT_GUARD["sha256"]}, "path", id="no_path"),
+        pytest.param({**SCRIPT_GUARD, "size": 1}, "size", id="extra_key"),
+        pytest.param("s.py", "ScriptGuard", id="not_a_mapping"),
+    ],
+)
+def test_invalid_script_sha256_is_rejected(guard: Any, match: str) -> None:
+    with pytest.raises(ValidationError, match=match):
+        PatchFile.model_validate(security_doc(QUOTE_LABEL, script_sha256=guard))
+
+
+def test_advisory_only_file_cannot_carry_script_sha256() -> None:
+    doc = security_doc(**ADVISORY_ONLY, advisory=APPLIED_ADVISORY, script_sha256=SCRIPT_GUARD)
+    with pytest.raises(ValidationError, match="advisory-only file can't carry \\['script_sha256'\\]"):
+        PatchFile.model_validate(doc)
+
+
+def test_script_sha256_match_applies(tmp_path: Path) -> None:
+    tool = guarded_probe(tmp_path)
+    db = guarded_db(tmp_path)
+    patched = db.apply_patches(tool)
+    assert "echo '$label' >>" in command_text(patched.parse_command())
+    (state,) = patch_states(patched)
+    assert (state.state, state.detail, state.advisory) == ("applied", None, None)
+    assert patched.patch_state is not None
+    assert patched.patch_state.digest == db.tool_digest(LOCAL_KEY, str(tmp_path / "tools" / "probe.xml"))
+    script = str(tmp_path / "tools" / "scripts" / "probe.py")
+    assert patched.patch_watched_files == {script: stat_signature(script)}
+    assert stat_signature(script) is not None
+    # Nothing about the watched files is stored with the state, so a stored state equals a fresh one.
+    assert ToolPatchInfo.model_validate(patched.patch_state.model_dump(mode="json")) == patched.patch_state
+
+
+def guard_detail(tmp_path: Path, tool: XmlToolSource, **fields: Any) -> str:
+    """The detail of the one mismatched unit; the tool is left unpatched."""
+    db = guarded_db(tmp_path, **fields)
+    assert db.apply_patches(tool) is tool
+    (state,) = patch_states(tool)
+    assert state.state == "mismatch" and state.detail is not None and state.advisory is not None
+    assert (state.advisory.code, state.advisory.vulnerable) == ("revision_mismatch", "unknown")
+    return str(state.detail)
+
+
+def test_script_sha256_differing_script_is_a_mismatch(tmp_path: Path) -> None:
+    detail = guard_detail(tmp_path, guarded_probe(tmp_path, FIXED_SCRIPT))
+    assert (
+        detail == f"the installed script scripts/probe.py differs from the one in script_sha256 (sha256 {FIXED_SHA256})"
+    )
+
+
+def test_script_sha256_missing_script_is_a_mismatch(tmp_path: Path) -> None:
+    detail = guard_detail(tmp_path, guarded_probe(tmp_path, script=None))
+    assert detail == "the installed script scripts/probe.py is missing"
+
+
+@pytest.mark.parametrize("target", ["outside_file", "outside_directory"])
+def test_script_sha256_symlink_out_of_the_tool_directory_is_a_mismatch(tmp_path: Path, target: str) -> None:
+    tool = guarded_probe(tmp_path, script=None)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "probe.py").write_text(PROBE_SCRIPT)
+    if target == "outside_file":
+        (tmp_path / "tools" / "scripts").mkdir()
+        (tmp_path / "tools" / "scripts" / "probe.py").symlink_to(outside / "probe.py")
+    else:
+        (tmp_path / "tools" / "scripts").symlink_to(outside)
+    assert guard_detail(tmp_path, tool) == "the installed script scripts/probe.py resolves outside the tool directory"
+
+
+def test_script_sha256_symlink_inside_the_tool_directory_applies(tmp_path: Path) -> None:
+    tool = guarded_probe(tmp_path, script=None)
+    (tmp_path / "tools" / "real.py").write_text(PROBE_SCRIPT)
+    (tmp_path / "tools" / "scripts").mkdir()
+    (tmp_path / "tools" / "scripts" / "probe.py").symlink_to("../real.py")
+    assert states_of(guarded_db(tmp_path).apply_patches(tool)) == ["applied"]
+
+
+def test_script_sha256_directory_is_a_mismatch(tmp_path: Path) -> None:
+    tool = guarded_probe(tmp_path, script=None)
+    (tmp_path / "tools" / "scripts" / "probe.py").mkdir(parents=True)
+    assert guard_detail(tmp_path, tool) == "the installed script scripts/probe.py is not a regular file"
+
+
+def test_script_sha256_fifo_is_a_mismatch_without_blocking(tmp_path: Path) -> None:
+    tool = guarded_probe(tmp_path, script=None)
+    (tmp_path / "tools" / "scripts").mkdir()
+    os.mkfifo(tmp_path / "tools" / "scripts" / "probe.py")
+    assert guard_detail(tmp_path, tool) == "the installed script scripts/probe.py is not a regular file"
+
+
+def test_script_sha256_without_a_tool_directory_is_a_mismatch(tmp_path: Path) -> None:
+    tool = get_tool_source(xml_tree=guarded_probe(tmp_path).xml_tree)
+    assert isinstance(tool, XmlToolSource) and tool.source_path is None
+    detail = guard_detail(tmp_path, tool)
+    assert (
+        detail
+        == "no tool directory is known, so the installed script scripts/probe.py can't be checked against script_sha256"
+    )
+    assert tool.patch_watched_files == {}
+
+
+@pytest.mark.parametrize("series,compat", [("26.1", "mismatch"), ("26.0", "skipped")])
+def test_script_sha256_mismatch_covers_every_unit_and_keeps_the_advisory(
+    tmp_path: Path, series: str, compat: str
+) -> None:
+    tool = guarded_probe(tmp_path, FIXED_SCRIPT)
+    doc = security_doc(
+        {**QUOTE_LABEL, "kind": "security"},
+        {**text_op("cat '$input1' >", "cat -- '$input1' >"), "kind": "compat"},
+        kind="mixed",
+        upstream=[{**UPSTREAM, "kind": "security"}],
+        galaxy_change=GALAXY_CHANGE,
+        needed_from="26.1",
+        script_sha256=SCRIPT_GUARD,
+        advisory={**APPLIED_ADVISORY, "kind": "security"},
+    )
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}, codes=CODES), galaxy_series=series)
+    assert db.apply_patches(tool) is tool
+    states = [(s.kind, s.state, s.advisory.code if s.advisory else None) for s in patch_states(tool)]
+    assert states == [
+        ("security", "mismatch", "revision_mismatch"),
+        ("security", "advisory", "partial_fix"),
+        ("compat", compat, "revision_mismatch" if compat == "mismatch" else None),
+    ]
+    assert {s.detail for s in patch_states(tool) if s.state == "mismatch"} == {
+        f"the installed script scripts/probe.py differs from the one in script_sha256 (sha256 {FIXED_SHA256})"
+    }
+
+
+def test_script_sha256_python2to3_mismatch_raises_no_advisory(tmp_path: Path) -> None:
+    tool = write_tool(tmp_path / "tools" / "probe.xml", PY2_TOOL)
+    db = load_db(
+        write_collection(tmp_path / "c", {LOCAL_PROBE: python2to3_doc(NE_OP, script_sha256=SCRIPT_GUARD)}, codes=CODES)
+    )
+    assert db.apply_patches(tool) is tool
+    (state,) = patch_states(tool)
+    assert (state.kind, state.state, state.advisory) == ("python2to3", "mismatch", None)
+    assert state.detail == "the installed script scripts/probe.py is missing"
+
+
+def test_script_sha256_outcome_is_in_the_digest(tmp_path: Path) -> None:
+    tool_path = str(tmp_path / "tools" / "probe.xml")
+    guarded_probe(tmp_path)
+    db = guarded_db(tmp_path)
     script = tmp_path / "tools" / "scripts" / "probe.py"
-    script.parent.mkdir(parents=True)
+    matching = db.tool_digest(LOCAL_KEY, tool_path)
+    script.write_text(FIXED_SCRIPT)
+    differing = db.tool_digest(LOCAL_KEY, tool_path)
+    script.unlink()
+    missing = db.tool_digest(LOCAL_KEY, tool_path)
+    assert len({matching, differing, missing, db.tool_digest(LOCAL_KEY)}) == 4
     script.write_text(PROBE_SCRIPT)
-    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD)}))
+    assert db.tool_digest(LOCAL_KEY, tool_path) == matching
+    # A file without a guard does not depend on the tool directory.
+    plain = load_db(write_collection(tmp_path / "plain", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}))
+    assert plain.tool_digest(LOCAL_KEY, tool_path) == plain.tool_digest(LOCAL_KEY) == plain.digest_for(LOCAL_KEY)
+    assert plain.apply_patches(guarded_probe(tmp_path)).patch_watched_files == {}
+
+
+def test_script_sha256_is_checked_once_per_apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tool = guarded_probe(tmp_path)
+    db = guarded_db(tmp_path)
+    checked: list[str] = []
+    original = patch_database.check_script_guard
+
+    def counting(guard: ScriptGuard, tool_dir: str | None) -> patch_database.ScriptGuardResult:
+        checked.append(guard.path)
+        return original(guard, tool_dir)
+
+    monkeypatch.setattr(patch_database, "check_script_guard", counting)
+    patched = db.apply_patches(tool)
+    # The states, the digest and the watched signature recorded with them come from one read of the script.
+    assert checked == ["scripts/probe.py"]
+    assert patched.patch_state is not None
+    assert patched.patch_state.digest == db.tool_digest(LOCAL_KEY, str(tmp_path / "tools" / "probe.xml"))
+
+
+def test_script_sha256_digest_parses_only_files_naming_the_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}))
+    parsed: list[str] = []
+    original = patch_collection.PatchCollection._parse
+
+    def recording(self: patch_collection.PatchCollection, rel: str) -> patch_collection.LoadedPatch | None:
+        parsed.append(rel)
+        return original(self, rel)
+
+    monkeypatch.setattr(patch_collection.PatchCollection, "_parse", recording)
+    assert db.tool_digest(LOCAL_KEY, str(tmp_path / "tools" / "probe.xml")) is not None
+    assert parsed == []
+
+
+def test_script_sha256_written_other_than_as_a_plain_key_is_refused(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # YAML reads the escaped key as script_sha256, but the digest finds guards by the plain bytes.
+    content = yaml.safe_dump(security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD)).replace(
+        "script_sha256:", '"script\\x5fsha256":'
+    )
+    assert b"script_sha256" not in content.encode()
+    tool = guarded_probe(tmp_path)
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: content}))
     with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
-        assert db.apply_patches(probe) is probe
-    assert states_of(probe) == []
-    assert any("invalid, skipped" in r.getMessage() and "script_sha256" in r.getMessage() for r in caplog.records)
+        assert db.apply_patches(tool) is tool
+    assert states_of(tool) == []
+    assert any("script_sha256 must be written as a plain key" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("first", ["load", "digest"])
+def test_script_sha256_is_in_the_digest_whichever_comes_first(tmp_path: Path, first: str) -> None:
+    tool_path = str(guarded_probe(tmp_path).source_path)
+    db = guarded_db(tmp_path)
+    (collection,) = db.collections
+    if first == "load":
+        assert collection.load(LOCAL_PROBE_REL) is not None
+    matching = db.tool_digest(LOCAL_KEY, tool_path)
+    (tmp_path / "tools" / "scripts" / "probe.py").write_text(FIXED_SCRIPT)
+    assert db.tool_digest(LOCAL_KEY, tool_path) != matching
+    assert collection.script_guard(LOCAL_PROBE_REL) is not None
+
+
+def test_script_sha256_failing_override_falls_back_to_the_version_file(tmp_path: Path) -> None:
+    tool = shed_repo_tool(tmp_path)
+    root = write_collection(
+        tmp_path / "c",
+        {
+            f"{SHED_PROBE}.yml": security_doc(QUOTE_LABEL),
+            OVERRIDE_REL: security_doc(OVERRIDE_OP, script_sha256=SCRIPT_GUARD),
+        },
+    )
+    db = load_db(root)
+    patched = db.apply_patches(tool, guid=SHED_GUID)
+    (state,) = patch_states(patched)
+    assert (state.state, state.path) == ("applied", f"patches/{SHED_PROBE}.yml")
+    assert "echo '$label' >>" in command_text(patched.parse_command())
+    # The override's guard decided which file applied, so its script is watched too.
+    assert list(patched.patch_watched_files or {}) == [
+        os.path.join(os.path.dirname(str(tool.source_path)), "scripts", "probe.py")
+    ]
+    assert patched.patch_state is not None
+    assert patched.patch_state.digest == db.tool_digest(SHED_KEY, str(tool.source_path))
+
+
+def test_script_sha256_fixture_pins_the_tool_file() -> None:
+    """The fixture guards name the tool file itself; an edit to that file needs the fixture's sha256 updated."""
+    guarded = PatchFile.model_validate(
+        yaml.safe_load(
+            (GUARD_FIXTURES / "identifier_single_unsanitized_script_guard" / "patches" / GUARD_REL).read_text()
+        )
+    )
+    tool_file = Path(galaxy_directory()) / "test" / "functional" / "tools" / "identifier_single_unsanitized.xml"
+    assert guarded.script_sha256 is not None
+    assert guarded.script_sha256.sha256 == hashlib.sha256(tool_file.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "collection,tool_dir,states",
+    [
+        ("identifier_single_unsanitized_script_guard", "functional", [("applied", None)]),
+        ("identifier_single_unsanitized_script_guard", "copy_with_other_content", [("mismatch", "revision_mismatch")]),
+        (
+            "identifier_single_unsanitized_script_guard_mismatch",
+            "functional",
+            [("mismatch", "revision_mismatch"), ("advisory", "partial_fix")],
+        ),
+    ],
+)
+def test_script_sha256_fixture_collections(
+    tmp_path: Path, collection: str, tool_dir: str, states: list[tuple[str, str | None]]
+) -> None:
+    tool_path = functional_test_tool_path("identifier_single_unsanitized.xml")
+    if tool_dir == "copy_with_other_content":
+        copy = tmp_path / "identifier_single_unsanitized.xml"
+        copy.write_text(Path(tool_path).read_text() + "<!-- installed from another revision -->\n")
+        tool_path = str(copy)
+    tool = get_tool_source(tool_path)
+    db = load_db(GUARD_FIXTURES / collection)
+    patched = db.apply_patches(tool)
+    assert [(s.state, s.advisory.code if s.advisory else None) for s in patch_states(patched)] == states
+    assert ("#set $clean_identifier" in patched.to_string()) is (states[0][0] == "applied")
+    assert patched.patch_state is not None and patched.patch_state.digest == db.tool_digest(
+        ("_local", "identifier_single_unsanitized", "1.0.0"), tool_path
+    )
 
 
 def test_applied_unit_keeps_its_advisory(

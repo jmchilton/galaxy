@@ -9,6 +9,7 @@ Following test guidelines:
 - Real objects with constraints (temp files, fake stores)
 """
 
+import hashlib
 import json
 import threading
 from dataclasses import dataclass
@@ -945,3 +946,28 @@ class TestToolPatches:
         cfg.tool_patch_paths = []
         tokens.append(tool_confs_token(cfg))
         assert len(set(tokens)) == 4
+
+    def test_changed_guarded_script_repatches_unchanged_tool(self, tmp_path):
+        cfg, collection = self._setup(tmp_path)
+        script = tmp_path / "tools" / "ptest_1.py"
+        script.write_text("print('installed')\n")
+        guard = {"path": "ptest_1.py", "sha256": hashlib.sha256(script.read_bytes()).hexdigest()}
+        write_collection(
+            collection, {"_local/ptest_1/1.0.yml": {**_command_patch("echo -- ptest_1"), "script_sha256": guard}}
+        )
+        cfg = self._config(tmp_path)
+        _populate_default(cfg, pattern="ptest_", incremental=True)
+        _, before = _load_default_index(cfg)
+        assert [s.state for s in before.entries["ptest_1"].patch.states] == ["applied"]
+
+        # Neither the tool file nor the collection changed, but the script the patch is written for did.
+        script.write_text("print('updated in place')\n")
+        result = _populate_default(cfg, pattern="ptest_", incremental=True)
+
+        assert (result["stored"], result["unchanged"]) == (1, 2)
+        store, after = _load_default_index(cfg)
+        (state,) = after.entries["ptest_1"].patch.states
+        assert state.state == "mismatch" and "differs from the one in script_sha256" in state.detail
+        stored = store.get(after.entries["ptest_1"].source_hash)
+        assert stored is not None and "echo ptest_1" in stored.raw_source and "echo --" not in stored.raw_source
+        assert after.entries["ptest_2"] == before.entries["ptest_2"]
