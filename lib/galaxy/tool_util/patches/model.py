@@ -19,7 +19,6 @@ from pydantic import (
     model_validator,
     StrictBool,
     StrictStr,
-    ValidationInfo,
 )
 
 from .xmlutil import (
@@ -59,6 +58,11 @@ NonEmptyStr = Annotated[str, Field(strict=True, min_length=1)]
 GitSha = Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{7,40}$")]
 RepoName = Annotated[str, Field(strict=True, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 PositiveInt = Annotated[int, Field(strict=True, gt=0)]
+# Deprecated top-level flags, accepted and ignored. They only exempted files from a rule that security ops and
+# advisories need a security upstream entry, which is gone: the collection owns every patch, and upstream is an
+# optional list of the PRs a file follows. They will be refused as unknown keys, but only once collections have
+# stopped writing them, because a file that carries a refused key is skipped whole.
+DEPRECATED_FLAGS = frozenset({"collection_fix", "review_finding"})
 # (st_dev, st_ino, st_size, st_mtime_ns, st_ctime_ns) of a file, or None when it can't be stat'ed
 FileSignature = tuple[int, int, int, int, int] | None
 
@@ -304,14 +308,12 @@ class ScriptGuard(_FileModel):
 class PatchFile(_FileModel):
     format_version: Literal[1]
     kind: FileKind
+    # the upstream PRs the file follows, for reference; a fix the collection authored, or an advisory for findings
+    # no upstream change fixes, has none
     upstream: list[UpstreamRef] = Field(default_factory=list)
     needed_from: NeededFrom | None = None
     galaxy_change: list[GalaxyChange] | None = Field(default=None, min_length=1)
     authoring: Literal["hand"] | None = None
-    # security ops the collection authored with no upstream fix
-    collection_fix: Literal[True] | None = None
-    # a security advisory for review findings with no upstream fix
-    review_finding: Literal[True] | None = None
     reproducibility: ReproducibilityLevel | None = None
     reproducibility_doc: StrictStr | None = None
     reproducibility_reason: StrictStr | None = None
@@ -322,12 +324,12 @@ class PatchFile(_FileModel):
     ops: list[PatchOp] | None = Field(default=None, min_length=1)
     advisory: Advisory | None = None
 
-    @field_validator("collection_fix", "review_finding", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _flag_only_true(cls, value: Any, info: ValidationInfo) -> Any:
-        if value is not True:
-            raise ValueError(f"{info.field_name} is written only when true")
-        return value
+    def _drop_deprecated_flags(cls, data: Any) -> Any:
+        if isinstance(data, dict) and not DEPRECATED_FLAGS.isdisjoint(data):
+            data = {name: value for name, value in data.items() if name not in DEPRECATED_FLAGS}
+        return data
 
     def _default_kind(self) -> ChangeKind | None:
         return None if self.kind == "mixed" else self.kind
@@ -406,20 +408,6 @@ class PatchFile(_FileModel):
             carried = sorted(_OPS_ONLY_FIELDS & self.model_fields_set)
             if carried:
                 raise ValueError(f"an advisory-only file can't carry {carried}")
-        has_security_ops = bool(self.ops_of_kind(SECURITY))
-        if self.collection_fix:
-            if self.authoring != "hand":
-                raise ValueError("collection_fix needs authoring: hand")
-            if not has_security_ops:
-                raise ValueError("collection_fix needs security ops")
-        if self.review_finding and self.advisory_kind != SECURITY:
-            raise ValueError("review_finding needs a security advisory")
-        # collection_fix exempts the security ops from the upstream rule, review_finding the security advisory.
-        needs_security_upstream = (has_security_ops and not self.collection_fix) or (
-            self.advisory_kind == SECURITY and not self.review_finding
-        )
-        if needs_security_upstream and not any(self.upstream_kind(u) == SECURITY for u in self.upstream):
-            raise ValueError("security ops or advisories need a security upstream entry")
         return self
 
     def _check_ops_fields(self) -> None:
