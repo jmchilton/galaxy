@@ -420,6 +420,84 @@ def test_security_advisory_needs_security_upstream(doc: dict[str, Any]) -> None:
         PatchFile.model_validate(doc)
 
 
+REVIEW_FINDING_ADVISORY = {**ADVISORY, "fixed_in": "none", "action": "info", "code": "review_finding"}
+REVIEW_FINDING = security_doc(
+    ops=None,
+    reproducibility=None,
+    reproducibility_doc=None,
+    authoring="hand",
+    review_finding=True,
+    upstream=[],
+    advisory=REVIEW_FINDING_ADVISORY,
+)
+# A collection fix that leaves review findings: hand ops and a review-finding advisory, no upstream entry at all.
+COLLECTION_FIX_REVIEW_FINDING = security_doc(
+    QUOTE_LABEL, upstream=[], review_finding=True, advisory=REVIEW_FINDING_ADVISORY, **COLLECTION_FIX
+)
+NEEDS_SECURITY_ADVISORY = "review_finding needs a security advisory"
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        pytest.param(REVIEW_FINDING, id="advisory_only"),
+        pytest.param(COLLECTION_FIX_REVIEW_FINDING, id="with_collection_fix"),
+        pytest.param(
+            {
+                **MIXED_COLLECTION_FIX,
+                "review_finding": True,
+                "advisory": {**REVIEW_FINDING_ADVISORY, "kind": "security"},
+            },
+            id="mixed_with_collection_fix",
+        ),
+        pytest.param(
+            compat_doc(QUOTE_LABEL, review_finding=True, advisory={**REVIEW_FINDING_ADVISORY, "kind": "security"}),
+            id="compat_file",
+        ),
+        pytest.param({**REVIEW_FINDING, "upstream": [UPSTREAM]}, id="stacked_on_upstream"),
+    ],
+)
+def test_review_finding_replaces_upstream_for_security_advisories(doc: dict[str, Any]) -> None:
+    patch = PatchFile.model_validate(doc)
+    assert patch.review_finding is True
+
+
+@pytest.mark.parametrize(
+    "doc,match",
+    [
+        *[
+            pytest.param(
+                {**REVIEW_FINDING, "review_finding": v}, "review_finding is written only when true", id=f"flag_{v!r}"
+            )
+            for v in (False, None, 1, 1.0, "true")
+        ],
+        pytest.param(
+            security_doc(QUOTE_LABEL, upstream=[], review_finding=True, **COLLECTION_FIX),
+            NEEDS_SECURITY_ADVISORY,
+            id="without_advisory",
+        ),
+        pytest.param(
+            compat_doc(QUOTE_LABEL, review_finding=True, advisory={**ADVISORY, "kind": "compat"}),
+            NEEDS_SECURITY_ADVISORY,
+            id="compat_advisory",
+        ),
+        pytest.param(
+            {**MIXED_COLLECTION_FIX, "review_finding": True, "advisory": {**ADVISORY, "kind": "compat"}},
+            NEEDS_SECURITY_ADVISORY,
+            id="mixed_compat_advisory",
+        ),
+        pytest.param(
+            security_doc(QUOTE_LABEL, upstream=[], review_finding=True, advisory=REVIEW_FINDING_ADVISORY),
+            NEEDS_SECURITY_UPSTREAM,
+            id="security_ops_without_collection_fix",
+        ),
+    ],
+)
+def test_invalid_review_finding_files_are_rejected(doc: dict[str, Any], match: str) -> None:
+    with pytest.raises(ValidationError, match=match):
+        PatchFile.model_validate(doc)
+
+
 def test_unquoted_needed_from_in_yaml_is_rejected() -> None:
     doc = yaml.safe_load(yaml.safe_dump(compat_doc(QUOTE_LABEL)).replace("'26.1'", "26.1"))
     assert doc["needed_from"] == 26.1
@@ -884,6 +962,37 @@ def test_collection_fix_without_upstream_applies(tmp_path: Path, probe: XmlToolS
     (state,) = patch_states(patched)
     assert (state.state, state.kind, state.upstream) == ("applied", "security", [])
     assert "collection_fix" not in state.model_dump()
+
+
+REVIEW_FINDING_CODES = {
+    "review_finding": {"level": "consider", "actions": ["info"], "message": "The review keeps findings."}
+}
+
+
+def test_review_finding_advisory_shows_like_any_security_advisory(tmp_path: Path, probe: XmlToolSource) -> None:
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: REVIEW_FINDING}, codes=REVIEW_FINDING_CODES))
+    assert db.apply_patches(probe) is probe
+    (state,) = patch_states(probe)
+    assert (state.state, state.kind, state.upstream) == ("advisory", "security", [])
+    assert state.advisory is not None
+    assert (state.advisory.code, state.advisory.level, state.advisory.vulnerable, state.advisory.fixed_in) == (
+        "review_finding",
+        "consider",
+        True,
+        "none",
+    )
+    assert "review_finding" not in state.model_dump()
+
+
+def test_collection_fix_with_review_finding_applies_its_ops(tmp_path: Path, probe: XmlToolSource) -> None:
+    db = load_db(
+        write_collection(tmp_path / "c", {LOCAL_PROBE: COLLECTION_FIX_REVIEW_FINDING}, codes=REVIEW_FINDING_CODES)
+    )
+    patched = db.apply_patches(probe)
+    assert "echo '$label' >>" in command_text(patched.parse_command())
+    (state,) = patch_states(patched)
+    assert (state.state, state.kind, state.upstream) == ("applied", "security", [])
+    assert state.advisory is not None and state.advisory.code == "review_finding"
 
 
 MIXED_CASE_TOOL = PROBE_TOOL.replace('id="patch_probe"', 'id="Patch_Probe"')
