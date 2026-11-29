@@ -411,8 +411,10 @@ def build_model(
         outputs, collections = tool_source.parse_outputs(None)
     except Exception:
         outputs, collections = {}, {}
-    for output_name in outputs:
-        if output_name not in root.children:
+    for output_name, output in outputs.items():
+        # For an output whose filter fails Galaxy sets an empty dataset only where the name is unbound: in a tool
+        # that keeps all its job parameters, the name can be a job parameter.
+        if output_name not in root.children and not (output.filters and keeps_undeclared_job_parameters):
             root.add(output_name, Data(output_name, output=True))
     for collection_name in collections:
         if collection_name not in root.children:

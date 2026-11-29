@@ -2820,6 +2820,31 @@ getvar_request_parameter:
       harm: true
       expect: {rejected: false}
 
+output_filtered_request_parameter:
+  doc: >-
+    In a tool that keeps all its job parameters, the name of an output whose filter fails is the request parameter
+    of that name: Galaxy sets an empty dataset there only for a name nothing else has.
+  tool: output_filtered_request_parameter.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, key: report, checkable: true}
+  red:
+    - inputs: {word: a, report: "a';touch harm-marker;'"}
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["the job parameter 'report' contains the characters [' ;]"]
+  green:
+    - inputs: {word: a, report: b}
+      harm: true
+      expect: {rejected: false}
+    - doc: Where the filter passes, the name is the path of the output.
+      inputs: {word: x, report: "a';touch harm-marker;'"}
+      harm: true
+      expect: {rejected: false}
+
 collection_paired_static_elements:
   doc: >-
     Galaxy binds the name of each `<data>` of an output `<collection>` to the path of that element, as it does

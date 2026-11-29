@@ -1111,6 +1111,40 @@ inputs:
   organism: Homo sapiens
 ```
 
+#### output_filtered_request_parameter
+
+In a tool that keeps all its job parameters, the name of an output whose filter fails is the request parameter of that name: Galaxy sets an empty dataset there only for a name nothing else has.
+
+Tool `output_filtered_request_parameter.xml`:
+
+```
+echo '$report' > '$out'
+```
+
+Refused
+
+```
+inputs:
+  word: a
+  report: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  word: a
+  report: b
+```
+
+Runs: Where the filter passes, the name is the path of the output.
+
+```
+inputs:
+  word: x
+  report: a';touch harm-marker;'
+```
+
 #### collection_elements_request_parameter
 
 In a tool that keeps all its job parameters, Galaxy binds the elements of an output collection after the request parameters: a request parameter named like an element does not replace its path. One no element is named after is still the request parameter.
