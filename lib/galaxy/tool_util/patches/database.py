@@ -84,7 +84,8 @@ from .model import (
 
 log = logging.getLogger(__name__)
 
-# Bump when the engine's results change for unchanged patch files, so stored patched sources re-patch.
+# Bump when the engine's results change for unchanged patch files, so stored patched sources re-patch. This
+# applies from the first release; changes before it (such as accepting files without an upstream entry) don't bump.
 ENGINE_VERSION = 1
 
 BUILTIN = "builtin"
