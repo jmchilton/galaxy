@@ -10,8 +10,8 @@ reasons:
     A value starts an argument of echo. A leading dash can only make echo read it as -n or -e, which
     changes the line the test checks and nothing else.
   feature_under_test: >-
-    The tool exists to test what the review flags: a template that doesn't compile, a name the
-    template doesn't bind, or a command that reads Galaxy's inputs JSON back through a configfile.
+    The tool exists to test what the review flags: a template that doesn't compile, or a name the
+    template doesn't bind.
   color_value: >-
     A color parameter's value. Galaxy checks color values against a color pattern on every execution
     path since afa302dc95d; the review reads them as unsanitized text.
@@ -35,8 +35,7 @@ findings:
   - {tool: collection_creates_pair.xml, rule: path-traversal, severity: medium, count: 1, reason: collection_output_element}
   - {tool: color_param.xml, rule: shell-injection, severity: high, count: 3, reason: color_value}
   - {tool: color_param.xml, rule: option-injection, severity: low, count: 2, reason: color_value}
-  - {tool: command_reads_configfile.xml, rule: shell-injection, severity: high, count: 1, reason: feature_under_test}
-  - {tool: command_reads_configfile.xml, rule: option-injection, severity: low, count: 1, reason: feature_under_test}
+  - {tool: command_reads_configfile.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
   - {tool: deprecated/simple_constructs_24_2.xml, rule: option-injection, severity: low, count: 1, reason: echo_value}
   - {tool: detect_errors.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}
   - {tool: filter_attribute_value_splitter.xml, rule: option-injection, severity: low, count: 2, reason: echo_value}

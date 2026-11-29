@@ -1,8 +1,9 @@
 <tool id="command_reads_configfile" name="Command reads configfile" version="1.0.0" profile="24.0">
     <command><![CDATA[
 #import json
+#import shlex
 #set inputs_dict = json.load(open(str($inputs)))
-echo '$inputs_dict["text"]' > '$output1'
+echo ${shlex.quote(str($inputs_dict["text"]))} > '$output1'
     ]]></command>
     <configfiles>
         <inputs name="inputs"/>
