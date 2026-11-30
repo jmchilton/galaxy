@@ -804,7 +804,7 @@ SAFE_REPLACE = ECHO_IDS.replace("echo '${word.value}'", "echo '${str($word.value
 
 def unsure(contents: str = ECHO_IDS) -> str:
     """The tool with a part the analysis does not follow: the review is unsure of what it writes."""
-    return contents.replace("]]></command>", "\necho '$searchList' >> '$out'\n]]></command>", 1)
+    return contents.replace("]]></command>", "\necho '$currentTime' >> '$out'\n]]></command>", 1)
 
 
 def strict_refusal(r: ToolSecurityReviewer, tool: Tool, job: Any) -> str:

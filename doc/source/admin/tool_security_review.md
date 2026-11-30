@@ -2610,7 +2610,7 @@ Tool `search_list.xml`:
 #for $e in $input
 echo '$e.element_identifier' >> '$out';
 #end for
-echo '$searchList' > /dev/null
+echo '$currentTime' > /dev/null
 ```
 
 Refused
@@ -3023,7 +3023,7 @@ Tool `template_code.xml`:
 ```
 #import subprocess
 echo '$word' > '$out';
-echo '$searchList' > /dev/null
+echo '$currentTime' > /dev/null
 ```
 
 Refused
@@ -3870,7 +3870,7 @@ Tool `search_list.xml`:
 #for $e in $input
 echo '$e.element_identifier' >> '$out';
 #end for
-echo '$searchList' > /dev/null
+echo '$currentTime' > /dev/null
 ```
 
 Refused
@@ -3909,7 +3909,7 @@ Tool `search_list.xml`:
 #for $e in $input
 echo '$e.element_identifier' >> '$out';
 #end for
-echo '$searchList' > /dev/null
+echo '$currentTime' > /dev/null
 ```
 
 Refused

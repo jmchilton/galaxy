@@ -11,7 +11,10 @@ from galaxy.exceptions import UserActivationRequiredException
 from galaxy.objectstore import BaseObjectStore
 from galaxy.tool_util.parser.output_objects import ToolOutput
 from galaxy.tool_util.parser.xml import parse_change_format
-from galaxy.tool_util.security.capabilities import NEVER_SHADOWED
+from galaxy.tool_util.security.capabilities import (
+    FILTER_MODULE_NAMES,
+    NEVER_SHADOWED,
+)
 from galaxy.tools import execution_helpers
 from galaxy.tools.actions import (
     DefaultToolAction,
@@ -66,8 +69,11 @@ def test_output_filter_names_are_job_parameters_or_unbound():
     assert filter_output(tool, output, {"os": {"type": "b"}}) is True
     # Without the parameter the name is unbound: the filter fails, and the output is created.
     assert filter_output(tool, output, {}) is False
-    # Names that start with `_` keep their finding: `__builtins__` is in every module's globals.
-    credited = {name for name in NEVER_SHADOWED if not name.startswith("_")}
+    # Names that start with `_` keep their finding: `__builtins__` is in every module's globals. The review credits
+    # no other global of the module either (``FILTER_MODULE_NAMES``): without the parameter, the filter reads it.
+    globals_ = {name for name in vars(execution_helpers) if not name.startswith("_")}
+    assert globals_ <= FILTER_MODULE_NAMES
+    credited = {name for name in NEVER_SHADOWED if not name.startswith("_")} - FILTER_MODULE_NAMES
     assert not credited & set(vars(execution_helpers))
 
 

@@ -2818,16 +2818,16 @@ PY_NAMES = frozenset(
 
 # Names a template resolves without the job: Python's builtins, the globals of the module Cheetah
 # compiles a template into, the attributes of the template object and the locals of its method.
-TEMPLATE_NAMES = (
-    PY_NAMES
-    | frozenset(dir(builtins))
-    | frozenset(dir(Template))
-    | frozenset(
-        (
-            "CacheRegion DummyResponse DummyResponseFailure DummyTransaction ErrorCatchers Filters NotFound Template"
-            " TransformerResponse TransformerTransaction VFFSL VFN VFSL builtin currentTime exists getmtime logging"
-            " os sys time types unicode valueForName valueFromFrameOrSearchList valueFromSearchList templateAPIClass"
-            " SL trans write _filter _v _dummyTrans"
-        ).split()
-    )
+CHEETAH_GLOBALS = frozenset(
+    (
+        "CacheRegion DummyResponse DummyResponseFailure DummyTransaction ErrorCatchers Filters NotFound Template"
+        " DynamicallyCompiledCheetahTemplate RequiredCheetahVersion RequiredCheetahVersionTuple self"
+        " TransformerResponse TransformerTransaction VFFSL VFN VFSL builtin currentTime exists getmtime logging"
+        " os sys time types unicode valueForName valueFromFrameOrSearchList valueFromSearchList templateAPIClass"
+        " SL trans write _filter _v _dummyTrans"
+    ).split()
 )
+# The names something answers for that is not the namespace, whatever the template imports: Python's builtins, the
+# template object, and the globals and frame locals of the code Cheetah generates.
+ANSWERED_NAMES = frozenset(dir(builtins)) | frozenset(dir(Template)) | CHEETAH_GLOBALS
+TEMPLATE_NAMES = PY_NAMES | ANSWERED_NAMES

@@ -68,6 +68,13 @@ def answered_before_namespace() -> frozenset[str]:
 
 
 @lru_cache(maxsize=1)
+def template_object_names() -> frozenset[str]:
+    """The attributes of a compiled template object, which a lookup finds after the frame's locals and the #set
+    global store, before the namespace."""
+    return frozenset(dir(Template("x", searchList=[{}])))
+
+
+@lru_cache(maxsize=1)
 def template_attributes() -> frozenset[str]:
     """Names Cheetah finds on an object rather than as a key: on a compiled template object, on the locals of a
     frame and the #set global dict, or on the TreeDict Galaxy retries the namespace as."""

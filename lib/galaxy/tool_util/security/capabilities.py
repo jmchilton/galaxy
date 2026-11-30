@@ -42,6 +42,7 @@ from .charsets import (
     plain_text,
 )
 from .interp import (
+    ANSWERED_NAMES,
     OS_WRITE,
     TEMPLATE_NAMES,
 )
@@ -76,9 +77,11 @@ from .template import (
     is_include,
     literal_rewrite_call,
     name_lookup,
+    NAME_MAPPER,
     NAMESPACE_LOOKUPS,
     rebound_names,
     template_attributes,
+    template_object_names,
 )
 
 SERVER = "runs in the Galaxy server process"
@@ -136,8 +139,31 @@ _JUDGED_MODULES = _EXEC_MODULES | _NETWORK_MODULES | {"os", "sys", "builtins"}
 # leaves the builtin in place when the name is read as `$name`. A read that can only give the local is one of
 # `PythonAudit.local_reads`.
 NEVER_SHADOWED = (
-    _EXEC_BUILTINS | _REFLECTION_BUILTINS | _FILE_BUILTINS | _EXEC_MODULES | _NETWORK_MODULES | _MODULE_VALUES
-) - {"dir", "vars", "code", "http", "imp"}
+    _EXEC_BUILTINS
+    | _REFLECTION_BUILTINS
+    | _FILE_BUILTINS
+    | _EXEC_MODULES
+    | _NETWORK_MODULES
+    | _MODULE_VALUES
+    | CHEETAH_MODULE_GLOBALS.keys()
+) - {"dir", "vars", "code", "http", "imp", "time"}
+# The names of the frame locals the method Cheetah generates sets up before the template's code (the template object,
+# its search list, the transaction and the writer and filter of the output): what is done with one used as a value
+# is not followed.
+_CHEETAH_LOCALS = frozenset(("self", "SL", "trans", "write", "_filter", "KWS", "_dummyTrans"))
+# The globals of the module Galaxy evaluates output filters in (``galaxy.tools.execution_helpers``; a test of Galaxy's
+# tool actions pins them): a filter reads one of these where the job's parameters lack the name.
+FILTER_MODULE_NAMES = frozenset(
+    "logging log Optional consecutive_groups ToolExecutionCache filter_output on_text_for_names"
+    " on_text_for_numeric_ids on_text_for_dataset_and_collections".split()
+)
+# Methods of the template object that compile template code, and that read a file.
+_SELF_EXEC = frozenset(("compile", "subclass", "_compile"))
+# The template classes among the globals of a compiled template: read like the template object.
+_TEMPLATE_CLASSES = frozenset(("Template", "DynamicallyCompiledCheetahTemplate", "templateAPIClass"))
+_SELF_FILE = frozenset(("getFileContents",))
+_FRAME_DICT_NAMES = frozenset(name for name in dir({}) if not name.startswith("_"))
+_SELF_REFLECTION = frozenset(("searchList",))
 # Builtins the `site` module adds, which Python run without it lacks.
 _SITE_BUILTINS = frozenset("exit quit help copyright credits license".split())
 _REFLECTION_ATTRS = re.compile(
@@ -222,6 +248,40 @@ def _root_name(node: ast.AST) -> str | None:
             return None
 
 
+_NAME_MAPPER_FUNCTIONS = NAME_MAPPER | {"valueForName", "valueFromSearchList", "valueFromFrameOrSearchList"}
+
+
+def _generated_use(node: ast.Name, parents: dict[int, ast.AST]) -> bool:
+    """A use of a name of Cheetah's own code in a shape its generated code has: the receiver of an attribute, a
+    function called, the search list of a NameMapper call with a literal name, the filter or transaction it saves
+    to restore, and the template object given to a filter or error catcher it sets up or to `super`."""
+    parent = parents.get(id(node))
+    if isinstance(parent, ast.Attribute) and parent.value is node:
+        return True
+    if isinstance(parent, ast.Call):
+        if parent.func is node:
+            if node.id == "super":
+                # Bare `super()` gives the template object; Cheetah's own code names the class and the object.
+                return len(parent.args) == 2 and isinstance(parent.args[1], ast.Name) and parent.args[1].id == "self"
+            return node.id not in _CHEETAH_LOCALS or name_lookup(parent) is not None or node.id == "_filter"
+        func = parent.func
+        if isinstance(func, ast.Name) and func.id in NAME_MAPPER and parent.args and parent.args[0] is node:
+            return name_lookup(parent) is not None
+        if node.id == "self" and parent.args == [node] and not parent.keywords:
+            # `getattr(self._CHEETAH__filtersLib, filterName)(self)`, which `#filter` sets up.
+            if (
+                isinstance(func, ast.Call)
+                and isinstance(func.func, ast.Name)
+                and func.func.id == "getattr"
+                and func.args
+                and ast.unparse(func.args[0]) == "self._CHEETAH__filtersLib"
+            ):
+                return True
+    if isinstance(parent, ast.Assign) and parent.value is node and node.id == "_filter":
+        return all(isinstance(t, ast.Name) and t.id.startswith("_orig_filter") for t in parent.targets)
+    return False
+
+
 def _plain_name(node: ast.expr) -> bool:
     """A name with no attribute: a local, or a lookup of one in the namespace."""
     lookup = name_lookup(node)
@@ -260,6 +320,8 @@ class PythonAudit:
         self.members: set[str] = set()
         self.model = model
         self.assigned = assigned or set()
+        # The names the module or Python answer for when the namespace lacks them (see :meth:`is_input`).
+        self.answered: frozenset[str] = ANSWERED_NAMES
         # Local name -> dotted origin, from `import os as o` and `from os import system` of the module.
         self.aliases: dict[str, str] = {}
         # The dotted origins the imports in the code of methods bind each name to: `import os as o` binds "o" to "os".
@@ -294,6 +356,8 @@ class PythonAudit:
         )
 
     def template(self, template: CompiledTemplate) -> None:
+        bound = import_bindings(template.imports)
+        self.answered = ANSWERED_NAMES | (bound if bound is not None else TEMPLATE_NAMES)
         for imported in template.imports:
             self.import_(imported, template.template_line(imported))
         for method in [template.main, *template.helpers.values()]:
@@ -345,7 +409,7 @@ class PythonAudit:
             self.method_locals = method_locals(method)
             self.local_reads = local_reads(
                 method,
-                self.never_shadowed,
+                self.never_shadowed | template_object_names() | _FRAME_DICT_NAMES,
                 import_bindings(template.imports),
                 self.changing,
                 self.is_input,
@@ -428,6 +492,7 @@ class PythonAudit:
     def walk(self, tree: ast.AST, template: CompiledTemplate | None) -> None:
         line: int | None = None
         seen: set[int] = set()
+        parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
         for node in ast.walk(tree):
             self.note_names(node)
             if rewrite := self.rewrite(node):
@@ -440,6 +505,8 @@ class PythonAudit:
                 line = template.template_line(node) or line
             if isinstance(node, ast.Store) or id(node) in seen:
                 continue
+            if template is not None:
+                self.cheetah_value(node, parents, line)
             if template is not None and isinstance(node, ast.Lambda):
                 self.lambda_(node, line)
             if isinstance(node, ast.Call) and is_include(node.func):
@@ -499,6 +566,46 @@ class PythonAudit:
                     line,
                 )
 
+    def cheetah_value(self, node: ast.AST, parents: dict[int, ast.AST], line: int | None) -> None:
+        """Flag what the template reads of Cheetah's own machinery as a value: a frame local of the generated method
+        (the template object, its search list, the output filter), and NameMapper's functions, which read attributes
+        by a name they are given. Cheetah's generated code uses them in fixed shapes only (:func:`_generated_use`)."""
+        if (lookup := name_lookup(node, NAMESPACE_LOOKUPS)) and id(node) not in self.local_reads:
+            first = lookup[1].split(".")[0]
+            # `$self.x` is judged as what it reads of the template object; the transaction and the writer reach it
+            # only through `_` attributes.
+            if first in _CHEETAH_LOCALS - {"trans", "write", "KWS", "_dummyTrans"} and (
+                first != "self" or lookup[1] == "self"
+            ):
+                self.add(
+                    "template-reflection",
+                    HIGH,
+                    f"Uses `${first}` of Cheetah's own code as a value: what is read of it is not followed",
+                    f"${first}",
+                    line,
+                )
+            elif first in _NAME_MAPPER_FUNCTIONS:
+                self.add("template-reflection", HIGH, f"Uses `${first}`: reads attributes by name", f"${first}", line)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and not _generated_use(node, parents):
+            if node.id == "super":
+                self.add(
+                    "template-reflection",
+                    HIGH,
+                    "Uses `super`, which gives the template object: what is read of it is not followed",
+                    "super",
+                    line,
+                )
+            elif node.id in _CHEETAH_LOCALS - {"trans", "write", "KWS", "_dummyTrans"}:
+                self.add(
+                    "template-reflection",
+                    HIGH,
+                    f"Uses `{node.id}` of Cheetah's own code as a value: what is read of it is not followed",
+                    node.id,
+                    line,
+                )
+            elif node.id in _NAME_MAPPER_FUNCTIONS:
+                self.add("template-reflection", HIGH, f"Uses `{node.id}`: reads attributes by name", node.id, line)
+
     def unanalysed(self, message: str) -> None:
         note = f"{self.location}: {message}"
         if note not in self.report.unanalyzed:
@@ -514,13 +621,12 @@ class PythonAudit:
             return
         nested = {id(nested) for nested in nested_lambdas(node)}
         self.judged_lambdas.update(nested)
-        model = self.model
         reason = impurity(
             node,
             self.method_locals,
             self.imported,
             self.changing,
-            lambda name: model is not None and model.lookup(name) is not None,
+            self.is_input,
         )
         if reason is not None:
             self.add("template-lambda", HIGH, f"Uses a lambda the review does not follow: it {reason}", "lambda", line)
@@ -576,6 +682,15 @@ class PythonAudit:
             parts = lookup[1].split(".")
             if parts[0] in self.aliases:
                 return self.aliases[parts[0]].split(".") + parts[1:]
+            if id(node) not in self.local_reads:
+                # Before the namespace, Cheetah finds the frame's locals (Cheetah's own among them) and the attributes
+                # of their dict (which holds the template object), then those of the template object.
+                if parts[0] in _CHEETAH_LOCALS:
+                    return parts
+                if parts[0] in _FRAME_DICT_NAMES:
+                    return ["locals"] + parts
+                if parts[0] in template_object_names() and parts[0] not in self.members:
+                    return ["self"] + parts
             if id(node) in self.local_reads or self.is_template_name(parts[0]):
                 # A tool input or a template variable; only its attributes are of interest.
                 return ["$"] + parts[1:]
@@ -593,6 +708,14 @@ class PythonAudit:
             seen.add(id(current))
             attrs.append(current.attr)
             current = current.value
+        if (
+            isinstance(current, ast.Call)
+            and isinstance(current.func, ast.Name)
+            and current.func.id == "super"
+            and attrs
+        ):
+            # `super().x`: an attribute of the template object.
+            return ["self"] + attrs[::-1]
         if isinstance(current, ast.Name) and isinstance(current.ctx, ast.Load):
             seen.add(id(current))
             if current.id in self.aliases:
@@ -683,6 +806,8 @@ class PythonAudit:
         namespace: never the locals of the template."""
         parts = name.replace("$", "").split(".")
         root = parts[0]
+        if root in _SELF_EXEC | _SELF_FILE | _SELF_REFLECTION and root not in self.members:
+            return ["self"] + parts
         # A dict attribute is found on the #set global store; a #set global of a member may not have run yet.
         if (
             root in self.members
@@ -705,12 +830,18 @@ class PythonAudit:
 
     def is_input(self, name: str) -> bool:
         """Whether a lookup of the name that nothing before the namespace answers gives a tool input. Of a name the
-        module or Python also have (`$types`, `$str`), only an input at the top level is in the namespace."""
+        module or Python also have (`$types`, `$str`, a name the template imports), only an input at the top level
+        is in the namespace."""
         if self.model is None:
             return False
-        if name in TEMPLATE_NAMES:
-            return name in self.model.root.children
+        if name in self.answered:
+            return self.in_namespace(name)
         return self.model.lookup(name) is not None
+
+    def in_namespace(self, name: str) -> bool:
+        """Whether the namespace always holds a tool input of the name: one at the top level. Galaxy adds a nested
+        dataset input there by its bare name only for job records of old Galaxy releases."""
+        return self.model is not None and name in self.model.root.children
 
     def is_template_name(self, name: str) -> bool:
         if name in ("__app__", "__user__"):
@@ -718,11 +849,10 @@ class PythonAudit:
         if name in self.aliases:
             return False
         if name in self.never_shadowed:
-            # Only an input at the top level of the tool is always in the namespace.
-            return self.model is not None and name in self.model.root.children
+            return self.in_namespace(name)
         if name in self.assigned:
             return True
-        return self.model is not None and self.model.lookup(name) is not None
+        return self.is_input(name)
 
     def module_reach(self, chain: list[str], dotted: str, line: int | None) -> tuple[list[str], str | None]:
         """The chain re-rooted at the last module it reaches through attributes of modules (`os.path.os.system` is
@@ -863,8 +993,33 @@ class PythonAudit:
             self.add("template-app-access", MEDIUM, f"Reads the user object through `${dotted}`", dotted, line)
         elif root == INCLUDE or (root == "self" and first == INCLUDE):
             self.add_include(CRITICAL, "Calls the method of `#include` on a value", dotted, line)
+        elif root in ("SL", "_filter") and rest:
+            self.add(
+                "template-reflection",
+                HIGH,
+                f"Uses `{dotted}`: Cheetah's search list and output filter hold the template object",
+                dotted,
+                line,
+            )
+        elif root in _TEMPLATE_CLASSES:
+            if rest:
+                self.judge(["self", *rest], line)
+            else:
+                self.add(
+                    "template-reflection",
+                    HIGH,
+                    f"Uses the template class `{root}` as a value: what is read of it is not followed",
+                    dotted,
+                    line,
+                )
+        elif root == "self" and first in _SELF_EXEC:
+            self.add("template-exec", CRITICAL, f"Uses `{dotted}`: compiles template code that runs", dotted, line)
+        elif root == "self" and first in _SELF_FILE:
+            self.add("template-file-io", HIGH, f"Uses `{dotted}`: reads a file on the server", dotted, line)
+        elif root == "self" and first in _SELF_REFLECTION:
+            self.add("template-reflection", HIGH, f"Uses `{dotted}`: reaches the template's namespace", dotted, line)
         elif root == "self" and rest:
-            if first not in _GENERATED_SELF and first not in self.assigned:
+            if first not in _GENERATED_SELF and first not in self.members:
                 self.add("template-reflection", MEDIUM, f"Uses the template object through `{dotted}`", dotted, line)
         elif root == "trans" and first == "response":
             pass  # the writer Cheetah restores after `#capture`
@@ -1026,7 +1181,8 @@ def _outside_job_directory(path: str) -> bool:
 
 def _filter_locals(tool_source: ToolSource) -> frozenset[str]:
     """The names an output filter finds in its locals, never in the module or Python's builtins: the names of the
-    tool's inputs at the top level that are not those of builtins.
+    tool's inputs at the top level that are not those of builtins, nor of the globals of the module Galaxy evaluates
+    filters in (:data:`FILTER_MODULE_NAMES`).
 
     Galaxy evaluates a filter with the job's parameters as its locals (``eval(text, globals(), incoming)``). The
     state it runs a tool with holds every input at the top level; the state of a workflow step it lists outputs
@@ -1043,7 +1199,12 @@ def _filter_locals(tool_source: ToolSource) -> frozenset[str]:
             except ValueError:
                 continue
     return frozenset(
-        name for name in names if not name.startswith("_") and name not in vars(builtins) and name not in _SITE_BUILTINS
+        name
+        for name in names
+        if not name.startswith("_")
+        and name not in vars(builtins)
+        and name not in _SITE_BUILTINS
+        and name not in FILTER_MODULE_NAMES
     )
 
 

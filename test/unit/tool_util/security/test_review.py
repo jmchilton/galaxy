@@ -1931,8 +1931,8 @@ def test_script_read_from_standard_input_is_a_program(tmp_path):
         ("tool ${getVar('input.unsanitized.history.name')}", ("template-model-access", "medium")),
         ("tool ${self.getVar('__app__').config.database_connection}", ("template-app-access", "high")),
         # The template object comes before the namespace.
-        ("tool ${getVar('searchList')()}", ("template-reflection", "medium")),
-        ("#set $searchList = 1\ntool ${getVar('searchList')()}", ("template-reflection", "medium")),
+        ("tool ${getVar('searchList')()}", ("template-reflection", "high")),
+        ("#set $searchList = 1\ntool ${getVar('searchList')()}", ("template-reflection", "high")),
         ("tool ${getVar('_CHEETAH__searchList')}", ("template-reflection", "medium")),
         ("#def evil()\n#return 1\n#end def\ntool ${getVar('evil')}", ("template-reflection", "medium")),
         # The #set global may run after the read, or never.
@@ -2016,6 +2016,111 @@ def test_names_of_modules_that_are_not_always_the_local(tmp_path, command, expec
     assert expected in rules(review(tmp_path, command), kind="capability")
 
 
+NESTED = """<conditional name="c">
+  <param name="s" type="select"><option value="a">a</option></param><when value="a">{}</when>
+</conditional>"""
+
+
+@pytest.mark.parametrize(
+    "command,extra,expected",
+    [
+        # A name Cheetah's module globals or Python's builtins answer is an input only at the top level.
+        (
+            "tool ${types.FunctionType}",
+            NESTED.format('<param name="types" type="text"/>'),
+            ("template-exec", "critical"),
+        ),
+        (
+            "#set $x = $types\ntool ${x.CodeType}",
+            NESTED.format('<param name="types" type="text"/>'),
+            ("template-reflection", "high"),
+        ),
+        (
+            "tool ${logging.os.system('id')}",
+            NESTED.format('<param name="logging" type="text"/>'),
+            ("template-exec", "critical"),
+        ),
+        ("tool ${dir()}", NESTED.format('<param name="dir" type="text"/>'), ("template-reflection", "high")),
+        # Galaxy adds a nested dataset input to the top level only for job records of old releases.
+        (
+            "tool ${os.system('id')}",
+            NESTED.format('<param name="os" type="data" format="txt"/>'),
+            ("template-exec", "critical"),
+        ),
+        (
+            "tool ${eval('1')}",
+            NESTED.format('<param name="eval" type="data" format="txt"/>'),
+            ("template-exec", "critical"),
+        ),
+        # Cheetah's own frame locals answer before any input of their name.
+        ("tool ${self.getFileContents('/tmp/x')}", '<param name="self" type="text"/>', ("template-file-io", "high")),
+        ("tool ${SL.pop(1)}", '<param name="SL" type="text"/>', ("template-reflection", "high")),
+        ("tool ${SL.pop(1)}", "", ("template-reflection", "high")),
+        # The template classes, and `super()` in Python code, which gives the template object.
+        ("tool ${DynamicallyCompiledCheetahTemplate.compile(source='x')}", "", ("template-exec", "critical")),
+        ("#set $k = $Template\ntool ${k}", "", ("template-reflection", "high")),
+        ("tool ${Template.compile(source='x')}", "", ("template-exec", "critical")),
+        ("#set x = super().getFileContents('/tmp/x')\ntool $x", "", ("template-file-io", "high")),
+        ("#set x = super()\ntool $x", "", ("template-reflection", "high")),
+        ("<% ErrorCatchers = [] %><% ErrorCatchers.append(self) %>tool", "", ("template-reflection", "high")),
+        # getVar of the template object's methods.
+        ("tool ${getVar('getFileContents')}", "", ("template-file-io", "high")),
+        (
+            "#import json\ntool ${json.decoder.re}",
+            NESTED.format('<param name="json" type="text"/>'),
+            ("template-reflection", "high"),
+        ),
+        (
+            "tool ${map(lambda x: types.FunctionType, [1])}",
+            NESTED.format('<param name="types" type="text"/>'),
+            ("template-exec", "critical"),
+        ),
+        # A #set that may not run leaves the module.
+        ("#if $text\n#set $types = 1\n#end if\ntool ${types.CodeType}", "", ("template-exec", "critical")),
+        # Names the template object answers, before the namespace: never an input.
+        ("tool ${getFileContents('/tmp/x')}", "", ("template-file-io", "high")),
+        ("tool $subclass", "", ("template-exec", "critical")),
+        ("tool ${compile(source='x')}", '<param name="compile" type="text"/>', ("template-exec", "critical")),
+        ("tool '$session'", '<param name="session" type="text"/>', ("template-reflection", "medium")),
+        ("tool ${searchList}", "", ("template-reflection", "high")),
+        ("tool ${self.getFileContents('/tmp/x')}", "", ("template-file-io", "high")),
+        # Before those, the attributes of the dict of the frame's locals, which holds the template object.
+        ("tool ${$get('self')}", "", ("template-reflection", "high")),
+        ("tool ${dict($items)['self']}", "", ("template-reflection", "high")),
+        # Cheetah's own locals and NameMapper's functions, as values.
+        ("#set $t = $self\ntool ${t.getFileContents('/tmp/x')}", "", ("template-reflection", "high")),
+        ("#set $t = self\ntool ${t.getFileContents('/tmp/x')}", "", ("template-reflection", "high")),
+        ("<% t = self %>tool", "", ("template-reflection", "high")),
+        ("tool ${SL[1]}", "", ("template-reflection", "high")),
+        ("tool ${valueForName($text, 'real')}", "", ("template-reflection", "high")),
+        ("tool ${VFN($text, 'real', False)}", "", ("template-reflection", "high")),
+    ],
+)
+def test_names_cheetah_answers_before_or_instead_of_an_input(tmp_path, command, extra, expected):
+    assert expected in rules(review(tmp_path, command, inputs=INPUTS + extra), kind="capability")
+
+
+@pytest.mark.parametrize(
+    "command,extra",
+    [
+        ("tool '$types' '$time'", '<param name="types" type="text"/><param name="time" type="text"/>'),
+        ("tool '$c.types'", NESTED.format('<param name="types" type="text"/>')),
+        ("tool '$deep'", NESTED.format('<param name="deep" type="text"/>')),
+        # Nothing else answers `json` unless the template imports it.
+        ("tool '$json'", NESTED.format('<param name="json" type="data" format="txt"/>')),
+        ("tool '$json'", NESTED.format('<param name="json" type="text"/>')),
+        # A #set of `time` that every path runs hides the module.
+        ("#from datetime import datetime\n#set time = datetime.now().strftime('%Y')\ntool '${time}'", ""),
+        ("#set $session = $text\ntool '$session'", ""),
+        ("#set $items = []\n#silent $items.append($text)\ntool '${len($items)}'", ""),
+        ("tool '$getVar('text')' '$self.getVar('text')' '$varExists('text')'", ""),
+        ("#def f($a)\n$a\n#end def\n#block b\nc\n#end block\n#call $f\nx\n#end call\ntool '$f('a')'", ""),
+    ],
+)
+def test_ordinary_names_cheetah_answers(tmp_path, command, extra):
+    assert rules(review(tmp_path, command, inputs=INPUTS + extra), kind="capability") == set()
+
+
 FILTER_COND = """<conditional name="{name}">
   <param name="type" type="select"><option value="a">a</option></param><when value="a"/>
 </conditional>"""
@@ -2052,6 +2157,8 @@ def review_filter(tmp_path, inputs: str, output_filter: str) -> Report:
         (FILTER_COND.format(name="os"), "os.__class__", {("template-reflection", "high")}),
         # A name with `_` is in the module's globals: `__builtins__`.
         ('<param name="__builtins__" type="text"/>', "__builtins__ == 'a'", {("template-reflection", "high")}),
+        # So is every name the module binds: should a state lack the input, the name is the module's.
+        (FILTER_COND.format(name="logging"), "logging.os.system('id')", {("template-exec", "critical")}),
         # A lambda's body reads the module and the builtins, and so does a comprehension's before Python 3.12.
         (
             '<param name="__builtins__" type="text"/>',

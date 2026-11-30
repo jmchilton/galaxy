@@ -3,7 +3,7 @@
     <command><![CDATA[
 #import subprocess
 echo '$word' > '$out';
-echo '$searchList' > /dev/null
+echo '$currentTime' > /dev/null
     ]]></command>
     <inputs>
         <param name="word" type="text"/>
