@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
 import os
+import types
+from collections.abc import Mapping
 
 import pytest
 from Cheetah.Template import Template
@@ -11,6 +14,12 @@ from galaxy.tool_util.parser.factory import get_tool_source
 from galaxy.tool_util.security import (
     Report,
     review_tool_source,
+)
+from galaxy.tool_util.security.capabilities import (
+    _HARMLESS_MODULES,
+    _HARMLESS_SUBMODULES,
+    CHEETAH_MODULE_GLOBALS,
+    root_module,
 )
 from galaxy.tool_util.security.charsets import (
     DASH_WORD,
@@ -35,6 +44,7 @@ from galaxy.tool_util.security.report import (
 )
 from galaxy.tool_util.security.template import (
     compile_template,
+    compiled_module,
     CompileTimeExecution,
 )
 from galaxy.tool_util.security.validators import (
@@ -860,6 +870,121 @@ def test_pipe_to_shell_when_the_shell_runs_its_input(tmp_path, shell, runs_input
 )
 def test_ordinary_templates_have_no_capability_findings(tmp_path, command):
     assert rules(review(tmp_path, command), kind="capability") == set()
+
+
+@pytest.mark.parametrize(
+    "command,expected",
+    [
+        # posixpath, shlex, re and logging hold modules among their attributes: read as those modules.
+        ("tool $os.path.os.system('id')", ("template-exec", "critical")),
+        ("tool ${os.path.sys.modules}", ("template-reflection", "high")),
+        ("#import shlex\ntool $shlex.os.system('id')", ("template-exec", "critical")),
+        ("#import re\ntool ${re.enum.sys.modules}", ("template-reflection", "high")),
+        ("tool $logging.os.system('id')", ("template-exec", "critical")),
+        ("#from os import path as p\ntool $p.os.system('id')", ("template-exec", "critical")),
+        ("#from shlex import os\ntool ${os.system('id')}", ("template-exec", "critical")),
+        # One that the rules for a chain's root do not judge reads as an import of it.
+        ("tool ${os.path.genericpath.commonprefix([])}", ("template-import", "medium")),
+        # An attribute that starts with `_`, of a module or of what it holds.
+        ("#import random\ntool $random._os.system('id')", ("template-exec", "critical")),
+        ("#import random\ntool $random._inst", ("template-reflection", "high")),
+        ("#from random import _os\ntool", ("template-reflection", "high")),
+        ("tool ${os.path.join.__defaults__}", ("template-reflection", "high")),
+        # A module used as a value: what is read of it later is not followed.
+        ("#set $p = $os.path\ntool ${p.os.system('id')}", ("template-reflection", "high")),
+        ("#import json\n#set $j = $json\ntool $j", ("template-reflection", "high")),
+        ("#import json\n#set $d = json.decoder\ntool $d", ("template-reflection", "high")),
+        ("tool $ErrorCatchers.time", ("template-reflection", "high")),
+        # A name the module lacks in this Python (`datetime.sys` until 3.12): what it is elsewhere is not known.
+        ("#import datetime\ntool ${datetime.sys.modules}", ("template-reflection", "high")),
+        # What the modules reached can do.
+        ("#import re\ntool ${re.enum.bltns.eval('1')}", ("template-exec", "critical")),
+        ("#import json\ntool ${json.codecs.open('/tmp/x')}", ("template-file-io", "high")),
+        ("#import gzip\ntool $gzip.os.system('id')", ("template-exec", "critical")),
+        ("#import json.tool\ntool", ("template-import", "medium")),
+        ("tool ${types.CodeType}", ("template-exec", "critical")),
+        ("tool ${logging.FileHandler('/tmp/x')}", ("template-file-io", "medium")),
+        ("tool $builtin.open('/tmp/x')", ("template-file-io", "high")),
+        # Attributes read by name.
+        ("#import string\ntool ${string.Formatter().get_field('0.real', [1], {})}", ("template-reflection", "high")),
+        (
+            "#from string import Formatter\ntool ${Formatter().vformat('{0.real}', [1], {})}",
+            ("template-reflection", "high"),
+        ),
+        ("#from os import *\ntool ${system('id')}", ("template-exec", "critical")),
+    ],
+)
+def test_attributes_of_modules_that_are_modules(tmp_path, command, expected):
+    assert expected in rules(review(tmp_path, command), kind="capability")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "#import os\ntool '${os.path.join('a', 'b')}' '${os.path.basename(str($input))}' '${os.sep}'",
+        "tool '$os.path.splitext($input.element_identifier)[0]'",
+        "#from os import path\ntool '${path.join('a', 'b')}'",
+        "#from os.path import basename\ntool '${basename(str($input))}'",
+        "#import json\ntool '${json.dumps($text)}' '${json.loads('[1]')[0]}'",
+        "#import re\ntool '${re.sub('[^a-z]', '_', str($text))}' '${re.compile('a').pattern}'",
+        "#import string\ntool '${string.ascii_letters}'",
+        "#import collections\n#set $c = collections.OrderedDict()\ntool '${len($c)}'",
+        "#import json\ntool '${json.decoder.JSONDecodeError}'",
+        "#from math import *\ntool '${sqrt(4)}' '${pi}'",
+        "#from os.path import *\ntool '${join('a', 'b')}'",
+        "#from string import *\ntool '$ascii_letters'",
+    ],
+)
+def test_ordinary_uses_of_modules_are_not_reported(tmp_path, command):
+    assert rules(review(tmp_path, command), kind="capability") == set()
+
+
+def test_names_an_expression_binds_are_its_own(tmp_path):
+    inputs = """<param name="p" type="text"><validator type="expression">all(c.isdigit() for token in value.split(',')
+        for c in token.strip(' ')) and (lambda string: string.strip())(value)</validator></param>"""
+    assert rules(review(tmp_path, "tool '$p'", inputs=inputs), kind="capability") == set()
+
+
+def test_module_globals_of_a_compiled_template_are_known():
+    """Each module among the globals of the module Cheetah compiles a template to is one the review reads the
+    attributes of, by the name a template reads it as."""
+    namespace: dict = {}
+    exec(compile(compiled_module("x"), "template", "exec"), namespace)
+    modules = {name: value.__name__ for name, value in namespace.items() if isinstance(value, types.ModuleType)}
+    assert modules == CHEETAH_MODULE_GLOBALS
+
+
+def test_what_modules_hold_reaches_no_module_by_a_public_name():
+    """Past the last module of a chain the review reads no further: no function, class or value that a module of
+    :func:`root_module` holds under a name that does not start with `_`, or a harmless module these reach holds,
+    reaches a module through such names or through the keys of a dict (which a `$a.b` lookup reads too)."""
+    found = []
+    modules = [root_module(name) for name in sorted(CHEETAH_MODULE_GLOBALS.keys() - {"sys"} | _HARMLESS_MODULES)]
+    modules += [importlib.import_module(name) for name in sorted(_HARMLESS_SUBMODULES)]
+    for module in modules:
+        assert module is not None
+        todo = [(f"{module.__name__}.{key}", value) for key, value in vars(module).items() if not key.startswith("_")]
+        seen: set[int] = set()
+        while todo:
+            path, value = todo.pop()
+            if isinstance(value, types.ModuleType) or id(value) in seen or path.count(".") > 6:
+                continue
+            seen.add(id(value))
+            children = []
+            for key in dir(value):
+                if not key.startswith("_"):
+                    try:
+                        children.append((key, getattr(value, key)))
+                    except Exception:
+                        continue
+            if isinstance(value, Mapping):
+                children += [(key, item) for key, item in value.items() if isinstance(key, str) and key.isidentifier()]
+            for key, child in children:
+                if isinstance(child, types.ModuleType):
+                    found.append(f"{path}.{key}")
+                else:
+                    todo.append((f"{path}.{key}", child))
+    assert found == []
 
 
 def test_tool_declarations(tmp_path):

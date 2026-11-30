@@ -16,11 +16,15 @@ from __future__ import annotations
 
 import ast
 import builtins
+import importlib
+import importlib.util
 import re
+import sys
 import warnings
 from functools import (
     partial,
 )
+from types import ModuleType
 from typing import (
     Any,
     Callable,
@@ -75,6 +79,7 @@ from .template import (
 )
 
 SERVER = "runs in the Galaxy server process"
+_MISSING = object()
 
 # Modules a template may import without a finding: they compute, they do not act.
 _HARMLESS_MODULES = frozenset(
@@ -90,6 +95,10 @@ _NETWORK_MODULES = frozenset(
 _STATE_MODULES = frozenset(
     "pickle cPickle marshal shelve shutil tempfile glob pathlib sys builtins __builtin__ gc inspect".split()
 )
+# Modules that open, read or write files by name.
+_FILE_MODULES = frozenset("io codecs linecache tokenize fileinput".split())
+# Of the packages a template may import, the submodules the package itself loads that are as harmless as it.
+_HARMLESS_SUBMODULES = frozenset("json.decoder json.encoder json.scanner collections.abc".split())
 
 _OS_EXEC = re.compile(r"^(system|popen\w*|exec\w*|spawn\w*|fork\w*|kill\w*|posix_spawn\w*|startfile)$")
 _OS_ENV = frozenset(("environ", "environb", "getenv", "getenvb"))
@@ -106,6 +115,20 @@ _GENERATED_SELF = frozenset(("_CHEETAH__globalSetVars", "_CHEETAH__isBuffering",
 # Modules that act when passed around as a value (`#set $o = $os`): the call on them cannot be followed.
 _MODULE_VALUES = frozenset(("os", "sys", "builtins", "__builtins__", "builtin"))
 _GENERATED_NAMES = frozenset(("trans", "SL", "KWS", "write", "_filter", "_dummyTrans", "Template", "types"))
+# The modules among the globals of the module Cheetah compiles a template to, by the name a template reads each as.
+CHEETAH_MODULE_GLOBALS = {
+    "os": "os",
+    "sys": "sys",
+    "time": "time",
+    "types": "types",
+    "builtin": "builtins",
+    "logging": "logging",
+    "Filters": "Cheetah.Filters",
+    "ErrorCatchers": "Cheetah.ErrorCatchers",
+}
+# Modules the rules for the root of a chain judge (`os.system`, `sys.modules`, `subprocess.call`): one reached through
+# attributes of another needs no finding of its own.
+_JUDGED_MODULES = _EXEC_MODULES | _NETWORK_MODULES | {"os", "sys", "builtins"}
 # Names a `#set` or a loop variable does not hide by itself: an assignment the template never runs (`#if False`)
 # leaves the builtin in place when the name is read as `$name`. A read that can only give the local is one of
 # `PythonAudit.local_reads`.
@@ -131,6 +154,51 @@ _VFN = frozenset(("VFN",))
 _GETATTR = frozenset(("getattr",))
 # Codecs whose decode() keeps the characters of the text that encode() was given.
 _KEEPING_CODECS = frozenset(("utf-8", "utf8", "utf_8", "ascii"))
+
+
+def root_module(name: str) -> ModuleType | None:
+    """The module a chain rooted at ``name`` starts at, where the review reads the attributes of that module: one a
+    template may import without a finding, or one of the module globals of a compiled template. Either is loaded
+    in any Python that runs Galaxy, and is the module a template reads by that name unless something hides it."""
+    if name in CHEETAH_MODULE_GLOBALS:
+        return importlib.import_module(CHEETAH_MODULE_GLOBALS[name])
+    if name in _HARMLESS_MODULES:
+        return importlib.import_module(name)
+    # Another module of Python's own that this process has loaded: never imported here, so the review runs nothing.
+    if name in getattr(sys, "stdlib_module_names", ()):
+        return sys.modules.get(name)
+    return None
+
+
+def _is_harmless_module(name: str) -> bool:
+    return name in _HARMLESS_MODULES or name in _HARMLESS_SUBMODULES
+
+
+def _import_finding(module: str) -> tuple[str, str, str] | None:
+    """The rule, severity and reason of a finding for importing ``module``; None for a module a template may import."""
+    root = module.split(".")[0]
+    if _is_harmless_module(module):
+        return None
+    if root in _EXEC_MODULES or module == "logging.config":
+        return "template-exec", CRITICAL, "which can start processes or load code"
+    if root in _NETWORK_MODULES or module == "logging.handlers":
+        return "template-network", HIGH, "which can open network connections"
+    if root in _STATE_MODULES:
+        return "template-import", HIGH, "which can read or change server state"
+    if root in _FILE_MODULES:
+        return "template-file-io", HIGH, "which can read or write files"
+    return "template-import", MEDIUM, ""
+
+
+def _submodule(package: ModuleType, name: str) -> str | None:
+    """The full name of the submodule ``name`` of ``package`` that is not loaded, None if it has none of that name."""
+    if not hasattr(package, "__path__") or not name.isidentifier():
+        return None
+    full = f"{package.__name__}.{name}"
+    try:
+        return full if importlib.util.find_spec(full) is not None else None
+    except (ImportError, ValueError):
+        return None
 
 
 def _plain_name(node: ast.expr) -> bool:
@@ -269,6 +337,11 @@ class PythonAudit:
                 tree = ast.parse(source.strip(), mode="eval")
         except SyntaxError:
             return
+        # The names its comprehensions and lambdas bind are their own.
+        self.assigned.update(
+            node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+        )
+        self.assigned.update(node.arg for node in ast.walk(tree) if isinstance(node, ast.arg))
         if self.eval_locals:
             self.local_reads = {
                 id(node)
@@ -286,31 +359,21 @@ class PythonAudit:
         )
         text = ast.unparse(node)
         for alias in node.names if isinstance(node, (ast.Import, ast.ImportFrom)) else []:
-            if isinstance(node, ast.ImportFrom):
+            if isinstance(node, ast.ImportFrom) and alias.name == "*" and (star := root_module(node.module or "")):
+                # Each name it binds, of `__all__` or else public, is judged where the template uses it.
+                for name in getattr(star, "__all__", None) or [n for n in vars(star) if not n.startswith("_")]:
+                    self.aliases[name] = f"{node.module}.{name}"
+            elif isinstance(node, ast.ImportFrom):
                 origin = f"{node.module or ''}.{alias.name}"
                 self.aliases[alias.asname or alias.name] = origin
                 # `from os import system` is a use of os.system.
-                self.judge(origin.split("."), line)
+                self.judge(origin.split("."), line, imported=True)
             elif alias.asname:
                 self.aliases[alias.asname] = alias.name
         for module in modules:
-            root = module.split(".")[0]
-            if module in _HARMLESS_MODULES or root in _HARMLESS_MODULES:
-                continue
-            if root in _EXEC_MODULES:
-                self.add(
-                    "template-exec", CRITICAL, f"Imports `{module}`, which can start processes or load code", text, line
-                )
-            elif root in _NETWORK_MODULES:
-                self.add(
-                    "template-network", HIGH, f"Imports `{module}`, which can open network connections", text, line
-                )
-            elif root in _STATE_MODULES:
-                self.add(
-                    "template-import", HIGH, f"Imports `{module}`, which can read or change server state", text, line
-                )
-            else:
-                self.add("template-import", MEDIUM, f"Imports `{module}`", text, line)
+            if found := _import_finding(module):
+                rule, severity, reason = found
+                self.add(rule, severity, f"Imports `{module}`{', ' + reason if reason else ''}", text, line)
 
     def walk(self, tree: ast.AST, template: CompiledTemplate | None) -> None:
         line: int | None = None
@@ -560,11 +623,84 @@ class PythonAudit:
             return True
         return self.model is not None and self.model.lookup(name) is not None
 
-    def judge(self, chain: list[str], line: int | None) -> None:
-        root, rest = chain[0], chain[1:]
+    def module_reach(self, chain: list[str], dotted: str, line: int | None) -> tuple[list[str], str | None]:
+        """The chain re-rooted at the last module it reaches through attributes of modules (`os.path.os.system` is
+        `os.system`), and the name of the module it ends at, if it does.
+
+        The attributes are those of the modules of the Python the review runs in, read from their dicts. A module
+        reached that the rules for the root of a chain do not judge reads as an import of it. Flagged: an attribute
+        that starts with `_`, a submodule the review did not load read further, and a module that answers for names
+        it lacks. Past the last module the chain reads attributes of a function, a class or a value, none of which
+        is a module or reaches one by a name that does not start with `_` (a test pins this for the modules of
+        :func:`root_module`)."""
+        module = root_module(chain[0])
+        if module is None:
+            return chain, None
+        root, rest = [chain[0]], chain[1:]
+        if any(part.startswith("_") for part in rest):
+            self.add(
+                "template-reflection",
+                HIGH,
+                f"Reaches `{dotted}`: an attribute that starts with `_` of a module or of what it holds",
+                dotted,
+                line,
+            )
+        for i, part in enumerate(rest):
+            value = vars(module).get(part, _MISSING)
+            if value is _MISSING:
+                unloaded = _submodule(module, part)
+                if unloaded is None:
+                    # Python's own modules differ between versions (`datetime.sys` until 3.12), and a module can
+                    # answer for names it lacks.
+                    self.add(
+                        "template-reflection",
+                        HIGH,
+                        f"Reaches `{dotted}`: what `{part}` is of the `{module.__name__}` module, which lacks it in the "
+                        "Python the review runs in, was not checked",
+                        dotted,
+                        line,
+                    )
+                    return root + rest[i:], None
+                self.reached(unloaded, dotted, line)
+                if rest[i + 1 :]:
+                    self.add(
+                        "template-reflection",
+                        HIGH,
+                        f"Reaches `{dotted}`: the attributes of `{unloaded}`, a module the review did not load, were "
+                        "not checked",
+                        dotted,
+                        line,
+                    )
+                    return unloaded.split(".") + rest[i + 1 :], None
+                return unloaded.split("."), unloaded
+            if not isinstance(value, ModuleType):
+                return root + rest[i:], None
+            module = value
+            root = module.__name__.split(".")
+            self.reached(module.__name__, dotted, line)
+        return root, module.__name__
+
+    def reached(self, module: str, dotted: str, line: int | None) -> None:
+        """A module a chain reaches through an attribute of another, which reads as an import of it."""
+        if module.split(".")[0] in _JUDGED_MODULES:
+            return
+        if found := _import_finding(module):
+            rule, severity, reason = found
+            self.add(
+                rule, severity, f"Reaches `{module}` through `{dotted}`{', ' + reason if reason else ''}", dotted, line
+            )
+
+    def judge(self, chain: list[str], line: int | None, imported: bool = False) -> None:
+        """Flag what a chain reaches; ``imported``: it is what a ``from ... import`` binds, not a use of it."""
         dotted = ".".join(chain).replace("$.", "$")
+        read = chain[1:]
+        chain, ends_at = self.module_reach(chain, dotted, line)
+        root, rest = chain[0], chain[1:]
         first = rest[0] if rest else ""
-        if root in _MODULE_VALUES and not rest:
+        # A module a `from ... import` binds is judged where the template uses the name.
+        if imported and ends_at is not None:
+            pass
+        elif root in _MODULE_VALUES and not rest:
             self.add(
                 "template-reflection",
                 HIGH,
@@ -572,8 +708,22 @@ class PythonAudit:
                 dotted,
                 line,
             )
-        elif root == "operator" and first in ("attrgetter", "methodcaller"):
+        elif ends_at is not None:
+            self.add(
+                "template-reflection",
+                HIGH,
+                f"Uses the `{ends_at}` module as a value through `{dotted}`: what is read of it cannot be followed",
+                dotted,
+                line,
+            )
+        if (root == "operator" and first in ("attrgetter", "methodcaller")) or (
+            root == "string" and first == "Formatter"
+        ):
             self.add("template-reflection", HIGH, f"Uses `{dotted}`: can reach any attribute by name", dotted, line)
+        elif root == "types" and first in ("CodeType", "FunctionType", "LambdaType"):
+            self.add("template-exec", CRITICAL, f"Uses `{dotted}`: builds code that runs", dotted, line)
+        elif root == "logging" and rest:
+            self.add("template-file-io", MEDIUM, f"Uses `{dotted}`: writes the server's logs or files", dotted, line)
         elif root == "os" and rest:
             if _OS_EXEC.match(first):
                 self.add("template-exec", CRITICAL, f"Calls `{dotted}`: starts a process", dotted, line)
@@ -593,6 +743,9 @@ class PythonAudit:
             self.add("template-file-io", HIGH, f"Uses `{root}()`: reads or writes files on the server", dotted, line)
         elif root in _REFLECTION_BUILTINS:
             self.add("template-reflection", HIGH, f"Uses `{root}`: can reach any Python object", dotted, line)
+            if root in ("builtins", "builtin", "__builtins__") and rest:
+                # `builtins.eval` is `eval`.
+                self.judge(rest, line)
         elif root == "sys":
             self.add("template-reflection", HIGH, f"Uses `{dotted}`: reaches interpreter state", dotted, line)
         elif root == "__app__" and tuple(rest) in _HARMLESS_APP_READS:
@@ -618,7 +771,7 @@ class PythonAudit:
             self.add("template-reflection", MEDIUM, f"Uses Cheetah internals through `{dotted}`", dotted, line)
         elif root == "time" and first == "sleep":
             self.add("template-file-io", MEDIUM, "Calls `time.sleep`: blocks a job handler", dotted, line)
-        for part in rest:
+        for part in read:
             if _REFLECTION_ATTRS.match(part):
                 self.add("template-reflection", HIGH, f"Reaches Python internals through `{dotted}`", dotted, line)
                 break
