@@ -1,7 +1,9 @@
 """Lambdas of a template that the review can read as functions of their arguments, and changes in place it cannot follow.
 
 The analysis evaluates the body of a lambda once, where the lambda is made, and a call of it gives that value
-joined with what the call passes (:class:`~.interp.TemplateAnalysis`). That is what a call renders only when the
+joined with what the call passes (:class:`~.interp.TemplateAnalysis`); a pure lambda whose body is only a literal
+``re.sub`` of its one argument gives that argument with the substitution made
+(:class:`~.interp.ArgumentSubstitution`). That is what a call renders only when the
 body cannot read anything that changes between the lambda and its call, nor change anything itself. Such a lambda
 is pure. Its body reads only:
 

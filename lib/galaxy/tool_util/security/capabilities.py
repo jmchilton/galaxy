@@ -186,6 +186,8 @@ class PythonAudit:
         # The `$` names whose value can change before a lambda's call: #set global values, members.
         self.changing: frozenset[str] = frozenset()
         self.judged_lambdas: set[int] = set()
+        # The lambdas (by id) the review reads as functions of their arguments, nested ones included.
+        self.pure_lambdas: set[int] = set()
 
     def add(self, rule: str, severity: str, message: str, expr: str, line: int | None = None) -> None:
         self.report.add(
@@ -373,7 +375,8 @@ class PythonAudit:
         """A lambda of the template, judged with the lambdas in its body: pure, or code the review does not follow."""
         if id(node) in self.judged_lambdas:
             return
-        self.judged_lambdas.update(id(nested) for nested in nested_lambdas(node))
+        nested = {id(nested) for nested in nested_lambdas(node)}
+        self.judged_lambdas.update(nested)
         model = self.model
         reason = impurity(
             node,
@@ -385,6 +388,8 @@ class PythonAudit:
         if reason is not None:
             self.add("template-lambda", HIGH, f"Uses a lambda the review does not follow: it {reason}", "lambda", line)
             self.unanalysed("what a lambda does was not analysed")
+        else:
+            self.pure_lambdas.update(nested | {id(node)})
 
     def include(self, call: ast.Call, line: int | None) -> None:
         """An ``#include``: a file, or text with ``source=``, that Cheetah reads in as template code (``raw``: text)."""

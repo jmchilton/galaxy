@@ -1,0 +1,13 @@
+<tool id="spec_identifiers_cleaned_by_lambda_with_param_pattern" name="identifiers cleaned by a lambda with a pattern the user gives" version="1.0" profile="24.0">
+    <description>cleans element identifiers in a mapped lambda with a pattern from a text param</description>
+    <command><![CDATA[#import re
+#set $labels = '\'' + '\',\''.join(map(lambda x: re.sub(str($pattern), '_', x), $groups.keys())) + '\''
+echo $labels > '$out']]></command>
+    <inputs>
+        <param name="groups" type="data_collection" collection_type="list" format="txt"/>
+        <param name="pattern" type="text" value="[^\w\-]"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

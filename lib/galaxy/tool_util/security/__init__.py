@@ -229,7 +229,9 @@ def _analyse(
     names[location] = (audit.names, audit.job_parameter_names())
     for name in sorted(unresolved_names(template, model, audit.assigned | audit.stored_keys, audit.namespace_reads)):
         report.unanalyzed.append(f"{location}: ${name} is not a tool input, its value was not followed")
-    analysis = TemplateAnalysis(model, template, report, location, language, audit.literal_rewrites, sandbox)
+    analysis = TemplateAnalysis(
+        model, template, report, location, language, audit.literal_rewrites, sandbox, audit.pure_lambdas
+    )
     try:
         analysis.run()
     except RecursionError:

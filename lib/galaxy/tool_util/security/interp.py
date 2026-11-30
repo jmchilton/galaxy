@@ -732,6 +732,26 @@ def _number(value: AV, function: str) -> AV:
     return AV(chars=chars, sources=text.sources, whole=text.whole, lead=chars, words=chars)
 
 
+@dataclasses.dataclass(frozen=True)
+class ArgumentSubstitution:
+    """How a call of a pure lambda ``lambda x: re.sub('<pattern>', '<text>', x)`` reads: what it gives is its one
+    argument with the substitution made, as the same call outside a lambda gives it
+    (:meth:`TemplateAnalysis._argument_substitution`). Called in any other way (no argument, more than one,
+    keywords), it gives its body joined with its arguments, as any lambda does (:func:`~.values.joins_arguments`)."""
+
+    # The analysis that judges the call, as it judges the call where it is written: every bound value of the lambda
+    # refers back to it.
+    analysis: TemplateAnalysis
+    call: ast.Call
+    # The literal replacement as the analysis reads it, which the call gives.
+    replacement: AV = dataclasses.field(compare=False)
+
+    def __call__(self, receiver: AV, args: list[AV], keywords: list[AV], nodes: list[ast.expr]) -> AV:
+        if len(args) != 1 or keywords:
+            return joins_arguments(receiver, args, keywords, nodes)
+        return join(receiver, self.analysis.substitute(self.call, self.replacement, stringify(args[0])))
+
+
 class TemplateAnalysis:
     def __init__(
         self,
@@ -742,8 +762,10 @@ class TemplateAnalysis:
         language: str = "shell",
         literal_rewrites: dict[int, str] | None = None,
         sandbox: bool = False,
+        pure_lambdas: set[int] | None = None,
     ):
-        """``sandbox``: the template is a sed program that only a sed under --sandbox runs."""
+        """``sandbox``: the template is a sed program that only a sed under --sandbox runs. ``pure_lambdas``: the
+        lambdas (by id) PythonAudit reads as functions of their arguments."""
         self.model = model
         self.template = template
         self.report = report
@@ -753,6 +775,7 @@ class TemplateAnalysis:
         # Calls (by id) of rewrites with literal text, see PythonAudit: a call this analysis does not
         # judge per job on every visit is a rewrite like any other.
         self.literal_rewrites = literal_rewrites or {}
+        self.pure_lambdas = pure_lambdas or set()
         self._judged: set[int] = set()
         self._not_judged: set[int] = set()
         # A shell script keeps its lines; Galaxy writes the command on one line.
@@ -2200,12 +2223,13 @@ class TemplateAnalysis:
             for name in names:
                 inner.assign(name, defaults.get(name, CLEAN))
             body = self.ev(node.body, inner)
+            substitution = self._argument_substitution(node, inner)
             # A lambda that gives a lambda gives something to call.
             body = body if body.bound is not None else contents(body)
             # What a call does to the method's locals, as if it ran here, as far as it does not depend
             # on the arguments. A walrus in the body binds in the lambda's own frame.
             env.rejoin(inner, set(names) | _walrus_targets(node.body))
-            return AV(bound=(body, joins_arguments))
+            return AV(bound=(body, substitution or joins_arguments))
         if isinstance(node, ast.NamedExpr):
             value = self.ev(node.value, env)
             self.bind(node.target, value, env)
@@ -2487,6 +2511,38 @@ class TemplateAnalysis:
                 return True
         return False
 
+    def _argument_substitution(self, node: ast.Lambda, inner: Env) -> ArgumentSubstitution | None:
+        """The substitution a pure lambda makes in its one argument: ``lambda x: re.sub('<pattern>', '<text>', x)``,
+        with ``str(x)`` as well, where both are literals, as the same call outside a lambda judges them. None for
+        any other lambda: a call of it gives its body joined with its arguments.
+
+        ``inner``: the lambda's frame, as its body was evaluated in."""
+        arguments = node.args
+        if id(node) not in self.pure_lambdas or len(arguments.args) != 1 or arguments.defaults:
+            return None
+        if arguments.posonlyargs or arguments.kwonlyargs or arguments.vararg or arguments.kwarg:
+            return None
+        call = node.body
+        if not isinstance(call, ast.Call) or len(call.args) != 3 or call.keywords:
+            return None
+        if not all(isinstance(_const(part), str) for part in call.args[:2]):
+            return None
+        text = call.args[2]
+        converted = isinstance(text, ast.Call) and len(text.args) == 1 and not text.keywords
+        argument = text.args[0] if isinstance(text, ast.Call) and converted else text
+        if not (isinstance(argument, ast.Name) and argument.id == arguments.args[0].arg):
+            return None
+        # What the names are in the lambda's frame, as the analysis reads them where the body is evaluated.
+        if isinstance(text, ast.Call) and self.ev(text.func, inner).py != "str":
+            return None
+        if self.ev(call.func, inner).py != "re.sub":
+            return None
+        return ArgumentSubstitution(self, call, self.ev(call.args[1], inner))
+
+    def substitute(self, call: ast.Call, replacement: AV, text: AV) -> AV:
+        """What ``re.sub(<literal>, <literal>, text)`` gives, as the call ``call`` is judged where it is written."""
+        return self._substitute(call, _const(call.args[0]), replacement, call.args[1], text, True)
+
     def _substitute(
         self, call: ast.Call, pattern: object, replacement: AV, replacement_node: ast.AST, text: AV, every_match: bool
     ) -> AV:
@@ -2527,7 +2583,8 @@ class TemplateAnalysis:
         if callable(method):
             if (result := method(receiver, args, keywords, arg_nodes)) is not None:
                 # What a lambda gives is not called again: `${f()}` writes a lambda that f returns as it is.
-                return result if method is joins_arguments else self._autocall(result, env)
+                lambda_ = method is joins_arguments or isinstance(method, ArgumentSubstitution)
+                return result if lambda_ else self._autocall(result, env)
             method = getattr(method, "__name__", "")
         name = method
         if name in _CLEAN_METHODS:

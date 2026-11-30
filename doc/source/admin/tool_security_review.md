@@ -1436,6 +1436,70 @@ inputs:
   word: a;b|c && d
 ```
 
+#### identifiers_filtered_by_lambda
+
+`filter` with the same lambda keeps the identifiers it is given, as they are: the cleaned text only decides which ones.
+
+Tool `identifiers_filtered_by_lambda.xml`:
+
+```
+#import re
+#set $labels = '\'' + '\',\''.join(filter(lambda x: re.sub('[^\w\-]', '_', x), $groups.keys())) + '\''
+echo $labels > '$out'
+```
+
+Refused
+
+```
+collections:
+  groups:
+    elements:
+    - identifier: a';touch harm-marker;'
+```
+
+Runs
+
+```
+collections:
+  groups:
+    elements:
+    - identifier: sample_1
+```
+
+#### identifiers_cleaned_by_lambda_with_param_pattern
+
+A lambda whose pattern is not a literal, here the text of a param, is read as any lambda: what it gives can hold the identifiers it is given.
+
+Tool `identifiers_cleaned_by_lambda_with_param_pattern.xml`:
+
+```
+#import re
+#set $labels = '\'' + '\',\''.join(map(lambda x: re.sub(str($pattern), '_', x), $groups.keys())) + '\''
+echo $labels > '$out'
+```
+
+Refused
+
+```
+inputs:
+  pattern: x
+collections:
+  groups:
+    elements:
+    - identifier: a';touch harm-marker;'
+```
+
+Runs
+
+```
+inputs:
+  pattern: x
+collections:
+  groups:
+    elements:
+    - identifier: sample_1
+```
+
 ### `nested-interpreter`
 
 A value is written into the program of another interpreter (`bash -c`, `sed`, `perl -e`, ...) and can change what that program does.
@@ -5162,6 +5226,28 @@ Runs
 inputs:
   word: a
   __galaxy_url__: a';touch harm-marker;'
+```
+
+#### identifiers_cleaned_in_lambda
+
+`map(lambda x: re.sub('[^\w\-]', '_', x), ...)` gives each identifier with the substitution made, as the same `re.sub` outside a lambda does: only word characters and `-` (Unicode word characters on Python 3, never an ASCII quote or shell character), which the template then wraps in its own single quotes.
+
+Tool `identifiers_cleaned_in_lambda.xml`:
+
+```
+#import re
+#set $labels = '\'' + '\',\''.join(map(lambda x: re.sub('[^\w\-]', '_', x), $groups.keys())) + '\''
+echo $labels > '$out'
+```
+
+Runs
+
+```
+collections:
+  groups:
+    elements:
+    - identifier: a';touch harm-marker;'
+    - identifier: b c
 ```
 
 #### output_size_limit_read

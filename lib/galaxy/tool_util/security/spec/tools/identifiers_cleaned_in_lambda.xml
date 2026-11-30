@@ -1,0 +1,12 @@
+<tool id="spec_identifiers_cleaned_in_lambda" name="identifiers cleaned by a lambda and quoted by the template" version="1.0" profile="24.0">
+    <description>cleans element identifiers with re.sub in a mapped lambda, then quotes each one in the template</description>
+    <command><![CDATA[#import re
+#set $labels = '\'' + '\',\''.join(map(lambda x: re.sub('[^\w\-]', '_', x), $groups.keys())) + '\''
+echo $labels > '$out']]></command>
+    <inputs>
+        <param name="groups" type="data_collection" collection_type="list" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

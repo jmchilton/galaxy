@@ -1332,6 +1332,9 @@ def test_text_of_a_block_is_read_where_the_block_is(tmp_path, command, expected)
     assert (("shell-injection", "high") in rules(review(tmp_path, command))) is expected
 
 
+RE = "#import re\n"
+
+
 @pytest.mark.parametrize(
     "command,expected",
     [
@@ -1347,6 +1350,44 @@ def test_text_of_a_block_is_read_where_the_block_is(tmp_path, command, expected)
         ("#set $int = lambda x: x\ntool '${' '.join(map(str, map(int, str($free).split(','))))}'", True),
         ("#set $bool = str\ntool '${' '.join(map(str, map(bool, [$free])))}'", True),
         ("#set $str = lambda x: $free\ntool '${''.join(map(str, [$word]))}'", True),
+        # A pure lambda that makes a literal substitution in its argument gives the argument with it made.
+        (RE + "tool '${''.join(map(lambda x: re.sub('[^\\w]', '_', x), [$free]))}'", False),
+        (RE + "tool '${''.join(map(lambda x: re.sub('[^\\w]', '_', str(x)), [$free]))}'", False),
+        (RE + "#set $f = lambda x: re.sub('[^\\w]', '_', x)\ntool '${f($free)}'", False),
+        (RE + "tool '${(lambda x: re.sub('[^\\w]', '_', x))($free)}'", False),
+        # filter() gives the elements as they are.
+        (RE + "tool '${''.join(filter(lambda x: re.sub('[^\\w]', '_', x), [$free]))}'", True),
+        # Not a literal pattern or replacement, a count, flags, a back reference.
+        (RE + "tool '${''.join(map(lambda x: re.sub(str($text), '_', x), [$free]))}'", True),
+        (RE + "tool '${''.join(map(lambda x: re.sub('[^\\w]', str($text), x), [$free]))}'", True),
+        (RE + "tool '${''.join(map(lambda x: re.sub('[^\\w]', '_', x, 1), [$free]))}'", True),
+        (RE + "tool '${''.join(map(lambda x: re.sub('[^\\w]', '_', x, flags=re.I), [$free]))}'", True),
+        (RE + "tool '${''.join(map(lambda x: re.sub('([^\\w])', '\\\\1', x), [$free]))}'", True),
+        # Another body, another argument, or another call.
+        (RE + "tool '${''.join(map(lambda x: re.sub('[^\\w]', '_', x) + x, [$free]))}'", True),
+        (RE + "tool '${''.join(map(lambda x, y='a': re.sub('[^\\w]', '_', x), [$free]))}'", True),
+        (RE + "tool '${''.join(map(lambda x: re.subn('[^\\w]', '_', x)[0], [$free]))}'", True),
+        (RE + "tool '${(lambda x: re.sub('[^\\w]', '_', x))(x=$free)}'", True),
+        (RE + "tool '${''.join(map(lambda x: re.sub('[^\\w]', '_', x), [$free], [$free]))}'", True),
+        # The pattern and the replacement are judged as they are outside a lambda.
+        (RE + "tool '${''.join(map(lambda x: re.sub(';', '', x), [$free]))}'", True),
+        (RE + "tool ${''.join(map(lambda x: re.sub('[^\\w]', ';', x), [$free]))}", True),
+        # A callable joined with another, or passed to a builtin that gives the elements.
+        (
+            RE + "#set $f = lambda x: re.sub('[^\\w]', '_', x)\n#if $text == 'a'\n#set $f = lambda x: x\n#end if\n"
+            "tool '${f($free)}'",
+            True,
+        ),
+        (RE + "#set $f = lambda x: re.sub('[^\\w]', '_', x)\ntool '${''.join(sorted([$free], key=f))}'", True),
+        # `re` that is not the module.
+        ("#from os import path as re\ntool '${''.join(map(lambda x: re.sub('[^\\w]', '_', x), [$free]))}'", True),
+        (
+            RE
+            + "#set $fs = [lambda x: re.sub('[^\\w]', '_', x) for re in [re, $free]]\ntool '${''.join(map($fs[1], [$free]))}'",
+            True,
+        ),
+        # A lambda the review does not follow: `re` is a local the template sets again.
+        (RE + "#set $f = lambda x: re.sub('[^\\w]', '_', x)\n#set re = $free\ntool '${f($free)}'", True),
     ],
 )
 def test_map_gives_what_its_function_returns(tmp_path, command, expected):

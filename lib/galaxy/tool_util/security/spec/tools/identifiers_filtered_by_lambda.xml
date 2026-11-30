@@ -1,0 +1,12 @@
+<tool id="spec_identifiers_filtered_by_lambda" name="identifiers filtered by a lambda and quoted by the template" version="1.0" profile="24.0">
+    <description>filters element identifiers with the cleaning lambda, which keeps the identifiers as they are</description>
+    <command><![CDATA[#import re
+#set $labels = '\'' + '\',\''.join(filter(lambda x: re.sub('[^\w\-]', '_', x), $groups.keys())) + '\''
+echo $labels > '$out']]></command>
+    <inputs>
+        <param name="groups" type="data_collection" collection_type="list" format="txt"/>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt"/>
+    </outputs>
+</tool>

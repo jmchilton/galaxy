@@ -3494,6 +3494,75 @@ pure_lambda:
       harm: true
       expect: {rejected: false}
 
+identifiers_cleaned_in_lambda:
+  doc: >-
+    `map(lambda x: re.sub('[^\w\-]', '_', x), ...)` gives each identifier with the substitution made, as the same
+    `re.sub` outside a lambda does: only word characters and `-` (Unicode word characters on Python 3, never an
+    ASCII quote or shell character), which the template then wraps in its own single quotes.
+  tool: identifiers_cleaned_in_lambda.xml
+  review:
+    serious_rules: []
+    absent:
+      - {rule: shell-injection}
+  green:
+    - collections:
+        groups:
+          elements: [{identifier: "a';touch harm-marker;'"}, {identifier: "b c"}]
+      harm: true
+      expect: {rejected: false}
+
+identifiers_filtered_by_lambda:
+  doc: >-
+    `filter` with the same lambda keeps the identifiers it is given, as they are: the cleaned text only decides
+    which ones.
+  tool: identifiers_filtered_by_lambda.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: element_identifier, param: groups, checkable: true}
+  red:
+    - collections:
+        groups:
+          elements: [{identifier: "a';touch harm-marker;'"}]
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["an element identifier or the name of input 'groups' contains the characters [' ;]"]
+  green:
+    - collections:
+        groups:
+          elements: [{identifier: "sample_1"}]
+      harm: true
+      expect: {rejected: false}
+
+identifiers_cleaned_by_lambda_with_param_pattern:
+  doc: >-
+    A lambda whose pattern is not a literal, here the text of a param, is read as any lambda: what it gives can
+    hold the identifiers it is given.
+  tool: identifiers_cleaned_by_lambda_with_param_pattern.xml
+  code: shell-injection
+  review:
+    serious_rules: [shell-injection]
+    findings:
+      - {rule: shell-injection, severity: high, accessor: element_identifier, param: groups, checkable: true}
+  red:
+    - inputs: {pattern: x}
+      collections:
+        groups:
+          elements: [{identifier: "a';touch harm-marker;'"}]
+      harm: true
+      expect:
+        rejected: true
+        message_contains: ["an element identifier or the name of input 'groups' contains the characters [' ;]"]
+  green:
+    - inputs: {pattern: x}
+      collections:
+        groups:
+          elements: [{identifier: "sample_1"}]
+      harm: true
+      expect: {rejected: false}
+
 app_model_read:
   doc: >-
     The application object reaches any data of the server. The review flags the read but follows no value
