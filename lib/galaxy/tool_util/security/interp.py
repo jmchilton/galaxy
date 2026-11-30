@@ -53,10 +53,12 @@ from .report import (
 from .template import (
     CompiledTemplate,
     constant as _const,
+    import_bindings_of,
     literal_rewrite_call,
     Method,
     name_lookup,
     NAMESPACE_LOOKUPS,
+    rebound_names,
 )
 from .validators import regex_constraint
 from .values import (
@@ -88,6 +90,9 @@ _MAX_DEPTH = 8
 # Statements one template may cost. The largest template in tools-iuc needs about 4,200; a template
 # built to explode (helpers calling helpers in loops) is cut off here and reported as not analysed.
 _MAX_STEPS = 50_000
+# The prefix of a name the review reads as no function it knows: one a `<% %>` block can bind to anything.
+REBOUND = "<rebound>."
+_TRY_STATEMENTS = (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
 
 
 class _BudgetExceeded(Exception):
@@ -832,6 +837,13 @@ class TemplateAnalysis:
                     else:
                         top = alias.name.split(".")[0]
                         self._imported[top] = top
+        # Names the code of a method can bind to something else (a `<% %>` block): not known to be any function.
+        # Only those the analysis would read as a known function or module: any other stays a job parameter.
+        self._rebound = rebound_names([template.main, *template.helpers.values()], self._imported) & (
+            frozenset(self._imported) | TEMPLATE_NAMES
+        )
+        for name in self._rebound:
+            self._imported.pop(name, None)
 
     # -- entry ---------------------------------------------------------------------------------
 
@@ -1025,6 +1037,29 @@ class TemplateAnalysis:
             for target in stmt.targets:
                 self.bind(target, value, env)
             return states
+        if isinstance(stmt, ast.AnnAssign):
+            if stmt.value is not None:
+                self.bind(stmt.target, self.ev(stmt.value, env), env)
+            return states
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            # An import in the code of a method (a `<% %>` block) binds its names like an assignment.
+            for name, origin in import_bindings_of(stmt):
+                env.assign(name, AV(py=origin))
+            return states
+        if isinstance(stmt, ast.Match):
+            # Like the arms of an #if: any case, or none, renders.
+            self.ev(stmt.subject, env)
+            envs = [env.copy()]
+            out = states
+            for case in stmt.cases:
+                case_env = env.copy()
+                if case.guard is not None:
+                    self.ev(case.guard, case_env)
+                out = out | self.block(case.body, states, case_env)
+                envs.append(case_env)
+            env.local = {}
+            env.merge(envs)
+            return out
         if isinstance(stmt, ast.AugAssign):
             value = self.ev(stmt.value, env)
             if isinstance(stmt.target, ast.Name):
@@ -1087,7 +1122,7 @@ class TemplateAnalysis:
                 elif key in before:
                     env.local[key] = join(before[key], value)
             return self.block(stmt.orelse, out, env)
-        if isinstance(stmt, ast.Try):
+        if isinstance(stmt, _TRY_STATEMENTS):
             self._speculative += 1
             self._in_try += 1
             try:
@@ -2046,6 +2081,8 @@ class TemplateAnalysis:
             found = self.model.lookup(first)
             if found is not None:
                 value = found
+            elif first in self._rebound:
+                value = AV(py=REBOUND + first)
             elif first in self._imported or first in TEMPLATE_NAMES:
                 value = AV(py=self._imported.get(first, first))
             else:
@@ -2101,6 +2138,8 @@ class TemplateAnalysis:
                 return env.local[node.id]
             if node.id in self.template.helpers:
                 return AV(helper=node.id)
+            if node.id in self._rebound:
+                return AV(py=REBOUND + node.id)
             return AV(py=self._imported.get(node.id, node.id))
         if isinstance(node, ast.Call):
             return self.ev_call(node, env)

@@ -68,13 +68,16 @@ from .report import (
 )
 from .template import (
     answered_before_namespace,
+    class_scope_imports,
     CompiledTemplate,
+    import_bindings_of,
     INCLUDE,
     include_options,
     is_include,
     literal_rewrite_call,
     name_lookup,
     NAMESPACE_LOOKUPS,
+    rebound_names,
     template_attributes,
 )
 
@@ -201,6 +204,24 @@ def _submodule(package: ModuleType, name: str) -> str | None:
         return None
 
 
+_ANY_MODULE = _EXEC_MODULES | _NETWORK_MODULES | _STATE_MODULES | _FILE_MODULES | _MODULE_VALUES
+
+
+def _root_name(node: ast.AST) -> str | None:
+    """The name a chain of ``node`` starts at, before aliases: `o` of `o.system` and of `$o.system`."""
+    while True:
+        if lookup := name_lookup(node, NAMESPACE_LOOKUPS):
+            return lookup[1].split(".")[0]
+        if name_lookup(node, _VFN) and isinstance(node, ast.Call):
+            node = node.args[0]
+        elif isinstance(node, ast.Attribute):
+            node = node.value
+        elif isinstance(node, ast.Name):
+            return node.id
+        else:
+            return None
+
+
 def _plain_name(node: ast.expr) -> bool:
     """A name with no attribute: a local, or a lookup of one in the namespace."""
     lookup = name_lookup(node)
@@ -239,8 +260,10 @@ class PythonAudit:
         self.members: set[str] = set()
         self.model = model
         self.assigned = assigned or set()
-        # Local name -> dotted origin, from `import os as o` and `from os import system`.
+        # Local name -> dotted origin, from `import os as o` and `from os import system` of the module.
         self.aliases: dict[str, str] = {}
+        # The dotted origins the imports in the code of methods bind each name to: `import os as o` binds "o" to "os".
+        self.bindings: dict[str, set[str]] = {}
         self.never_shadowed = NEVER_SHADOWED
         # The names Python finds in the locals of an expression before the module and the builtins, where it reads
         # them at the top level of it (not in a lambda or a comprehension): the job parameters of an output filter.
@@ -273,6 +296,21 @@ class PythonAudit:
     def template(self, template: CompiledTemplate) -> None:
         for imported in template.imports:
             self.import_(imported, template.template_line(imported))
+        for method in [template.main, *template.helpers.values()]:
+            for stmt in method.body:
+                for node in ast.walk(stmt):
+                    if isinstance(node, (ast.Import, ast.ImportFrom)):
+                        line = template.template_line(node) or template.template_line(stmt)
+                        self.import_(node, line, module_level=False)
+                    elif isinstance(node, ast.ClassDef):
+                        for imported in class_scope_imports(node):
+                            self.add(
+                                "template-reflection",
+                                HIGH,
+                                "Imports into the body of a class: what is read of what it binds there is not followed",
+                                ast.unparse(imported),
+                                template.template_line(imported) or template.template_line(stmt),
+                            )
         self.assigned.update(template.helpers)
         self.members.update(template.helpers)
         self.members.update(
@@ -298,6 +336,9 @@ class PythonAudit:
                     elif lookup := name_lookup(node, NAMESPACE_LOOKUPS):
                         self.namespace_reads.add(lookup[1].split(".")[0])
         self.imported = imported_names(template.imports)
+        if self.imported is not None:
+            # A name the code of a method can bind to something else is no builtin a lambda can rely on.
+            self.imported |= rebound_names([template.main, *template.helpers.values()], self.aliases)
         self.changing = frozenset(self.global_names | self.members)
         for method in [template.main, *template.helpers.values()]:
             self.unbound_lookups.update(unbound_lookups(method))
@@ -351,7 +392,10 @@ class PythonAudit:
         self.walk(tree, None)
         self.local_reads = set()
 
-    def import_(self, node: ast.stmt, line: int | None) -> None:
+    def import_(self, node: ast.stmt, line: int | None, module_level: bool = True) -> None:
+        """An import of the template: ``module_level`` for one of the module (``#import``, ``#from``), which binds
+        its names before any code of the template runs; else one in the code of a method (a ``<% %>`` block),
+        which binds them only once it runs and only in its own scope (see :attr:`bindings`)."""
         modules = (
             [alias.name for alias in node.names]
             if isinstance(node, ast.Import)
@@ -359,17 +403,23 @@ class PythonAudit:
         )
         text = ast.unparse(node)
         for alias in node.names if isinstance(node, (ast.Import, ast.ImportFrom)) else []:
+            if not module_level and alias.name == "*":
+                continue  # Python refuses it in a function
             if isinstance(node, ast.ImportFrom) and alias.name == "*" and (star := root_module(node.module or "")):
                 # Each name it binds, of `__all__` or else public, is judged where the template uses it.
                 for name in getattr(star, "__all__", None) or [n for n in vars(star) if not n.startswith("_")]:
                     self.aliases[name] = f"{node.module}.{name}"
             elif isinstance(node, ast.ImportFrom):
                 origin = f"{node.module or ''}.{alias.name}"
-                self.aliases[alias.asname or alias.name] = origin
+                if module_level:
+                    self.aliases[alias.asname or alias.name] = origin
                 # `from os import system` is a use of os.system.
                 self.judge(origin.split("."), line, imported=True)
-            elif alias.asname:
+            elif alias.asname and module_level:
                 self.aliases[alias.asname] = alias.name
+        if not module_level and isinstance(node, (ast.Import, ast.ImportFrom)):
+            for name, origin in import_bindings_of(node):
+                self.bindings.setdefault(name, set()).add(origin)
         for module in modules:
             if found := _import_finding(module):
                 rule, severity, reason = found
@@ -417,12 +467,36 @@ class PythonAudit:
                         "getVar",
                         line,
                     )
-            chain = self.chain(node, seen)
-            if chain:
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                self.attribute_store(node, line)
+            chains = self.readings(node, seen)
+            for chain in chains:
                 self.judge(chain, line)
-            elif isinstance(node, ast.Attribute) and _REFLECTION_ATTRS.match(node.attr):
+            if not chains and isinstance(node, ast.Attribute) and _REFLECTION_ATTRS.match(node.attr):
                 self.add(
                     "template-reflection", HIGH, f"Reaches Python internals through `.{node.attr}`", node.attr, line
+                )
+
+    def attribute_store(self, node: ast.Attribute, line: int | None) -> None:
+        """An attribute the template sets or deletes: of a module, that changes it for the whole server process (every
+        later job of any tool); of anything else but a value of the template's own, what it changes is not followed."""
+        for chain in self.readings(node, set()):
+            if chain[0] == "$" or (chain[0] == "self" and len(chain) == 2 and chain[1].startswith("_CHEETAH_")):
+                # A value of the template's own, or the state of the template object Cheetah's code keeps.
+                continue
+            dotted = ".".join(chain)
+            if chain[0] not in TEMPLATE_NAMES and chain[0] not in _ANY_MODULE and root_module(chain[0]) is None:
+                # Cheetah writes `#set $a.b = v` as `a.b = v`: a name no scope of the code binds raises.
+                continue
+            if root_module(chain[0]) is not None or chain[0] in _ANY_MODULE:
+                self.add("template-exec", CRITICAL, f"Changes `{dotted}`: a module of the server process", dotted, line)
+            else:
+                self.add(
+                    "template-reflection",
+                    HIGH,
+                    f"Changes `{dotted}`: what the change reaches is not followed",
+                    dotted,
+                    line,
                 )
 
     def unanalysed(self, message: str) -> None:
@@ -475,6 +549,27 @@ class PythonAudit:
                 line,
             )
 
+    def readings(self, node: ast.AST, seen: set[int]) -> list[list[str]]:
+        """The chains a node can be: :meth:`chain` as the template's module imports bind names, and as each import in
+        the code of a method binds its name instead. Such an import binds it in its scope only once it runs, and with
+        `global` for every method, so each reading is judged wherever the template uses the name."""
+        chains = []
+        if (chain := self.chain(node, seen)) is not None:
+            chains.append(chain)
+        root = _root_name(node) if self.bindings else None
+        if root is None:
+            return chains
+        for origin in sorted(self.bindings.get(root, ())):
+            module_level = self.aliases
+            self.aliases = {**module_level, root: origin}
+            try:
+                other = self.chain(node, set())
+            finally:
+                self.aliases = module_level
+            if other is not None and other not in chains:
+                chains.append(other)
+        return chains
+
     def chain(self, node: ast.AST, seen: set[int]) -> list[str] | None:
         """A dotted reference rooted at a name: `os.path.join`, or the NameMapper form `$os.path.join`."""
         if lookup := name_lookup(node, NAMESPACE_LOOKUPS):
@@ -520,7 +615,13 @@ class PythonAudit:
             return None
         if not isinstance(node, ast.Call):
             return None
-        chain = self.chain(node.func, set())
+        for chain in self.readings(node.func, set()):
+            if found := self.chain_rewrite(node, chain):
+                return found
+        return None
+
+    def chain_rewrite(self, node: ast.Call, chain: list[str]) -> tuple[str, bool] | None:
+        """:meth:`rewrite` of a call of what ``chain`` reads."""
         if not chain:
             return None
         name = chain[-1]

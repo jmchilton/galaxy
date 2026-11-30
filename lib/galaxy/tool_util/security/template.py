@@ -19,6 +19,10 @@ import bisect
 import re
 import warnings
 from collections import Counter
+from collections.abc import (
+    Iterable,
+    Iterator,
+)
 from dataclasses import (
     dataclass,
     field,
@@ -264,6 +268,70 @@ def added_imports(tree: ast.Module) -> list[ast.stmt]:
         else:
             imports.append(node)
     return imports
+
+
+def import_bindings_of(node: ast.Import | ast.ImportFrom) -> Iterator[tuple[str, str]]:
+    """The name an import binds and the dotted name of what it binds it to, for each name: ("o", "os") for
+    `import os as o`, ("os", "os") for `import os.path`, ("join", "os.path.join") for `from os.path import join`."""
+    for alias in node.names:
+        if alias.name == "*":
+            continue
+        if isinstance(node, ast.ImportFrom):
+            yield alias.asname or alias.name, f"{node.module or ''}.{alias.name}"
+        elif alias.asname:
+            yield alias.asname, alias.name
+        else:
+            top = alias.name.split(".")[0]
+            yield top, top
+
+
+def rebound_names(methods: Iterable[Method], imported: dict[str, str]) -> frozenset[str]:
+    """The names that can hold something else, where the code of the methods runs, than what the template's module
+    imports bind them to (``imported``: name -> dotted origin; a module of the name itself where absent): those the
+    method's own scope binds by a form the template analysis does not run as an assignment (an import binding it to
+    something else, `def`, `class`, `except ... as`, `with ... as`, a `match` capture, an annotated assignment), and
+    those that any of its code declares `global` or `nonlocal`."""
+    names: set[str] = set()
+    for method in methods:
+        todo: list[ast.AST] = list(method.body)
+        while todo:
+            node = todo.pop()
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                names.update(name for name, origin in import_bindings_of(node) if imported.get(name, name) != origin)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                # A scope of its own: only what it declares global or nonlocal binds a name of the method's.
+                if not isinstance(node, ast.Lambda):
+                    names.add(node.name)
+                for inner in ast.walk(node):
+                    if isinstance(inner, (ast.Global, ast.Nonlocal)):
+                        names.update(inner.names)
+                continue
+            elif isinstance(node, (ast.Global, ast.Nonlocal)):
+                names.update(node.names)
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                names.add(node.name)
+            elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+                names.update(n.id for n in ast.walk(node.optional_vars) if isinstance(n, ast.Name))
+            elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+                names.add(node.name)
+            elif isinstance(node, ast.MatchMapping) and node.rest:
+                names.add(node.rest)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                names.add(node.target.id)
+            todo.extend(ast.iter_child_nodes(node))
+    return frozenset(names)
+
+
+def class_scope_imports(node: ast.ClassDef) -> Iterator[ast.Import | ast.ImportFrom]:
+    """The imports that run in the body of a class itself, where what they bind becomes an attribute of it: not those
+    of its methods or of a class nested in it."""
+    todo: list[ast.AST] = list(node.body)
+    while todo:
+        child = todo.pop()
+        if isinstance(child, (ast.Import, ast.ImportFrom)):
+            yield child
+        elif not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            todo.extend(ast.iter_child_nodes(child))
 
 
 def _method(func: ast.FunctionDef) -> Method:

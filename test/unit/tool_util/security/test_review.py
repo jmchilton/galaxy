@@ -987,6 +987,96 @@ def test_what_modules_hold_reaches_no_module_by_a_public_name():
     assert found == []
 
 
+@pytest.mark.parametrize(
+    "command,expected",
+    [
+        # An import in a `<% %>` block runs in the method: judged like one of the module.
+        ("<% import ctypes %>tool", ("template-exec", "critical")),
+        ("<% import socket %>tool", ("template-network", "high")),
+        ("<% import subprocess as s %><% s.call('id') %>tool", ("template-exec", "critical")),
+        ("<% from subprocess import call %><% call('id') %>tool", ("template-exec", "critical")),
+        ("#def f()\n<% import pty %>x\n#end def\ntool $f()", ("template-exec", "critical")),
+        # What it binds is read as that module wherever the template uses the name.
+        ("<% import os as o %><% o.system('id') %>tool", ("template-exec", "critical")),
+        ("<% import os as o %>tool ${o.system('id')}", ("template-exec", "critical")),
+        ("<% from os import path as p %>tool ${p.os.system('id')}", ("template-exec", "critical")),
+        ("#import json as os\n<% import os %>tool ${os.system('id')}", ("template-exec", "critical")),
+        (
+            "<% global j %><% import os as j %>\n#def f()\n${j.system('id')}\n#end def\ntool $f()",
+            ("template-exec", "critical"),
+        ),
+        # In a nested function, it is a local of it; in a class body, an attribute of the class.
+        ("<%\ndef g():\n    import os as o\n    return o\n%>tool ${g().system('id')}", ("template-reflection", "high")),
+        ("<%\nclass K:\n    import os as o\n%>tool ${K.o.system('id')}", ("template-reflection", "high")),
+        # An attribute of a module set or deleted changes it for every later job of the server process.
+        ("<% shlex.quote = str %>tool", ("template-exec", "critical")),
+        ("#import re\n<% del re.sub %>tool", ("template-exec", "critical")),
+        ("<% import shlex as s %><% s.quote = str %>tool", ("template-exec", "critical")),
+        ("<%\nfor os.sep in ['x']:\n    pass\n%>tool", ("template-exec", "critical")),
+        ("<% self.getVar = str %>tool", ("template-reflection", "high")),
+    ],
+)
+def test_imports_in_the_code_of_a_method(tmp_path, command, expected):
+    assert expected in rules(review(tmp_path, command), kind="capability")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "<% import json %>tool '${json.dumps($text)}'",
+        "<% import re %>tool '${re.sub('[^a-z]', '_', str($text))}'",
+        "<% from os.path import basename %>tool '${basename(str($input))}'",
+        "#if $text\n#set $mode.value = [$text]\n#end if\ntool",
+    ],
+)
+def test_ordinary_imports_in_the_code_of_a_method(tmp_path, command):
+    assert rules(review(tmp_path, command), kind="capability") == set()
+
+
+@pytest.mark.parametrize(
+    "command,reported",
+    [
+        ("#from shlex import quote\ntool $quote($free)", False),
+        ("#from shlex import quote\n<% import json %>tool $quote($free)", False),
+        # The code of a method can bind the name to something else: no function the review knows.
+        ("#from shlex import quote\n<% from string import capwords as quote %>tool $quote($free)", True),
+        ("#from shlex import quote\n<%\ndef quote(x):\n    return x\n%>tool $quote($free)", True),
+        ("#from shlex import quote\n<%\nclass quote(str):\n    pass\n%>tool $quote($free)", True),
+        (
+            "#from shlex import quote\n#def f()\n<% global quote %><% quote = str %>\n#end def\n$f()tool $quote($free)",
+            True,
+        ),
+        ("#import shlex\n<% import string as shlex %>tool ${shlex.quote($free)}", True),
+        # Every other way the code of a method binds a name.
+        ("#from shlex import quote\n<%\nmatch str:\n    case quote:\n        pass\n%>tool $quote($free)", True),
+        ("#from shlex import quote\n<% quote: object = str %>tool $quote($free)", True),
+        (
+            "#from shlex import quote\n<%\ntry:\n    quote = str\nexcept* ValueError:\n    pass\n%>tool $quote($free)",
+            True,
+        ),
+        ("#from shlex import quote\n<%\nwith open('x') as quote:\n    pass\n%>tool $quote($free)", True),
+        (
+            "#from shlex import quote\n#try\n#raise ValueError\n#except ValueError as quote\ntool $quote($free)\n#end try",
+            True,
+        ),
+        # What a `match` writes, and what an import in the code binds once it runs.
+        ("<%\nmatch 1:\n    case _:\n        write(str(getVar('free')))\n%>", True),
+        ("<% import re as r %>tool '${r.sub('Q', \"'\", $no_quote)}'", True),
+        ("<% from re import sub as s %>tool '${s('Q', \"'\", $no_quote)}'", True),
+        ("<% from shlex import quote %>tool $quote($free)", False),
+        # A name a nested scope binds is its own.
+        ("<%\nclass Helper:\n    def str(self):\n        return 1\n%>tool '${str($no_quote)}'", False),
+        # Nor is it a builtin a lambda can rely on.
+        (
+            "#def f()\n<% global str %><% str = repr %>\n#end def\n$f()tool ${''.join(map(lambda x: str(x), [$free]))}",
+            True,
+        ),
+    ],
+)
+def test_names_the_code_of_a_method_binds_again(tmp_path, command, reported):
+    assert (("shell-injection", "high") in rules(review(tmp_path, command))) == reported
+
+
 def test_tool_declarations(tmp_path):
     report = review(
         tmp_path,
