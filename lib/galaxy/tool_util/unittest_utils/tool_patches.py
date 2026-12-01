@@ -5,7 +5,7 @@ from typing import Any
 
 import yaml
 
-UPSTREAM = {"repo": "galaxyproject/tools-iuc", "pr": 1, "merge_commit": "0123456789abcdef0123456789abcdef01234567"}
+UPSTREAM = {"repo": "owner1/tools", "pr": 1, "merge_commit": "0123456789abcdef0123456789abcdef01234567"}
 
 
 def write_collection(

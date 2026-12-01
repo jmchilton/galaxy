@@ -383,7 +383,7 @@ MIXED_NO_UPSTREAM = security_doc(
     authoring="hand",
 )
 REVIEW_FINDING = security_doc(**ADVISORY_ONLY_NO_UPSTREAM, authoring="hand", advisory=REVIEW_FINDING_ADVISORY)
-# A collection fix that leaves review findings: hand ops and a review-finding advisory, no upstream entry at all.
+# A collection fix with an advisory no upstream release fixes: hand ops and an advisory, no upstream entry at all.
 COLLECTION_FIX_REVIEW_FINDING = security_doc(
     QUOTE_LABEL, upstream=[], authoring="hand", advisory=REVIEW_FINDING_ADVISORY
 )
@@ -773,7 +773,7 @@ def test_ops_outside_inputs_skip_the_parameter_model(probe: XmlToolSource, monke
 # --- keys ---
 
 
-@pytest.mark.parametrize("segment", ["1.4.5+Galaxy2", "dada2_filterAndTrim", "EMBOSS: sirna89", "a!b%c", "é", "x.y"])
+@pytest.mark.parametrize("segment", ["1.4.5+Galaxy2", "probe_mixedCase", "PROBE: tool42", "a!b%c", "é", "x.y"])
 def test_segments_are_stored_verbatim(segment: str) -> None:
     assert is_valid_segment(segment)
 
@@ -951,7 +951,7 @@ def test_security_ops_without_upstream_apply(tmp_path: Path, probe: XmlToolSourc
 
 
 REVIEW_FINDING_CODES = {
-    "review_finding": {"level": "consider", "actions": ["info"], "message": "The review keeps findings."}
+    "review_finding": {"level": "consider", "actions": ["info"], "message": "No upstream release fixes this advisory."}
 }
 
 

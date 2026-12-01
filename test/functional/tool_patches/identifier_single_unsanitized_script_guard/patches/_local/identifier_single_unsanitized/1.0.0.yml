@@ -12,7 +12,7 @@ reproducibility_doc: >-
 # test/functional/tools/identifier_single_unsanitized.xml.
 script_sha256:
   path: identifier_single_unsanitized.xml
-  sha256: 73ddf4163f04c33ba7cef1b87c3f5fdad548485da0d69610cb56a900a3b7478c
+  sha256: 2839e84e0462d4b34e646c3c7213c1ee06f955c8a73b41cb28e2ddc3840f4592
 ops:
   - replace_text:
       path: command

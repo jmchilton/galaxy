@@ -2,5 +2,5 @@ format_version: 1
 codes:
   partial_fix:
     level: must_fix
-    message: The patch fixes part of the hole. Upgrade to {fixed_in} or later.
+    message: The patch covers part of the advisory. Upgrade to {fixed_in} or later.
     actions: [upgrade]
