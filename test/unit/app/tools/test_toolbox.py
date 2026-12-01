@@ -692,6 +692,8 @@ class TestToolBox(BaseToolBoxTestCase):
         self.app.tool_patches = load_tool_patch_database([str(collection)])
         self._add_config("""<toolbox><tool file="tool.xml" /></toolbox>""")
         tool = self.toolbox.get_tool("test_tool")
+        # The tool conf watcher thread cleans the cache up too; stop it so only these cleanups run.
+        self.app.watchers.shutdown()
         assert [s.state for s in tool.patch.states] == ["applied"]
         assert self.app.tool_cache.get_tool(tool.config_file) is tool
         assert self.app.tool_cache.cleanup() == []
