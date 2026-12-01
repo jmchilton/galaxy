@@ -306,7 +306,6 @@ class PatchFile(_FileModel):
     upstream: list[UpstreamRef] = Field(default_factory=list)
     needed_from: NeededFrom | None = None
     galaxy_change: list[GalaxyChange] | None = Field(default=None, min_length=1)
-    authoring: Literal["hand"] | None = None
     reproducibility: ReproducibilityLevel | None = None
     reproducibility_doc: StrictStr | None = None
     reproducibility_reason: StrictStr | None = None

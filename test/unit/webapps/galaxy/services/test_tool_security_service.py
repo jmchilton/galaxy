@@ -38,7 +38,7 @@ def test_file_view_of_an_upstream_fix(tmp_path: Path) -> None:
 
 
 def test_file_view_of_a_fix_with_no_upstream_entry(tmp_path: Path) -> None:
-    doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", upstream=[], authoring="hand")
+    doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", upstream=[])
     view = file_view(tmp_path, doc)
     assert (view.error, view.upstream, view.advisory, len(view.ops)) == (None, [], None, 1)
 
