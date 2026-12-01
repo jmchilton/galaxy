@@ -982,6 +982,37 @@ class TestToolPatches:
         assert stored is not None and "echo ptest_1" in stored.raw_source and "echo --" not in stored.raw_source
         assert after.entries["ptest_2"] == before.entries["ptest_2"]
 
+    def test_reordered_collections_repatch_only_the_tools_both_hold(self, tmp_path):
+        cfg, collection = self._setup(tmp_path)
+        other = write_collection(
+            tmp_path / "other_patches",
+            {
+                "_local/ptest_1/1.0.yml": _command_patch("echo -- 'ptest_1'"),
+                "_local/ptest_2/1.0.yml": security_patch(
+                    [replace_text_op("command", "echo ptest_2", "echo -- ptest_2")], "unusual_inputs", PATCH_DOC
+                ),
+            },
+            name="other-patches",
+        )
+        cfg.tool_patch_paths = [str(collection), str(other)]
+        _populate_default(cfg, pattern="ptest_", incremental=True)
+        _, before = _load_default_index(cfg)
+        (state,) = before.entries["ptest_1"].patch.states
+        assert (state.collection.name, [ref.name for ref in state.shadowed]) == ("test-patches", ["other-patches"])
+
+        cfg = self._config(tmp_path)
+        cfg.tool_patch_paths = [str(other), str(collection)]
+        result = _populate_default(cfg, pattern="ptest_", incremental=True)
+
+        assert (result["stored"], result["unchanged"]) == (1, 2)
+        store, after = _load_default_index(cfg)
+        (state,) = after.entries["ptest_1"].patch.states
+        assert (state.collection.name, [ref.name for ref in state.shadowed]) == ("other-patches", ["test-patches"])
+        stored = store.get(after.entries["ptest_1"].source_hash)
+        assert stored is not None and "echo -- 'ptest_1'" in stored.raw_source
+        assert after.entries["ptest_2"] == before.entries["ptest_2"]
+        assert after.entries["ptest_req"] == before.entries["ptest_req"]
+
 
 class TestStaticReview:
     """With refusals on, index entries keep the static review of the stored, patched source."""
