@@ -224,7 +224,7 @@ def test_table_that_is_not_installed_logs_warning(table_select, caplog):
     assert [record.getMessage() for record in caplog.records] == [
         (
             "Tool 'Reference tool' (parameter 'ref') uses data table 'refs_missing', which is not configured on this "
-            "server; its options stay empty until the table is configured."
+            "server; its data table options are unavailable until the table is configured."
         )
     ]
 

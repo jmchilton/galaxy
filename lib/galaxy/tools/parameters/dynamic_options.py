@@ -701,7 +701,7 @@ class DynamicOptions:
                 self.parse_column_definitions(elem)
             log.warning(
                 "Tool '%s' (parameter '%s') uses data table '%s', which is not configured on this server; "
-                "its options stay empty until the table is configured.",
+                "its data table options are unavailable until the table is configured.",
                 self.tool_param.tool.name,
                 self.tool_param.name,
                 self.tool_data_table_name,
