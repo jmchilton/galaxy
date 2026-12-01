@@ -11,6 +11,8 @@ from galaxy_test.driver import integration_util
 FIXTURES = os.path.join(galaxy_directory(), "test", "functional", "tool_patches")
 FUNCTIONAL_TOOLS = os.path.join(galaxy_directory(), "test", "functional", "tools")
 TOOL_ID = "identifier_single_unsanitized"
+# Its command uses neither dataset names nor element identifiers.
+COPY_TOOL_ID = "copy_input_lines"
 
 
 def _inputs(hda_id: str) -> dict[str, Any]:
@@ -20,6 +22,7 @@ def _inputs(hda_id: str) -> dict[str, Any]:
 class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
     framework_tool_and_types = True
     collection: str = "identifier_single_unsanitized"
+    tool_id: str = TOOL_ID
     dataset_populator: DatasetPopulator
 
     def setUp(self) -> None:
@@ -32,7 +35,7 @@ class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
         config["tool_patch_paths"] = [os.path.join(FIXTURES, cls.collection)]
 
     def _patch_states(self) -> list[dict]:
-        response = self._get(f"tools/{TOOL_ID}", admin=True)
+        response = self._get(f"tools/{self.tool_id}", admin=True)
         self._assert_status_code_is(response, 200)
         return response.json()["patches"]
 
@@ -42,16 +45,16 @@ class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
         items = response.json()
         # In panel structure the tools sit in each section's elems.
         tools = [elem for item in items for elem in item.get("elems", [item])]
-        (tool,) = [tool for tool in tools if tool.get("id") == TOOL_ID]
+        (tool,) = [tool for tool in tools if tool.get("id") == self.tool_id]
         return tool
 
     def _raw_tool_source(self) -> str:
-        response = self._get(f"tools/{TOOL_ID}/raw_tool_source", admin=True)
+        response = self._get(f"tools/{self.tool_id}/raw_tool_source", admin=True)
         self._assert_status_code_is(response, 200)
         return response.text
 
     def _run_tool(self, history_id: str, hda_id: str, use_cached_job: bool = False) -> dict:
-        run = self.dataset_populator.run_tool(TOOL_ID, _inputs(hda_id), history_id, use_cached_job=use_cached_job)
+        run = self.dataset_populator.run_tool(self.tool_id, _inputs(hda_id), history_id, use_cached_job=use_cached_job)
         self.dataset_populator.wait_for_job(run["jobs"][0]["id"], assert_ok=True)
         return run
 
@@ -60,7 +63,9 @@ class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
 
     def _run_tool_request_job(self, history_id: str, hda_id: str) -> str:
         """Run through the tool request API with the job cache on; returns the job id."""
-        response = self.dataset_populator.tool_request_raw(TOOL_ID, _inputs(hda_id), history_id, use_cached_jobs=True)
+        response = self.dataset_populator.tool_request_raw(
+            self.tool_id, _inputs(hda_id), history_id, use_cached_jobs=True
+        )
         self._assert_status_code_is(response, 200)
         tool_request_id = response.json()["tool_request_id"]
         assert self.dataset_populator.wait_on_tool_request(tool_request_id)
@@ -81,12 +86,22 @@ class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
                 second = self._run_job(history_id, hda["id"], use_cached_job=True)
             assert self._copied_from_job_id(second) == (first if reused else None)
 
+    def _assert_job_cache_reuse_for_renamed_copy(self, reused: bool) -> None:
+        """Rerun on a renamed copy of the input, which only a search ignoring names matches."""
+        with self.dataset_populator.test_history() as history_id:
+            hda = self.dataset_populator.new_dataset(history_id, content="1\n", wait=True)
+            first = self._run_job(history_id, hda["id"])
+            copy_id = self.dataset_populator.copy_hda(history_id, hda["id"])["id"]
+            self.dataset_populator.rename_dataset(copy_id, "renamed")
+            second = self._run_job(history_id, copy_id, use_cached_job=True)
+            assert self._copied_from_job_id(second) == (first if reused else None)
+
     def _assert_job_search_finds_job(self, found: bool) -> None:
         with self.dataset_populator.test_history() as history_id:
             hda = self.dataset_populator.new_dataset(history_id, content="1\n", wait=True)
             first = self._run_job(history_id, hda["id"])
             self.dataset_populator.wait_for_history(history_id, assert_ok=True)
-            jobs = self.dataset_populator.search_jobs(TOOL_ID, _inputs(hda["id"]), history_id)
+            jobs = self.dataset_populator.search_jobs(self.tool_id, _inputs(hda["id"]), history_id)
             assert [job["id"] for job in jobs] == ([first] if found else [])
 
 
@@ -218,3 +233,15 @@ class TestToolPatchAlreadyApplied(BaseToolPatchesIntegrationTestCase):
         assert state["state"] == "already_applied"
         unpatched = get_tool_source(os.path.join(FUNCTIONAL_TOOLS, "identifier_single_unsanitized_fixed.xml"))
         assert self._raw_tool_source() == unpatched.to_string()
+
+
+class TestJobCacheForUnpatchedToolWithoutNames(BaseToolPatchesIntegrationTestCase):
+    """The collection keys another tool, so this one loads unpatched."""
+
+    tool_id = COPY_TOOL_ID
+
+    def test_job_cache_reuses_job_for_renamed_input(self):
+        response = self._get(f"tools/{self.tool_id}", admin=True)
+        self._assert_status_code_is(response, 200)
+        assert "patches" not in response.json()
+        self._assert_job_cache_reuse_for_renamed_copy(True)
