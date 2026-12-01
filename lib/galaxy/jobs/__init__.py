@@ -152,6 +152,7 @@ from galaxy.tools.parameters import (
     collect_directory_uris,
     params_to_json_internal,
 )
+from galaxy.tools.patches import patch_blocks_job_cache
 from galaxy.util import (
     parse_xml_string,
     RWXRWXRWX,
@@ -1495,9 +1496,15 @@ class MinimalJobWrapper(HasResourceParameters):
             self.environment_variables,
             self.interactivetools,
         ) = tool_evaluator.build()
-        if tool_evaluator.use_cached_job and job.user and job.tool_id and not tool_evaluator.consumes_names:
+        assert self.tool
+        if (
+            tool_evaluator.use_cached_job
+            and job.user
+            and job.tool_id
+            and not tool_evaluator.consumes_names
+            and not patch_blocks_job_cache(self.tool.patch)
+        ):
             # search again, now we know tool doesn't require name match
-            assert self.tool
             # Some wrappers (e.g. QIIME2) declare __-prefixed input sections.
             # Keep these scientific parameters while excluding internal state.
             param_dump = {

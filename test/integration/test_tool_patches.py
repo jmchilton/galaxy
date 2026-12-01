@@ -245,3 +245,16 @@ class TestJobCacheForUnpatchedToolWithoutNames(BaseToolPatchesIntegrationTestCas
         self._assert_status_code_is(response, 200)
         assert "patches" not in response.json()
         self._assert_job_cache_reuse_for_renamed_copy(True)
+
+
+class TestToolPatchJobCacheForToolWithoutNames(BaseToolPatchesIntegrationTestCase):
+    """The job handler searches the job cache again for a tool whose command uses no names."""
+
+    collection = "copy_input_lines"
+    tool_id = COPY_TOOL_ID
+
+    def test_unusual_inputs_patch_skips_job_cache(self):
+        (state,) = self._patch_states()
+        assert (state["state"], state["reproducibility"]) == ("applied", "unusual_inputs")
+        self._assert_job_cache_reuse(False)
+        self._assert_job_cache_reuse_for_renamed_copy(False)
