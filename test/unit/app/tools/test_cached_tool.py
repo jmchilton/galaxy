@@ -1663,9 +1663,9 @@ PATCH_INFO = ToolPatchInfo(
         PatchState(
             state="applied",
             kind="security",
-            key="iuc/bedtools/bedtools_mergebed/2.31.1+galaxy2",
+            key="owner1/repo_a/patch_probe/1.0+galaxy0",
             collection={"name": "test-patches", "version": "2026.11.25"},
-            path="patches/iuc/bedtools/bedtools_mergebed/2.31.1+galaxy2.yml",
+            path="patches/owner1/repo_a/patch_probe/1.0+galaxy0.yml",
             digest="e" * 64,
             reproducibility="unusual_inputs",
             reproducibility_doc="Jobs with quoted names now run differently.",
