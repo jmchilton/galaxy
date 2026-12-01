@@ -17,7 +17,7 @@ def test_hash_initialization_is_lazy(tmp_path):
     path = tmp_path / "tool.xml"
     path.write_text("original")
     cache = ToolCache()
-    cache.cache_tool(path, Mock(id="tool", _macro_paths=[]))
+    cache.cache_tool(path, Mock(id="tool", _macro_paths=[], _patch_watched_files={}))
     assert cache._hash_by_tool_paths[str(path)]._tool_hash is None
 
     cache.assert_hashes_initialized()
@@ -34,7 +34,7 @@ def test_cache_tool_during_hash_initialization(tmp_path, monkeypatch, changed_fi
     macro = tmp_path / "macros.xml"
     for path in (initial, config, macro):
         path.write_text("original")
-    cache.cache_tool(initial, Mock(id="initial", all_ids=["initial"], _macro_paths=[]))
+    cache.cache_tool(initial, Mock(id="initial", all_ids=["initial"], _macro_paths=[], _patch_watched_files={}))
 
     hashing_started = Event()
     insertion_waiting = Event()
@@ -66,7 +66,7 @@ def test_cache_tool_during_hash_initialization(tmp_path, monkeypatch, changed_fi
         return md5_hash_file(path)
 
     monkeypatch.setattr(cache_module, "md5_hash_file", blocking_hash)
-    tool = Mock(id="tool", all_ids=["tool"], _macro_paths=[macro])
+    tool = Mock(id="tool", all_ids=["tool"], _macro_paths=[macro], _patch_watched_files={})
     with ThreadPoolExecutor(max_workers=2) as executor:
         initialization = executor.submit(cache.assert_hashes_initialized)
         try:
