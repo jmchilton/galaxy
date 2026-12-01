@@ -306,6 +306,7 @@ def probe(tmp_path: Path) -> XmlToolSource:
         ),
         pytest.param(security_doc(QUOTE_LABEL, surprise=1), id="unknown_field"),
         # removed from the format; now unknown keys like any other
+        pytest.param(security_doc(QUOTE_LABEL, upstream=[], authoring="hand"), id="removed_authoring_field"),
         pytest.param(security_doc(QUOTE_LABEL, upstream=[], collection_fix=True), id="removed_collection_fix_field"),
         pytest.param(security_doc(QUOTE_LABEL, upstream=[], review_finding=True), id="removed_review_finding_field"),
         pytest.param(
@@ -391,18 +392,16 @@ MIXED_NO_UPSTREAM = security_doc(
     needed_from="26.1",
     galaxy_change=GALAXY_CHANGE,
     upstream=[],
-    authoring="hand",
 )
-REVIEW_FINDING = security_doc(**ADVISORY_ONLY_NO_UPSTREAM, authoring="hand", advisory=REVIEW_FINDING_ADVISORY)
-# Hand ops the collection wrote and a review-finding advisory, no upstream entry at all.
-OPS_AND_REVIEW_FINDING = security_doc(QUOTE_LABEL, upstream=[], authoring="hand", advisory=REVIEW_FINDING_ADVISORY)
+REVIEW_FINDING = security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=REVIEW_FINDING_ADVISORY)
+# Ops the collection wrote and an advisory no upstream release fixes: no upstream entry at all.
+OPS_AND_REVIEW_FINDING = security_doc(QUOTE_LABEL, upstream=[], advisory=REVIEW_FINDING_ADVISORY)
 
 
 @pytest.mark.parametrize(
     "doc",
     [
         pytest.param(security_doc(QUOTE_LABEL, upstream=[]), id="security_ops"),
-        pytest.param(security_doc(QUOTE_LABEL, upstream=[], authoring="hand"), id="hand_security_ops"),
         pytest.param({k: v for k, v in security_doc(QUOTE_LABEL).items() if k != "upstream"}, id="no_upstream_key"),
         pytest.param(security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=ADVISORY), id="advisory_only"),
         pytest.param(security_doc(QUOTE_LABEL, advisory=ADVISORY, upstream=[]), id="ops_and_advisory"),
