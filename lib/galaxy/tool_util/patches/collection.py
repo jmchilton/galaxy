@@ -250,6 +250,10 @@ class PatchCollection:
     def has_key(self, key: PatchKey) -> bool:
         return key in self._files or key in self._overrides
 
+    def keys(self) -> set[PatchKey]:
+        """Every key with a version file or a per-changeset override."""
+        return set(self._files) | set(self._overrides)
+
     def version_file(self, key: PatchKey) -> str | None:
         return self._files.get(key)
 

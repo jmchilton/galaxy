@@ -258,3 +258,43 @@ class TestToolPatchJobCacheForToolWithoutNames(BaseToolPatchesIntegrationTestCas
         assert (state["state"], state["reproducibility"]) == ("applied", "unusual_inputs")
         self._assert_job_cache_reuse(False)
         self._assert_job_cache_reuse_for_renamed_copy(False)
+
+
+class TestToolPatchFirstCollectionSupplies(BaseToolPatchesIntegrationTestCase):
+    """Two collections hold the tool: the first supplies its patch and the second is ignored for it."""
+
+    @classmethod
+    def handle_galaxy_config_kwds(cls, config) -> None:
+        super().handle_galaxy_config_kwds(config)
+        config["tool_patch_paths"] = [
+            os.path.join(FIXTURES, name)
+            for name in ("identifier_single_unsanitized_validator", "identifier_single_unsanitized", "copy_input_lines")
+        ]
+
+    def test_first_collection_supplies_the_patch(self):
+        (state,) = self._patch_states()
+        assert (state["state"], state["reproducibility"]) == ("applied", "rejects_inputs")
+        assert state["collection"]["name"] == "identifier-single-unsanitized-validator-test"
+        assert state["shadowed"] == [{"name": "identifier-single-unsanitized-test", "version": "2026.11.25"}]
+        assert self._listed_tool(admin=True)["patches"] == [state]
+        raw = self._raw_tool_source()
+        assert 'type="empty_dataset"' in raw and "#set $clean_identifier" not in raw
+
+    def test_collection_holding_another_tool_still_applies(self):
+        response = self._get(f"tools/{COPY_TOOL_ID}", admin=True)
+        self._assert_status_code_is(response, 200)
+        (state,) = response.json()["patches"]
+        assert (state["state"], state["collection"]["name"], state["shadowed"]) == (
+            "applied",
+            "copy-input-lines-test",
+            [],
+        )
+
+
+class TestToolPatchFirstCollectionSuppliesCachedToolbox(TestToolPatchFirstCollectionSupplies):
+    """The populator stores the first collection's patch and the index carries the shadowed collections."""
+
+    @classmethod
+    def handle_galaxy_config_kwds(cls, config) -> None:
+        super().handle_galaxy_config_kwds(config)
+        config["use_cached_toolbox"] = True
