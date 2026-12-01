@@ -85,6 +85,29 @@ def test_validate_wrong_data_ref():
         assert valid is False
 
 
+NAMED_COLUMN_FILTER_TOOL = """<tool id="named_column_filter" name="named_column_filter" version="1.0.0">
+    <command>echo '$parameter'</command>
+    <inputs>
+        <param name="parameter" type="select">
+            <options from_data_table="not_configured">
+                <filter type="static_value" column="version" value="5.0"/>
+            </options>
+        </param>
+    </inputs>
+    <outputs/>
+</tool>
+"""
+
+
+def test_validate_named_column_filter_on_missing_data_table(tmp_path):
+    full_path = tmp_path / "tool.xml"
+    full_path.write_text(NAMED_COLUMN_FILTER_TOOL)
+    with get_tool_validator() as tv:
+        tool, valid, message = tv.load_tool_from_config(repository_id=None, full_path=str(full_path))
+        assert valid is True, message
+        assert [param.name for param in tool.params_with_missing_data_table_entry] == ["parameter"]
+
+
 DRILL_DOWN_FROM_FILE_TOOL = """<tool id="drill_down_from_file" name="drill_down_from_file" version="1.0.0">
     <command>echo '$parameter'</command>
     <inputs>
