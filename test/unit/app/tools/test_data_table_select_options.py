@@ -145,11 +145,11 @@ MISSING_TABLE_FILTERS = [
     '<filter type="regexp" column="version" value="5"/>',
     '<filter type="param_value" ref="other" column="version"/>',
     '<filter type="unique_value" column="version"/>',
-    '<filter type="multiple_splitter" column="version"/>',
+    '<filter type="multiple_splitter" column="version" separator="."/>',
     '<filter type="attribute_value_splitter" column="name"/>',
-    '<filter type="sort_by" column="version"/>',
-    '<filter type="sort_by" column="2"/>',
-    '<filter type="data_table" column="version" table_name="refs" data_table_column="version"/>',
+    '<filter type="sort_by" column="version" reverse_sort_order="True"/>',
+    '<filter type="sort_by" column="2" reverse_sort_order="True"/>',
+    '<filter type="data_table" column="version" table_name="refs" data_table_column="version" keep="False"/>',
 ]
 
 
@@ -167,7 +167,14 @@ def test_filter_on_a_table_installed_after_loading(table_select, tmp_path, filte
         <columns>value, name, version, path</columns><file path="{tmp_path / "refs.loc"}" />
     </table></tables>""")
     trans.app.tool_data_tables.add_new_entries_from_config_file(str(config), str(tmp_path), None)
-    assert param.get_options(trans, {"other": "5.0"})
+    configured, _ = table_select(f'<options from_data_table="refs">{filter_xml}</options>')
+    unfiltered, _ = table_select()
+
+    def options(p):
+        return [(option.name, option.value) for option in p.get_options(trans, {"other": "5.0"})]
+
+    assert options(param) == options(configured)
+    assert options(param) != options(unfiltered)
 
 
 def test_data_meta_filter_on_a_table_that_is_not_installed_with_a_dataset(table_select):
