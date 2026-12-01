@@ -307,6 +307,8 @@ def probe(tmp_path: Path) -> XmlToolSource:
             id="advisory_enable_policy",
         ),
         pytest.param(security_doc(QUOTE_LABEL, surprise=1), id="unknown_field"),
+        # removed from the format; now an unknown key like any other
+        pytest.param(security_doc(QUOTE_LABEL, upstream=[], authoring="hand"), id="removed_authoring_field"),
         pytest.param(
             security_doc(QUOTE_LABEL, upstream=[{"repo": "o/r", "pr": 1}]), id="upstream_without_merge_commit"
         ),
@@ -365,7 +367,7 @@ def test_invalid_patch_files_are_rejected(doc: dict[str, Any]) -> None:
 
 
 # Deprecated flags that exempted files from the gone upstream rule; Galaxy accepts and ignores them.
-COLLECTION_FIX = {"authoring": "hand", "collection_fix": True}
+COLLECTION_FIX = {"collection_fix": True}
 REVIEW_FINDING_ADVISORY = {**ADVISORY, "fixed_in": "none", "action": "info", "code": "review_finding"}
 ADVISORY_ONLY_NO_UPSTREAM: dict[str, Any] = {
     "ops": None,
@@ -380,20 +382,16 @@ MIXED_NO_UPSTREAM = security_doc(
     needed_from="26.1",
     galaxy_change=GALAXY_CHANGE,
     upstream=[],
-    authoring="hand",
 )
-REVIEW_FINDING = security_doc(**ADVISORY_ONLY_NO_UPSTREAM, authoring="hand", advisory=REVIEW_FINDING_ADVISORY)
-# A collection fix with an advisory no upstream release fixes: hand ops and an advisory, no upstream entry at all.
-COLLECTION_FIX_REVIEW_FINDING = security_doc(
-    QUOTE_LABEL, upstream=[], authoring="hand", advisory=REVIEW_FINDING_ADVISORY
-)
+REVIEW_FINDING = security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=REVIEW_FINDING_ADVISORY)
+# A collection fix with an advisory no upstream release fixes: ops and an advisory, no upstream entry at all.
+COLLECTION_FIX_REVIEW_FINDING = security_doc(QUOTE_LABEL, upstream=[], advisory=REVIEW_FINDING_ADVISORY)
 
 
 @pytest.mark.parametrize(
     "doc",
     [
         pytest.param(security_doc(QUOTE_LABEL, upstream=[]), id="security_ops"),
-        pytest.param(security_doc(QUOTE_LABEL, upstream=[], authoring="hand"), id="hand_security_ops"),
         pytest.param({k: v for k, v in security_doc(QUOTE_LABEL).items() if k != "upstream"}, id="no_upstream_key"),
         pytest.param(security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=ADVISORY), id="advisory_only"),
         pytest.param(security_doc(QUOTE_LABEL, advisory=ADVISORY, upstream=[]), id="ops_and_advisory"),
@@ -416,7 +414,6 @@ def test_security_files_load_without_a_security_upstream_entry(doc: dict[str, An
 FLAG_HOSTS = [
     pytest.param(security_doc(QUOTE_LABEL, upstream=[], **COLLECTION_FIX), id="collection_fix"),
     pytest.param(security_doc(QUOTE_LABEL, **COLLECTION_FIX), id="collection_fix_stacked_on_upstream"),
-    pytest.param(security_doc(QUOTE_LABEL, upstream=[], collection_fix=True), id="collection_fix_not_hand_authored"),
     pytest.param(compat_doc(QUOTE_LABEL, **COLLECTION_FIX), id="collection_fix_compat_ops_only"),
     pytest.param(
         security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=ADVISORY, **COLLECTION_FIX),
