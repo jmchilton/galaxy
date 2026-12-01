@@ -255,12 +255,11 @@ class ToolPatchDatabase:
     def _log_shadowed_keys(self) -> None:
         if len(self._active) < 2:
             return
-        holders: dict[PatchKey, list[PatchCollection]] = {}
+        keys: set[PatchKey] = set()
         for c in self._active:
-            for key in c.keys():
-                holders.setdefault(key, []).append(c)
-        for key in sorted(holders):
-            supplier, *shadowed = holders[key]
+            keys.update(c.keys())
+        for key in sorted(keys):
+            supplier, *shadowed = self._holders(key)
             if shadowed:
                 log.info(
                     "tool patches: %s from %s; shadows %s",
