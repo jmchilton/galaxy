@@ -773,7 +773,7 @@ def test_ops_outside_inputs_skip_the_parameter_model(probe: XmlToolSource, monke
 # --- keys ---
 
 
-@pytest.mark.parametrize("segment", ["1.4.5+Galaxy2", "dada2_filterAndTrim", "EMBOSS: sirna89", "a!b%c", "é", "x.y"])
+@pytest.mark.parametrize("segment", ["1.4.5+Galaxy2", "probe_mixedCase", "PROBE: tool42", "a!b%c", "é", "x.y"])
 def test_segments_are_stored_verbatim(segment: str) -> None:
     assert is_valid_segment(segment)
 
