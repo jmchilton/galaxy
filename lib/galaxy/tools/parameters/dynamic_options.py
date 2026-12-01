@@ -53,6 +53,9 @@ class Filter:
     A filter takes the current options list and modifies it.
     """
 
+    # True when a column waits on a data table that isn't configured; see DynamicOptions._apply_filters
+    defers_columns = False
+
     @classmethod
     def from_element(cls, d_option, elem):
         """Loads the proper filter by the type attribute of elem"""
@@ -73,27 +76,18 @@ class Filter:
         raise TypeError("Abstract Method")
 
     def _parse_column(self, column_spec: str) -> int | str:
-        """Index of ``column_spec``, or the spec itself while the columns come from a data table
-        that isn't configured here; ``_column_index`` resolves it once the table is."""
+        """Index of ``column_spec``, or the spec itself while its data table isn't configured."""
         d_option = self.dynamic_option
         if d_option.columns_from_table and d_option.tool_data_table is None:
+            self.defers_columns = True
             return column_spec
         return d_option.column_spec_to_index(column_spec)
 
-    def _column_index(self, column: int | str) -> int | None:
-        """Index of a column returned by ``_parse_column``; ``None`` while its data table isn't configured,
-        in which case the filter leaves the options (only those added by ``add_value``) unchanged."""
+    def _column_index(self, column: int | str) -> int:
+        """Index of a column returned by ``_parse_column``."""
         if isinstance(column, int):
             return column
-        if self.dynamic_option.tool_data_table is None:
-            return None
         return self.dynamic_option.column_spec_to_index(column)
-
-    def _column_indices(self, columns: list[int | str]) -> list[int] | None:
-        indices = [self._column_index(column) for column in columns]
-        if any(index is None for index in indices):
-            return None
-        return cast(list[int], indices)
 
 
 class StaticValueFilter(Filter):
@@ -121,8 +115,6 @@ class StaticValueFilter(Filter):
 
     def filter_options(self, options: Sequence[ParameterOption], trans: ProvidesHistoryContext, other_values):
         column = self._column_index(self.column)
-        if column is None:
-            return list(options)
         rval = []
         filter_value = self.value
         try:
@@ -160,8 +152,6 @@ class RegexpFilter(Filter):
 
     def filter_options(self, options: Sequence[ParameterOption], trans: ProvidesHistoryContext, other_values):
         column = self._column_index(self.column)
-        if column is None:
-            return list(options)
         rval = []
         filter_value = self.value
         try:
@@ -277,8 +267,6 @@ class DataMetaFilter(Filter):
 
         if self.column is not None:
             column = self._column_index(self.column)
-            if column is None:
-                return list(options)
             rval: list[ParameterOption] = []
             for fields in options:
                 if compare_meta_value(fields[column], meta_value):
@@ -357,8 +345,6 @@ class ParamValueFilter(Filter):
         ref_values = [str(_) for _ in ref_values]
 
         column = self._column_index(self.column)
-        if column is None:
-            return list(options)
         rval = []
         for fields in options:
             if self.keep == (fields[column] in ref_values):
@@ -387,8 +373,6 @@ class UniqueValueFilter(Filter):
 
     def filter_options(self, options: Sequence[ParameterOption], trans: ProvidesHistoryContext, other_values):
         column = self._column_index(self.column)
-        if column is None:
-            return list(options)
         rval = []
         seen = set()
         for fields in options:
@@ -418,9 +402,7 @@ class MultipleSplitterFilter(Filter):
         self.columns = [self._parse_column(column) for column in columns.split(",")]
 
     def filter_options(self, options: Sequence[ParameterOption], trans: ProvidesHistoryContext, other_values):
-        columns = self._column_indices(self.columns)
-        if columns is None:
-            return list(options)
+        columns = [self._column_index(column) for column in self.columns]
         rval = []
         for fields in options:
             for column in columns:
@@ -456,9 +438,7 @@ class AttributeValueSplitterFilter(Filter):
         self.columns = [self._parse_column(column) for column in columns.split(",")]
 
     def filter_options(self, options, trans: ProvidesHistoryContext, other_values):
-        columns = self._column_indices(self.columns)
-        if columns is None:
-            return list(options)
+        columns = [self._column_index(column) for column in self.columns]
         attr_names = set()
         rval = []
         for fields in options:
@@ -599,8 +579,6 @@ class SortByColumnFilter(Filter):
 
     def filter_options(self, options, trans: ProvidesHistoryContext, other_values):
         column = self._column_index(self.column)
-        if column is None:
-            return list(options)
         return sorted(options, key=lambda x: x[column], reverse=self.reverse)
 
 
@@ -637,8 +615,6 @@ class DataTableFilter(Filter):
 
     def filter_options(self, options, trans: ProvidesHistoryContext, other_values):
         column = self._column_index(self.column)
-        if column is None:
-            return list(options)
         # get column from data table, by index or column name
         entries = None
         try:
@@ -908,8 +884,14 @@ class DynamicOptions:
             options = list(self.file_fields)
         else:
             options = []
+        return self._apply_filters(options, trans, other_values)
+
+    def _apply_filters(self, options, trans: ProvidesHistoryContext, other_values):
+        """Apply the filters, skipping those whose columns wait on a data table that isn't configured."""
+        table_missing = any(filter.defers_columns for filter in self.filters) and self.tool_data_table is None
         for filter in self.filters:
-            options = filter.filter_options(options, trans, other_values)
+            if not (table_missing and filter.defers_columns):
+                options = filter.filter_options(options, trans, other_values)
         return options
 
     @staticmethod
@@ -1095,8 +1077,7 @@ class DynamicOptions:
                 hda = fields[-1] if isinstance(fields[-1], HistoryDatasetAssociation) else None
                 rval.append(ParameterOption(name, value, False, dataset=hda))
         else:
-            for filter in self.filters:
-                rval = filter.filter_options(rval, trans, other_values)
+            rval = self._apply_filters(rval, trans, other_values)
         return self.to_parameter_options(rval)
 
     def column_spec_to_index(self, column_spec):
