@@ -6,6 +6,7 @@ from galaxy.tool_util.unittest_utils import functional_test_tool_path
 from galaxy.tool_util.unittest_utils.tool_patches import (
     replace_text_op,
     security_patch,
+    UPSTREAM,
     write_collection,
 )
 from galaxy_test.driver import integration_util
@@ -198,7 +199,7 @@ class BaseToolSecurityAdminApi(integration_util.IntegrationTestCase):
         (op,) = view["ops"]
         assert (op["op"], op["kind"], op["selector"]) == ("replace_text", "security", "command")
         assert "clean_identifier" in op["new"] and "clean_identifier" in view["raw"]
-        assert view["upstream"][0]["repo"] == "galaxyproject/tools-iuc"
+        assert view["upstream"][0]["repo"] == UPSTREAM["repo"]
         for collection, path in (
             (COLLECTION, "patches/_local/not_loaded/1.0.yml"),
             (COLLECTION, "collection.yml"),

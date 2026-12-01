@@ -301,8 +301,8 @@ class ScriptGuard(_FileModel):
 class PatchFile(_FileModel):
     format_version: Literal[1]
     kind: FileKind
-    # the upstream PRs the file follows, for reference; a fix the collection authored, or an advisory for findings
-    # no upstream change fixes, has none
+    # the upstream PRs the file follows, for reference; a fix the collection authored, or an advisory no upstream
+    # change addresses, has none
     upstream: list[UpstreamRef] = Field(default_factory=list)
     needed_from: NeededFrom | None = None
     galaxy_change: list[GalaxyChange] | None = Field(default=None, min_length=1)

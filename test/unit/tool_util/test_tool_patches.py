@@ -882,7 +882,7 @@ def test_security_ops_without_upstream_apply(tmp_path: Path, probe: XmlToolSourc
 
 
 REVIEW_FINDING_CODES = {
-    "review_finding": {"level": "consider", "actions": ["info"], "message": "The review keeps findings."}
+    "review_finding": {"level": "consider", "actions": ["info"], "message": "No upstream release fixes this advisory."}
 }
 
 

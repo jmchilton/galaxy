@@ -113,7 +113,7 @@ class TestToolPatchAppliedWithAdvisory(BaseToolPatchesIntegrationTestCase):
         assert state["state"] == "applied"
         advisory = state["advisory"]
         assert (advisory["code"], advisory["level"], advisory["vulnerable"]) == ("partial_fix", "must_fix", True)
-        assert advisory["message"] == "The patch fixes part of the hole. Upgrade to 1.0.1 or later."
+        assert advisory["message"] == "The patch covers part of the advisory. Upgrade to 1.0.1 or later."
         assert self._listed_tool(admin=True)["patches"] == [state]
         assert "#set $clean_identifier" in self._raw_tool_source()
 
