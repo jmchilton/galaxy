@@ -148,7 +148,7 @@ class BaseToolSecurityAdminApi(integration_util.IntegrationTestCase):
         assert unsafe["refused_rules"] == (["shell-injection"] if self.refuse else [])
         assert unsafe["patches"] == []
         assert "shell-injection" not in cleaned["severities"]
-        assert [s["state"] for s in cleaned["patches"]] == ["applied"]
+        assert [(s["state"], s["shadowed"]) for s in cleaned["patches"]] == [("applied", [])]
         assert mismatch["dispositions"]["shell-injection"] == over
         assert [s["state"] for s in mismatch["advisories_outstanding"]] == ["mismatch"]
         # A patch that lowered a finding leaves it outstanding at its new severity.

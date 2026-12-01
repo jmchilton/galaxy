@@ -11,6 +11,7 @@ from galaxy_test.driver import integration_util
 FIXTURES = os.path.join(galaxy_directory(), "test", "functional", "tool_patches")
 FUNCTIONAL_TOOLS = os.path.join(galaxy_directory(), "test", "functional", "tools")
 TOOL_ID = "identifier_single_unsanitized"
+COPY_TOOL_ID = "copy_input_lines"
 
 
 def _inputs(hda_id: str) -> dict[str, Any]:
@@ -20,6 +21,7 @@ def _inputs(hda_id: str) -> dict[str, Any]:
 class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
     framework_tool_and_types = True
     collection: str = "identifier_single_unsanitized"
+    tool_id: str = TOOL_ID
     dataset_populator: DatasetPopulator
 
     def setUp(self) -> None:
@@ -32,7 +34,7 @@ class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
         config["tool_patch_paths"] = [os.path.join(FIXTURES, cls.collection)]
 
     def _patch_states(self) -> list[dict]:
-        response = self._get(f"tools/{TOOL_ID}", admin=True)
+        response = self._get(f"tools/{self.tool_id}", admin=True)
         self._assert_status_code_is(response, 200)
         return response.json()["patches"]
 
@@ -42,16 +44,16 @@ class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
         items = response.json()
         # In panel structure the tools sit in each section's elems.
         tools = [elem for item in items for elem in item.get("elems", [item])]
-        (tool,) = [tool for tool in tools if tool.get("id") == TOOL_ID]
+        (tool,) = [tool for tool in tools if tool.get("id") == self.tool_id]
         return tool
 
     def _raw_tool_source(self) -> str:
-        response = self._get(f"tools/{TOOL_ID}/raw_tool_source", admin=True)
+        response = self._get(f"tools/{self.tool_id}/raw_tool_source", admin=True)
         self._assert_status_code_is(response, 200)
         return response.text
 
     def _run_tool(self, history_id: str, hda_id: str) -> dict:
-        run = self.dataset_populator.run_tool(TOOL_ID, _inputs(hda_id), history_id)
+        run = self.dataset_populator.run_tool(self.tool_id, _inputs(hda_id), history_id)
         self.dataset_populator.wait_for_job(run["jobs"][0]["id"], assert_ok=True)
         return run
 
@@ -172,3 +174,43 @@ class TestToolPatchAlreadyApplied(BaseToolPatchesIntegrationTestCase):
         assert state["state"] == "already_applied"
         unpatched = get_tool_source(os.path.join(FUNCTIONAL_TOOLS, "identifier_single_unsanitized_fixed.xml"))
         assert self._raw_tool_source() == unpatched.to_string()
+
+
+class TestToolPatchFirstCollectionSupplies(BaseToolPatchesIntegrationTestCase):
+    """Two collections hold the tool: the first supplies its patch and the second is ignored for it."""
+
+    @classmethod
+    def handle_galaxy_config_kwds(cls, config) -> None:
+        super().handle_galaxy_config_kwds(config)
+        config["tool_patch_paths"] = [
+            os.path.join(FIXTURES, name)
+            for name in ("identifier_single_unsanitized_validator", "identifier_single_unsanitized", "copy_input_lines")
+        ]
+
+    def test_first_collection_supplies_the_patch(self):
+        (state,) = self._patch_states()
+        assert (state["state"], state["reproducibility"]) == ("applied", "rejects_inputs")
+        assert state["collection"]["name"] == "identifier-single-unsanitized-validator-test"
+        assert state["shadowed"] == [{"name": "identifier-single-unsanitized-test", "version": "2026.11.25"}]
+        assert self._listed_tool(admin=True)["patches"] == [state]
+        raw = self._raw_tool_source()
+        assert 'type="empty_dataset"' in raw and "#set $clean_identifier" not in raw
+
+    def test_collection_holding_another_tool_still_applies(self):
+        response = self._get(f"tools/{COPY_TOOL_ID}", admin=True)
+        self._assert_status_code_is(response, 200)
+        (state,) = response.json()["patches"]
+        assert (state["state"], state["collection"]["name"], state["shadowed"]) == (
+            "applied",
+            "copy-input-lines-test",
+            [],
+        )
+
+
+class TestToolPatchFirstCollectionSuppliesCachedToolbox(TestToolPatchFirstCollectionSupplies):
+    """The populator stores the first collection's patch and the index carries the shadowed collections."""
+
+    @classmethod
+    def handle_galaxy_config_kwds(cls, config) -> None:
+        super().handle_galaxy_config_kwds(config)
+        config["use_cached_toolbox"] = True

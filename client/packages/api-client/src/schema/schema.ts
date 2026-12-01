@@ -22345,6 +22345,8 @@ export interface components {
             reproducibility?: ("identical" | "rejects_inputs" | "unusual_inputs" | "ordinary_inputs") | null;
             /** Reproducibility Doc */
             reproducibility_doc?: string | null;
+            /** Shadowed */
+            shadowed?: components["schemas"]["CollectionRef"][];
             /**
              * State
              * @enum {string}
