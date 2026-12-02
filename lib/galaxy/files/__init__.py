@@ -14,6 +14,7 @@ from galaxy.files.sources import (
     BaseFilesSource,
     PluginKind,
 )
+from galaxy.util import url_without_userinfo
 from galaxy.util.dictifiable import Dictifiable
 from galaxy.util.plugin_config import (
     plugin_source_from_dict,
@@ -238,7 +239,9 @@ class ConfiguredFileSources:
             raise exceptions.RequestParameterInvalidException(f"Invalid uri [{uri}]")
         file_source = self.find_best_match(uri)
         if not file_source:
-            raise exceptions.RequestParameterInvalidException(f"Could not find handler for URI [{uri}]")
+            raise exceptions.RequestParameterInvalidException(
+                f"Could not find handler for URI [{url_without_userinfo(uri)}]"
+            )
         path = file_source.to_relative_path(uri)
         return FileSourcePath(file_source, path)
 

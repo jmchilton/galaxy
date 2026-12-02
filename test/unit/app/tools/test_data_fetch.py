@@ -499,6 +499,22 @@ def test_hdas_url_error_shows_url_without_userinfo(test_http_server):
         assert "secret" not in error
 
 
+def test_hdas_url_no_handler_error_shows_url_without_userinfo():
+    with _execute_context(allow_localhost=True) as execute_context:
+        request = {
+            "targets": [
+                {
+                    "destination": {"type": "hdas"},
+                    "elements": [{"src": "url", "url": "ftps://user:secret@example.org/a.bed"}],
+                }
+            ]
+        }
+        execute_context.execute_request(request)
+        output = _unnamed_output(execute_context)
+        error = output["elements"][0]["error_message"]
+        assert error == "Could not find handler for URI [ftps://example.org/a.bed]"
+
+
 def test_hdca_collection_element_failed(test_http_server):
     url_12_bed = test_http_server.get_url(
         remote_url="https://raw.githubusercontent.com/galaxyproject/galaxy/dev/test-data/12.bed",
