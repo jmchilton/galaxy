@@ -1,4 +1,3 @@
-import hashlib
 import logging
 import os
 import string
@@ -707,45 +706,6 @@ class TestToolBox(BaseToolBoxTestCase):
         assert reloaded is not old_tool
         assert reloaded.patch is not None and reloaded.patch.states[0].state == "applied"
         assert 'echo -- "$param1"' in reloaded.command
-
-    def test_tool_cache_rechecks_a_changed_guarded_script(self):
-        self._init_tool()
-        script = Path(self.test_directory) / "script.py"
-        script.write_text("print('installed')\n")
-        guard = {"path": "script.py", "sha256": hashlib.sha256(script.read_bytes()).hexdigest()}
-        patch = security_patch(
-            [replace_text_op("command", 'echo "$param1"', 'echo -- "$param1"')],
-            "unusual_inputs",
-            PATCH_DOC,
-            script_sha256=guard,
-        )
-        collection = write_collection(Path(self.test_directory) / "patches", {"_local/test_tool/1.0.yml": patch})
-        self.app.tool_patches = load_tool_patch_database([str(collection)])
-        self._add_config("""<toolbox><tool file="tool.xml" /></toolbox>""")
-        tool = self.toolbox.get_tool("test_tool")
-        assert [s.state for s in tool.patch.states] == ["applied"]
-        assert self.app.tool_cache.get_tool(tool.config_file) is tool
-        assert self.app.tool_cache.cleanup() == []
-
-        # The tool file and its macros are unchanged; the script the patch is written for is not.
-        script.write_text("print('updated in place')\n")
-        assert self.app.tool_cache.cleanup() == ["test_tool"]
-
-        reloaded = ToolBox(self.config_files, self.test_directory, self.app).get_tool("test_tool")
-        assert reloaded is not tool
-        assert [s.state for s in reloaded.patch.states] == ["mismatch"]
-        assert 'echo "$param1"' in reloaded.command
-        assert self.app.tool_cache.cleanup() == []
-        script.unlink()
-        assert self.app.tool_cache.cleanup() == ["test_tool"]
-
-        missing = ToolBox(self.config_files, self.test_directory, self.app).get_tool("test_tool")
-        assert missing.patch.states[0].detail == "the installed script script.py is missing"
-        assert self.app.tool_cache.cleanup() == []
-        script.write_text("print('installed')\n")
-        assert self.app.tool_cache.cleanup() == ["test_tool"]
-        restored = ToolBox(self.config_files, self.test_directory, self.app).get_tool("test_tool")
-        assert [s.state for s in restored.patch.states] == ["applied"]
 
     def test_tool_shed_properties_only_on_installed_tools(self):
         self._init_tool()

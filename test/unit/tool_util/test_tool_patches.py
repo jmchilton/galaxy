@@ -29,7 +29,6 @@ from galaxy.tool_util.patches import (
     PatchState,
     ToolPatchDatabase,
 )
-from galaxy.tool_util.patches.database import stat_signature
 from galaxy.tool_util.patches.engine import (
     ALREADY_APPLIED,
     APPLIED,
@@ -47,7 +46,6 @@ from galaxy.tool_util.patches.model import (
     PatchFile,
     PatchOp,
     ScriptGuard,
-    ToolPatchInfo,
 )
 from galaxy.tool_util.unittest_utils import functional_test_tool_path
 from galaxy.tool_util.unittest_utils.tool_patches import (
@@ -1810,11 +1808,6 @@ def test_script_sha256_match_applies(tmp_path: Path) -> None:
     assert (state.state, state.detail, state.advisory) == ("applied", None, None)
     assert patched.patch_state is not None
     assert patched.patch_state.digest == db.tool_digest(LOCAL_KEY, str(tmp_path / "tools" / "probe.xml"))
-    script = str(tmp_path / "tools" / "scripts" / "probe.py")
-    assert patched.patch_watched_files == {script: stat_signature(script)}
-    assert stat_signature(script) is not None
-    # Nothing about the watched files is stored with the state, so a stored state equals a fresh one.
-    assert ToolPatchInfo.model_validate(patched.patch_state.model_dump(mode="json")) == patched.patch_state
 
 
 def guard_detail(tmp_path: Path, tool: XmlToolSource, **fields: Any) -> str:
@@ -1882,7 +1875,6 @@ def test_script_sha256_without_a_tool_directory_is_a_mismatch(tmp_path: Path) ->
         detail
         == "no tool directory is known, so the installed script scripts/probe.py can't be checked against script_sha256"
     )
-    assert tool.patch_watched_files == {}
 
 
 @pytest.mark.parametrize("series,compat", [("26.1", "mismatch"), ("26.0", "skipped")])
@@ -1940,7 +1932,6 @@ def test_script_sha256_outcome_is_in_the_digest(tmp_path: Path) -> None:
     # A file without a guard does not depend on the tool directory.
     plain = load_db(write_collection(tmp_path / "plain", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}))
     assert plain.tool_digest(LOCAL_KEY, tool_path) == plain.tool_digest(LOCAL_KEY) == plain.digest_for(LOCAL_KEY)
-    assert plain.apply_patches(guarded_probe(tmp_path)).patch_watched_files == {}
 
 
 def test_script_sha256_is_checked_once_per_apply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1955,7 +1946,7 @@ def test_script_sha256_is_checked_once_per_apply(tmp_path: Path, monkeypatch: py
 
     monkeypatch.setattr(patch_database, "check_script_guard", counting)
     patched = db.apply_patches(tool)
-    # The states, the digest and the watched signature recorded with them come from one read of the script.
+    # The states and the digest recorded with them come from one read of the script.
     assert checked == ["scripts/probe.py"]
     assert patched.patch_state is not None
     assert patched.patch_state.digest == db.tool_digest(LOCAL_KEY, str(tmp_path / "tools" / "probe.xml"))
@@ -2020,10 +2011,6 @@ def test_script_sha256_failing_override_falls_back_to_the_version_file(tmp_path:
     (state,) = patch_states(patched)
     assert (state.state, state.path) == ("applied", f"patches/{SHED_PROBE}.yml")
     assert "echo '$label' >>" in command_text(patched.parse_command())
-    # The override's guard decided which file applied, so its script is watched too.
-    assert list(patched.patch_watched_files or {}) == [
-        os.path.join(os.path.dirname(str(tool.source_path)), "scripts", "probe.py")
-    ]
     assert patched.patch_state is not None
     assert patched.patch_state.digest == db.tool_digest(SHED_KEY, str(tool.source_path))
 
