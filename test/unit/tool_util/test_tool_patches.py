@@ -305,8 +305,10 @@ def probe(tmp_path: Path) -> XmlToolSource:
             id="advisory_enable_policy",
         ),
         pytest.param(security_doc(QUOTE_LABEL, surprise=1), id="unknown_field"),
-        # removed from the format; now an unknown key like any other
+        # removed from the format; now unknown keys like any other
         pytest.param(security_doc(QUOTE_LABEL, upstream=[], authoring="hand"), id="removed_authoring_field"),
+        pytest.param(security_doc(QUOTE_LABEL, upstream=[], collection_fix=True), id="removed_collection_fix_field"),
+        pytest.param(security_doc(QUOTE_LABEL, upstream=[], review_finding=True), id="removed_review_finding_field"),
         pytest.param(
             security_doc(QUOTE_LABEL, upstream=[{"repo": "o/r", "pr": 1}]), id="upstream_without_merge_commit"
         ),
@@ -357,6 +359,18 @@ def probe(tmp_path: Path) -> XmlToolSource:
             ),
             id="mixed_without_security_not_identical",
         ),
+        pytest.param(
+            security_doc(
+                {**QUOTE_LABEL, "kind": "security"},
+                {**text_op("cat", "cat -"), "kind": "compat"},
+                kind="mixed",
+                needed_from="26.1",
+                galaxy_change=GALAXY_CHANGE,
+                upstream=[],
+                advisory=ADVISORY,
+            ),
+            id="mixed_advisory_without_kind",
+        ),
     ],
 )
 def test_invalid_patch_files_are_rejected(doc: dict[str, Any]) -> None:
@@ -364,8 +378,6 @@ def test_invalid_patch_files_are_rejected(doc: dict[str, Any]) -> None:
         PatchFile.model_validate(doc)
 
 
-# Deprecated flags that exempted files from the gone upstream rule; Galaxy accepts and ignores them.
-COLLECTION_FIX = {"collection_fix": True}
 REVIEW_FINDING_ADVISORY = {**ADVISORY, "fixed_in": "none", "action": "info", "code": "review_finding"}
 ADVISORY_ONLY_NO_UPSTREAM: dict[str, Any] = {
     "ops": None,
@@ -382,8 +394,8 @@ MIXED_NO_UPSTREAM = security_doc(
     upstream=[],
 )
 REVIEW_FINDING = security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=REVIEW_FINDING_ADVISORY)
-# A collection fix with an advisory no upstream release fixes: ops and an advisory, no upstream entry at all.
-COLLECTION_FIX_REVIEW_FINDING = security_doc(QUOTE_LABEL, upstream=[], advisory=REVIEW_FINDING_ADVISORY)
+# Ops the collection wrote and an advisory no upstream release fixes: no upstream entry at all.
+OPS_AND_REVIEW_FINDING = security_doc(QUOTE_LABEL, upstream=[], advisory=REVIEW_FINDING_ADVISORY)
 
 
 @pytest.mark.parametrize(
@@ -397,7 +409,7 @@ COLLECTION_FIX_REVIEW_FINDING = security_doc(QUOTE_LABEL, upstream=[], advisory=
         pytest.param(MIXED_NO_UPSTREAM, id="mixed"),
         pytest.param({**MIXED_NO_UPSTREAM, "advisory": {**ADVISORY, "kind": "security"}}, id="mixed_advisory"),
         pytest.param(REVIEW_FINDING, id="review_finding_advisory"),
-        pytest.param(COLLECTION_FIX_REVIEW_FINDING, id="ops_and_review_finding_advisory"),
+        pytest.param(OPS_AND_REVIEW_FINDING, id="ops_and_review_finding_advisory"),
         # an upstream entry of another kind doesn't need a security entry beside it
         pytest.param(
             security_doc(QUOTE_LABEL, upstream=[{**UPSTREAM, "kind": "compat"}]), id="only_a_compat_upstream_entry"
@@ -406,73 +418,6 @@ COLLECTION_FIX_REVIEW_FINDING = security_doc(QUOTE_LABEL, upstream=[], advisory=
 )
 def test_security_files_load_without_a_security_upstream_entry(doc: dict[str, Any]) -> None:
     PatchFile.model_validate(doc)
-
-
-# Every shape the old flag rules covered, including those they refused: the flags change nothing.
-FLAG_HOSTS = [
-    pytest.param(security_doc(QUOTE_LABEL, upstream=[], **COLLECTION_FIX), id="collection_fix"),
-    pytest.param(security_doc(QUOTE_LABEL, **COLLECTION_FIX), id="collection_fix_stacked_on_upstream"),
-    pytest.param(compat_doc(QUOTE_LABEL, **COLLECTION_FIX), id="collection_fix_compat_ops_only"),
-    pytest.param(
-        security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=ADVISORY, **COLLECTION_FIX),
-        id="collection_fix_advisory_only",
-    ),
-    pytest.param({**MIXED_NO_UPSTREAM, "collection_fix": True}, id="collection_fix_mixed"),
-    pytest.param({**REVIEW_FINDING, "review_finding": True}, id="review_finding"),
-    pytest.param({**COLLECTION_FIX_REVIEW_FINDING, **COLLECTION_FIX, "review_finding": True}, id="both_flags"),
-    pytest.param(
-        {**REVIEW_FINDING, "review_finding": True, "upstream": [UPSTREAM]}, id="review_finding_stacked_on_upstream"
-    ),
-    pytest.param(security_doc(QUOTE_LABEL, upstream=[], review_finding=True), id="review_finding_without_advisory"),
-    pytest.param(
-        compat_doc(QUOTE_LABEL, review_finding=True, advisory={**ADVISORY, "kind": "compat"}),
-        id="review_finding_compat_advisory",
-    ),
-    *[
-        pytest.param({**REVIEW_FINDING, "review_finding": v, "collection_fix": v}, id=f"flags_{v!r}")
-        for v in (False, None, 1, 1.0, "true")
-    ],
-]
-
-
-@pytest.mark.parametrize("doc", FLAG_HOSTS)
-def test_deprecated_flags_are_accepted_and_ignored(doc: dict[str, Any]) -> None:
-    without = {k: v for k, v in doc.items() if k not in ("collection_fix", "review_finding")}
-    assert PatchFile.model_validate(doc) == PatchFile.model_validate(without)
-
-
-def test_deprecated_flags_are_not_fields() -> None:
-    assert not {"collection_fix", "review_finding"} & set(PatchFile.model_fields)
-
-
-@pytest.mark.parametrize(
-    "doc",
-    [
-        pytest.param({**security_doc(QUOTE_LABEL, upstream=[], **COLLECTION_FIX), "kind": "bogus"}, id="bad_kind"),
-        pytest.param(
-            {**REVIEW_FINDING, "review_finding": True, "advisory": {**REVIEW_FINDING_ADVISORY, "fixed_in": ""}},
-            id="empty_fixed_in",
-        ),
-        pytest.param(security_doc(ops=None, collection_fix=True, review_finding=True), id="neither_ops_nor_advisory"),
-        pytest.param(
-            security_doc(QUOTE_LABEL, upstream=[{"repo": "o/r", "pr": 1}], **COLLECTION_FIX), id="bad_upstream_entry"
-        ),
-        pytest.param(
-            {**MIXED_NO_UPSTREAM, "collection_fix": True, "advisory": ADVISORY}, id="mixed_advisory_without_kind"
-        ),
-    ],
-)
-def test_deprecated_flags_dont_rescue_invalid_files(doc: dict[str, Any]) -> None:
-    without = {k: v for k, v in doc.items() if k not in ("collection_fix", "review_finding")}
-    with pytest.raises(ValidationError) as expected:
-        PatchFile.model_validate(without)
-    with pytest.raises(ValidationError) as flagged:
-        PatchFile.model_validate(doc)
-
-    def summary(e: pytest.ExceptionInfo[ValidationError]) -> list[tuple[Any, ...]]:
-        return [(err["type"], err["loc"], err["msg"]) for err in e.value.errors()]
-
-    assert summary(flagged) == summary(expected)
 
 
 def test_unquoted_needed_from_in_yaml_is_rejected() -> None:
@@ -928,21 +873,12 @@ def test_applied_patch_rebuilds_tool_source(
     assert state.advisory is None
 
 
-@pytest.mark.parametrize(
-    "doc",
-    [
-        pytest.param(security_doc(QUOTE_LABEL, upstream=[]), id="no_upstream"),
-        pytest.param(security_doc(QUOTE_LABEL, upstream=[], **COLLECTION_FIX), id="collection_fix"),
-        pytest.param(security_doc(QUOTE_LABEL, upstream=[], collection_fix=False), id="collection_fix_false"),
-    ],
-)
-def test_security_ops_without_upstream_apply(tmp_path: Path, probe: XmlToolSource, doc: dict[str, Any]) -> None:
-    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
+def test_security_ops_without_upstream_apply(tmp_path: Path, probe: XmlToolSource) -> None:
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: security_doc(QUOTE_LABEL, upstream=[])}))
     patched = db.apply_patches(probe)
     assert "echo '$label' >>" in command_text(patched.parse_command())
     (state,) = patch_states(patched)
     assert (state.state, state.kind, state.upstream) == ("applied", "security", [])
-    assert "collection_fix" not in state.model_dump()
 
 
 REVIEW_FINDING_CODES = {
@@ -950,17 +886,8 @@ REVIEW_FINDING_CODES = {
 }
 
 
-@pytest.mark.parametrize(
-    "doc",
-    [
-        pytest.param(REVIEW_FINDING, id="no_flag"),
-        pytest.param({**REVIEW_FINDING, "review_finding": True}, id="review_finding"),
-    ],
-)
-def test_review_finding_advisory_shows_like_any_security_advisory(
-    tmp_path: Path, probe: XmlToolSource, doc: dict[str, Any]
-) -> None:
-    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}, codes=REVIEW_FINDING_CODES))
+def test_review_finding_advisory_shows_like_any_security_advisory(tmp_path: Path, probe: XmlToolSource) -> None:
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: REVIEW_FINDING}, codes=REVIEW_FINDING_CODES))
     assert db.apply_patches(probe) is probe
     (state,) = patch_states(probe)
     assert (state.state, state.kind, state.upstream) == ("advisory", "security", [])
@@ -971,12 +898,10 @@ def test_review_finding_advisory_shows_like_any_security_advisory(
         True,
         "none",
     )
-    assert "review_finding" not in state.model_dump()
 
 
-def test_collection_fix_with_review_finding_applies_its_ops(tmp_path: Path, probe: XmlToolSource) -> None:
-    doc = {**COLLECTION_FIX_REVIEW_FINDING, **COLLECTION_FIX, "review_finding": True}
-    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}, codes=REVIEW_FINDING_CODES))
+def test_ops_with_review_finding_advisory_apply(tmp_path: Path, probe: XmlToolSource) -> None:
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: OPS_AND_REVIEW_FINDING}, codes=REVIEW_FINDING_CODES))
     patched = db.apply_patches(probe)
     assert "echo '$label' >>" in command_text(patched.parse_command())
     (state,) = patch_states(patched)
