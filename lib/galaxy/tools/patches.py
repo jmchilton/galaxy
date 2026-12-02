@@ -13,23 +13,14 @@ from galaxy.tool_util.patches import (
     key_from_ids,
     load_tool_patch_database,
     ToolPatchDatabase,
-    ToolPatchInfo,
 )
-from galaxy.tool_util.patches.engine import APPLIED
-from galaxy.tool_util.patches.model import (
-    level_index,
-    ReproducibilityLevel,
-)
+from galaxy.tool_util.patches.model import ReproducibilityLevel
 from galaxy.util.path import StrPath
 from galaxy.version import VERSION_MAJOR
 
 if TYPE_CHECKING:
     from galaxy.config import GalaxyAppConfiguration
     from galaxy.tools.source_store.index import ToolIndexEntry
-
-# Job-cache reuse across the patched/unpatched boundary is safe only up to this level.
-JOB_CACHE_SAFE_LEVEL: ReproducibilityLevel = "rejects_inputs"
-
 
 # (paths, reproducibility, requirement_changes)
 _Settings = tuple[tuple[str, ...], ReproducibilityLevel, bool]
@@ -81,14 +72,3 @@ def indexed_patch_is_current(db: ToolPatchDatabase | None, entry: "ToolIndexEntr
         key = key_from_ids(entry.id, entry.id, entry.version)
         current = db.tool_digest(key, os.fspath(config_file)) if key is not None else None
     return recorded == current
-
-
-def patch_blocks_job_cache(patch: ToolPatchInfo | None) -> bool:
-    """True when an applied patch may change previously successful jobs' outputs."""
-    if patch is None:
-        return False
-    safe = level_index(JOB_CACHE_SAFE_LEVEL)
-    return any(
-        state.state == APPLIED and state.reproducibility is not None and level_index(state.reproducibility) > safe
-        for state in patch.states
-    )
