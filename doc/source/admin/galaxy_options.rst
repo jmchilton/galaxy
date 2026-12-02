@@ -1497,7 +1497,7 @@
     Apply tool patches that change a tool's requirements (packages or
     containers). When false, such patches are reported as advisories
     and not applied.
-:Default: ``false``
+:Default: ``true``
 :Type: bool
 
 

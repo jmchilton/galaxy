@@ -1122,7 +1122,7 @@ galaxy:
   # Apply tool patches that change a tool's requirements (packages or
   # containers). When false, such patches are reported as advisories and
   # not applied.
-  #tool_patch_requirement_changes: false
+  #tool_patch_requirement_changes: true
 
   # Set this to true to attempt to resolve bio.tools metadata for tools
   # for tool not resolved via biotools_content_directory.
