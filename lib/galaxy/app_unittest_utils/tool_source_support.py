@@ -29,7 +29,7 @@ class PopulateConfig:
     datatypes_config: list[str] = []
     tool_patch_paths: list[str] = []
     tool_patch_reproducibility = "ordinary_inputs"
-    tool_patch_requirement_changes = False
+    tool_patch_requirement_changes = True
     tool_security_refuse_static_findings = False
     tool_security_review_static_findings = False
     tool_security_refuse_static_findings_severity = "high"
