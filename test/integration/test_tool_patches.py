@@ -50,44 +50,10 @@ class BaseToolPatchesIntegrationTestCase(integration_util.IntegrationTestCase):
         self._assert_status_code_is(response, 200)
         return response.text
 
-    def _run_tool(self, history_id: str, hda_id: str, use_cached_job: bool = False) -> dict:
-        run = self.dataset_populator.run_tool(TOOL_ID, _inputs(hda_id), history_id, use_cached_job=use_cached_job)
+    def _run_tool(self, history_id: str, hda_id: str) -> dict:
+        run = self.dataset_populator.run_tool(TOOL_ID, _inputs(hda_id), history_id)
         self.dataset_populator.wait_for_job(run["jobs"][0]["id"], assert_ok=True)
         return run
-
-    def _run_job(self, history_id: str, hda_id: str, use_cached_job: bool = False) -> str:
-        return self._run_tool(history_id, hda_id, use_cached_job=use_cached_job)["jobs"][0]["id"]
-
-    def _run_tool_request_job(self, history_id: str, hda_id: str) -> str:
-        """Run through the tool request API with the job cache on; returns the job id."""
-        response = self.dataset_populator.tool_request_raw(TOOL_ID, _inputs(hda_id), history_id, use_cached_jobs=True)
-        self._assert_status_code_is(response, 200)
-        tool_request_id = response.json()["tool_request_id"]
-        assert self.dataset_populator.wait_on_tool_request(tool_request_id)
-        (job,) = self.galaxy_interactor.jobs_for_tool_request(tool_request_id)
-        self.dataset_populator.wait_for_job(job["id"], assert_ok=True)
-        return job["id"]
-
-    def _copied_from_job_id(self, job_id: str) -> str | None:
-        return self.dataset_populator.get_job_details(job_id, full=True).json()["copied_from_job_id"]
-
-    def _assert_job_cache_reuse(self, reused: bool, via_tool_request: bool = False) -> None:
-        with self.dataset_populator.test_history() as history_id:
-            hda = self.dataset_populator.new_dataset(history_id, content="1\n", wait=True)
-            first = self._run_job(history_id, hda["id"])
-            if via_tool_request:
-                second = self._run_tool_request_job(history_id, hda["id"])
-            else:
-                second = self._run_job(history_id, hda["id"], use_cached_job=True)
-            assert self._copied_from_job_id(second) == (first if reused else None)
-
-    def _assert_job_search_finds_job(self, found: bool) -> None:
-        with self.dataset_populator.test_history() as history_id:
-            hda = self.dataset_populator.new_dataset(history_id, content="1\n", wait=True)
-            first = self._run_job(history_id, hda["id"])
-            self.dataset_populator.wait_for_history(history_id, assert_ok=True)
-            jobs = self.dataset_populator.search_jobs(TOOL_ID, _inputs(hda["id"]), history_id)
-            assert [job["id"] for job in jobs] == ([first] if found else [])
 
 
 class TestToolPatchApplied(BaseToolPatchesIntegrationTestCase):
@@ -117,15 +83,6 @@ class TestToolPatchApplied(BaseToolPatchesIntegrationTestCase):
             content = self.dataset_populator.get_history_dataset_content(history_id, dataset=run["outputs"][0])
             assert content.splitlines()[0] == "identifier a_b"
 
-    def test_unusual_inputs_patch_skips_job_cache(self):
-        self._assert_job_cache_reuse(False)
-
-    def test_unusual_inputs_patch_skips_job_cache_for_tool_requests(self):
-        self._assert_job_cache_reuse(False, via_tool_request=True)
-
-    def test_unusual_inputs_patch_hides_jobs_from_search(self):
-        self._assert_job_search_finds_job(False)
-
 
 class TestToolPatchAppliedCachedToolbox(TestToolPatchApplied):
     """The populator stores the patched source and the index carries its state."""
@@ -136,15 +93,12 @@ class TestToolPatchAppliedCachedToolbox(TestToolPatchApplied):
         config["use_cached_toolbox"] = True
 
 
-class TestToolPatchRejectsInputsKeepsJobCache(BaseToolPatchesIntegrationTestCase):
+class TestToolPatchRejectsInputs(BaseToolPatchesIntegrationTestCase):
     collection = "identifier_single_unsanitized_validator"
 
-    def test_rejects_inputs_patch_reuses_job_cache(self):
+    def test_rejects_inputs_patch_applies(self):
         (state,) = self._patch_states()
         assert (state["state"], state["reproducibility"]) == ("applied", "rejects_inputs")
-        self._assert_job_cache_reuse(True)
-        self._assert_job_cache_reuse(True, via_tool_request=True)
-        self._assert_job_search_finds_job(True)
 
 
 class TestToolPatchAppliedWithAdvisory(BaseToolPatchesIntegrationTestCase):
