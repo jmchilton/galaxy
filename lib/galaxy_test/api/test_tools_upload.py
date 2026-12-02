@@ -1032,6 +1032,23 @@ class TestToolsUpload(ApiTestCase):
             dataset_details["state"] == "error"
         ), f"expected dataset state to be 'error', but got '{dataset_details['state']}'"
 
+    def test_upload_from_404_url_hides_userinfo(self, test_http_server):
+        url = test_http_server.get_url(
+            remote_url="https://usegalaxy.org/bla123",
+            status=404,
+            body="Not Found",
+        )
+        scheme, rest = url.split("://", 1)
+        history_id, new_dataset = self._upload(f"{scheme}://user:secret@{rest}", assert_ok=False)
+        dataset_details = self.dataset_populator.get_history_dataset_details(
+            history_id, dataset_id=new_dataset["id"], assert_ok=False
+        )
+        assert dataset_details["state"] == "error", dataset_details
+        misc_info = dataset_details["misc_info"]
+        assert misc_info.startswith(f"Unable to fetch {url}\n404 Client Error"), misc_info
+        assert f"for url: {url}" in misc_info
+        assert "secret" not in misc_info
+
     @pytest.mark.requires_tool_id("cat1")
     @pytest.mark.parametrize("use_legacy_api", ["always", "never"])
     @pytest.mark.parametrize("expect_failure", [False, True])
