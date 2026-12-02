@@ -1087,7 +1087,7 @@ mapping:
 
       tool_patch_requirement_changes:
         type: bool
-        default: false
+        default: true
         required: false
         desc: |
           Apply tool patches that change a tool's requirements (packages or

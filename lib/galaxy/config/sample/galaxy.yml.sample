@@ -1113,7 +1113,7 @@ galaxy:
   # Apply tool patches that change a tool's requirements (packages or
   # containers). When false, such patches are reported as advisories and
   # not applied.
-  #tool_patch_requirement_changes: false
+  #tool_patch_requirement_changes: true
 
   # Refuse jobs of tools whose static security review (see `python -m
   # galaxy.tool_util.security`) reports a finding at or above
