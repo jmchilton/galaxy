@@ -1558,8 +1558,6 @@ class Tool(AbstractTool, UsesDictVisibleKeys, MaybeToolParameterBundle):
         """
         self.profile = parse_profile_version(tool_source)
         self.patch: ToolPatchInfo | None = tool_source.patch_state
-        # Installed scripts the patch states depend on, which the ToolCache watches like macros.
-        self._patch_watched_files = dict(tool_source.patch_watched_files or {})
         # Get the UNIQUE id for the tool
         self.old_id = tool_source.parse_id()
         if guid is None:

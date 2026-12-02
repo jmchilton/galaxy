@@ -63,8 +63,6 @@ PositiveInt = Annotated[int, Field(strict=True, gt=0)]
 # optional list of the PRs a file follows. They will be refused as unknown keys, but only once collections have
 # stopped writing them, because a file that carries a refused key is skipped whole.
 DEPRECATED_FLAGS = frozenset({"collection_fix", "review_finding"})
-# (st_dev, st_ino, st_size, st_mtime_ns, st_ctime_ns) of a file, or None when it can't be stat'ed
-FileSignature = tuple[int, int, int, int, int] | None
 
 # Generator proposal (validator-only < sanitizer/command/configfile < everything else).
 _STRUCTURAL_TAGS = frozenset({"tool", "inputs", "section", "conditional", "when", "repeat"})
