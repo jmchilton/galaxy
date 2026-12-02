@@ -6,8 +6,6 @@ from typing import (
     Union,
 )
 
-from galaxy.tool_util.patches.database import stat_signature
-from galaxy.tool_util.patches.model import FileSignature
 from galaxy.util import unicodify
 from galaxy.util.hash_util import md5_hash_file
 
@@ -29,8 +27,6 @@ class ToolCache:
         self._hash_by_tool_paths: dict[str, ToolHash] = {}
         self._tools_by_path: dict[str, Tool] = {}
         self._tool_paths_by_id: dict[str, StrPath] = {}
-        # Installed scripts a tool's patch states depend on (script_sha256 guards), by tool file.
-        self._script_signatures: dict[str, dict[str, FileSignature]] = {}
         self._new_tool_ids: set[str] = set()
         self._removed_tool_ids: set[str] = set()
         self._removed_tools_by_path: dict[str, Tool] = {}
@@ -57,7 +53,6 @@ class ToolCache:
                 }
                 for config_filename, tool in paths_to_cleanup:
                     del self._hash_by_tool_paths[config_filename]
-                    self._script_signatures.pop(config_filename, None)
                     if os.path.exists(config_filename):
                         # This tool has probably been broken while editing on disk
                         # We record it here, so that we can recover it
@@ -96,10 +91,6 @@ class ToolCache:
                 new_mtime = os.path.getmtime(macro_path)
                 if (macro_hash := self._hash_by_tool_paths.get(str(macro_path))) and macro_hash.modtime < new_mtime:
                     return True
-            # A guarded script that appears, disappears or changes may change which tool patches apply.
-            for script_path, signature in self._script_signatures.get(config_filename, {}).items():
-                if stat_signature(script_path) != signature:
-                    return True
         except FileNotFoundError:
             return True
         return False
@@ -122,7 +113,6 @@ class ToolCache:
             if tool_id in self._tool_paths_by_id:
                 config_filename = str(self._tool_paths_by_id[tool_id])
                 del self._hash_by_tool_paths[config_filename]
-                self._script_signatures.pop(config_filename, None)
                 del self._tool_paths_by_id[tool_id]
                 del self._tools_by_path[config_filename]
                 if tool_id in self._new_tool_ids:
@@ -140,12 +130,6 @@ class ToolCache:
             self._new_tool_ids.add(tool_id)
             for macro_path in tool._macro_paths:
                 self._hash_by_tool_paths[str(macro_path)] = ToolHash(macro_path, lazy_hash=lazy_hash)
-            # The signatures the scripts had when the patch engine checked them, so a change since is caught.
-            watched = getattr(tool, "_patch_watched_files", None)
-            if watched:
-                self._script_signatures[str(config_filename)] = dict(watched)
-            else:
-                self._script_signatures.pop(str(config_filename), None)
 
     def reset_status(self) -> None:
         """
