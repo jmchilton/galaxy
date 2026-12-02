@@ -1049,6 +1049,17 @@ class TestToolsUpload(ApiTestCase):
         assert f"for url: {url}" in misc_info
         assert "secret" not in misc_info
 
+    def test_fetch_invalid_url_hides_userinfo(self, history_id):
+        targets = [
+            {
+                "destination": {"type": "hdas"},
+                "elements": [{"src": "url", "url": "unknown://user:secret@example.org/a.bed"}],
+            }
+        ]
+        response = self.dataset_populator.fetch({"history_id": history_id, "targets": targets}, assert_ok=False)
+        self._assert_status_code_is(response, 400)
+        assert response.json()["err_msg"] == "Invalid URL [unknown://example.org/a.bed] found in src definition."
+
     @pytest.mark.requires_tool_id("cat1")
     @pytest.mark.parametrize("use_legacy_api", ["always", "never"])
     @pytest.mark.parametrize("expect_failure", [False, True])
