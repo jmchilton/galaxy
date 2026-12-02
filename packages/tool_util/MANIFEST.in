@@ -12,6 +12,7 @@ include src/galaxy/tool_util/ontologies/tool_tag_mappings.yml
 include src/galaxy/tool_util/ontologies/edam_operation_mappings.tsv
 include src/galaxy/tool_util/client/landing_library.catalog.yml
 include src/galaxy/tool_util/upgrade/upgrade_codes.json
+include src/galaxy/tool_util/patches/builtin/collection.yml
 include src/galaxy/tool_util/linters/datatypes_conf.xml.sample
 include src/galaxy/tool_util/unittest_utils/functional_tools/boolean_conditional.xml
 include src/galaxy/tool_util/unittest_utils/functional_tools/collection_type_source.xml
@@ -290,6 +291,7 @@ include src/galaxy/tool_util/unittest_utils/functional_tools/validation_repeat.x
 include src/galaxy/tool_util/unittest_utils/functional_tools/collection_nested_default.xml
 include src/galaxy/tool_util/unittest_utils/functional_tools/select_from_url.xml
 include src/galaxy/tool_util/unittest_utils/functional_tools/identifier_single.xml
+include src/galaxy/tool_util/unittest_utils/functional_tools/identifier_single_unsanitized.xml
 include src/galaxy/tool_util/unittest_utils/functional_tools/multiple_versions_v02.xml
 include src/galaxy/tool_util/unittest_utils/functional_tools/multi_output_recurse.xml
 include src/galaxy/tool_util/unittest_utils/functional_tools/collection_paired_or_list_paired_input.xml
