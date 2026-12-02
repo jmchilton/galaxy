@@ -129,7 +129,6 @@ def test_summary_lists_known_fixed_versions_only(tmp_path: Path) -> None:
         f"{KEY}/2.0.yml": {
             "format_version": 1,
             "kind": "security",
-            "review_finding": True,
             "upstream": [],
             "advisory": {**advisory, "fixed_in": "none"},
         },

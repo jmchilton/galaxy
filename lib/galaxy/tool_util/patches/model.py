@@ -58,11 +58,6 @@ NonEmptyStr = Annotated[str, Field(strict=True, min_length=1)]
 GitSha = Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{7,40}$")]
 RepoName = Annotated[str, Field(strict=True, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 PositiveInt = Annotated[int, Field(strict=True, gt=0)]
-# Deprecated top-level flags, accepted and ignored. They only exempted files from a rule that security ops and
-# advisories need a security upstream entry, which is gone: the collection owns every patch, and upstream is an
-# optional list of the PRs a file follows. They will be refused as unknown keys, but only once collections have
-# stopped writing them, because a file that carries a refused key is skipped whole.
-DEPRECATED_FLAGS = frozenset({"collection_fix", "review_finding"})
 
 # Generator proposal (validator-only < sanitizer/command/configfile < everything else).
 _STRUCTURAL_TAGS = frozenset({"tool", "inputs", "section", "conditional", "when", "repeat"})
@@ -321,13 +316,6 @@ class PatchFile(_FileModel):
     script_sha256: ScriptGuard | None = None
     ops: list[PatchOp] | None = Field(default=None, min_length=1)
     advisory: Advisory | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_deprecated_flags(cls, data: Any) -> Any:
-        if isinstance(data, dict) and not DEPRECATED_FLAGS.isdisjoint(data):
-            data = {name: value for name, value in data.items() if name not in DEPRECATED_FLAGS}
-        return data
 
     def _default_kind(self) -> ChangeKind | None:
         return None if self.kind == "mixed" else self.kind

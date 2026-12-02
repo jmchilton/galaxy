@@ -59,14 +59,6 @@ def test_file_view_of_an_advisory_with_no_upstream_entry(tmp_path: Path) -> None
     assert view.advisory is not None and view.advisory.fixed_in == "none"
 
 
-def test_file_view_ignores_the_deprecated_flags(tmp_path: Path) -> None:
-    flagged = file_view(tmp_path / "flagged", {**ADVISORY_ONLY, "review_finding": True, "collection_fix": True})
-    plain = file_view(tmp_path / "plain", ADVISORY_ONLY)
-    assert flagged.error is None
-    assert "review_finding" not in flagged.model_dump() and "collection_fix" not in flagged.model_dump()
-    assert flagged.model_dump(exclude={"raw", "sha256"}) == plain.model_dump(exclude={"raw", "sha256"})
-
-
 def test_file_view_of_an_invalid_file(tmp_path: Path) -> None:
     advisory = {**ADVISORY, "code": "unknown_code"}
     doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", advisory=advisory)
