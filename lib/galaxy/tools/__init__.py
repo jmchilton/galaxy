@@ -250,10 +250,7 @@ from galaxy.tools.parameters.workflow_utils import (
     workflow_building_modes,
 )
 from galaxy.tools.parameters.wrapped_json import json_wrap
-from galaxy.tools.patches import (
-    apply_tool_patches,
-    patch_blocks_job_cache,
-)
+from galaxy.tools.patches import apply_tool_patches
 from galaxy.util import (
     asbool,
     in_directory,
@@ -2430,12 +2427,7 @@ class Tool(AbstractTool, UsesDictVisibleKeys, MaybeToolParameterBundle):
     ) -> dict[int, Job | None]:
         completed_jobs: dict[int, Job | None] = {}
         for i, param in enumerate(all_params):
-            if (
-                use_cached_job
-                and trans.user
-                and not (recorded_job_indexes and i in recorded_job_indexes)
-                and not patch_blocks_job_cache(self.patch)
-            ):
+            if use_cached_job and trans.user and not (recorded_job_indexes and i in recorded_job_indexes):
                 tool_id = self.id
                 assert tool_id
                 param_dump: ToolStateDumpedToJsonInternalT = params_to_json_internal(self.inputs, param, self.app)

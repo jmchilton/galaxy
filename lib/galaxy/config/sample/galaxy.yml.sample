@@ -1116,10 +1116,7 @@ galaxy:
   # jobs with unusual values, such as quotes, shell metacharacters or
   # odd characters) and `ordinary_inputs` (ordinary jobs too; Galaxy's
   # default dataset names such as "data 1" count as ordinary). Patches
-  # above this level are reported as advisories and not applied. A tool
-  # with an applied patch above `rejects_inputs` is never served from
-  # the job cache, because jobs don't yet record which patch they ran
-  # with.
+  # above this level are reported as advisories and not applied.
   #tool_patch_reproducibility: ordinary_inputs
 
   # Apply tool patches that change a tool's requirements (packages or
