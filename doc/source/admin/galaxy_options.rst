@@ -1463,7 +1463,10 @@
     admins in the tool API; for a tool with a patch state it names the
     collection that supplied the patch and any it shadowed.
     Collections are read once per process, so changes need a restart
-    of every Galaxy process (web, job handlers and Celery workers).
+    of every Galaxy process sharing the tool source store; running
+    `populate_store.py` alone is undone by the next toolbox reload of
+    a process that has not restarted. Read-only tool source stores are
+    trusted as published and never re-patched.
 :Default: ``[]``
 :Type: seq
 

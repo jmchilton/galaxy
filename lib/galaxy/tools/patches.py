@@ -10,6 +10,7 @@ from typing import (
 
 from galaxy.tool_util.parser.interface import ToolSource
 from galaxy.tool_util.patches import (
+    key_from_ids,
     load_tool_patch_database,
     ToolPatchDatabase,
 )
@@ -19,6 +20,7 @@ from galaxy.version import VERSION_MAJOR
 
 if TYPE_CHECKING:
     from galaxy.config import GalaxyAppConfiguration
+    from galaxy.tools.source_store.index import ToolIndexEntry
 
 # (paths, reproducibility, requirement_changes)
 _Settings = tuple[tuple[str, ...], ReproducibilityLevel, bool]
@@ -60,3 +62,13 @@ def apply_tool_patches(
     if db is None:
         return tool_source
     return db.apply_patches(tool_source, guid=guid, tool_path=os.fspath(config_file) if config_file else None)
+
+
+def indexed_patch_is_current(db: ToolPatchDatabase | None, entry: "ToolIndexEntry", config_file: StrPath) -> bool:
+    """True when ``entry`` records the patch digest :func:`apply_tool_patches` would record now, without parsing."""
+    recorded = entry.patch.digest if entry.patch else None
+    current = None
+    if db is not None and entry.source_class == "XmlToolSource":
+        key = key_from_ids(entry.id, entry.id, entry.version)
+        current = db.tool_digest(key, os.fspath(config_file)) if key is not None else None
+    return recorded == current
