@@ -154,8 +154,8 @@ def test_iter_entries_yields_each_entry_once(index_entry, tool_index):
 def test_index_schema_hash_is_pinned():
     # Published tool source store bundles are matched on this hash; a change
     # discards every deployed index until the bundles are republished.
-    # Last changed by PatchState.shadowed.
-    assert INDEX_SCHEMA_HASH == "5f4de63ccdee0d8c804a2aefee561f08"
+    # Last changed by UpstreamRef.merge_state, dropped and variant.
+    assert INDEX_SCHEMA_HASH == "beb11749a28058366c2c0ed17be44955"
 
 
 def test_configured_entry_stays_default_over_newer_storage_only_version(index_entry, tool_index):

@@ -28030,16 +28030,22 @@ export interface components {
         UploadOption: "upload_file" | "upload_paths" | "upload_directory";
         /** UpstreamRef */
         UpstreamRef: {
+            /** Dropped */
+            dropped?: string | null;
             /** Kind */
             kind?: ("python2to3" | "security" | "compat") | null;
             /** Merge Commit */
             merge_commit: string;
+            /** Merge State */
+            merge_state?: ("applied" | "mismatch") | null;
             /** Pr */
             pr: number;
             /** Repo */
             repo: string;
             /** Subset */
             subset?: boolean | null;
+            /** Variant */
+            variant?: string | null;
         };
         /** UrlDataElement */
         UrlDataElement: {
