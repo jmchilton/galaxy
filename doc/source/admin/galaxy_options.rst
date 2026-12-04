@@ -1466,7 +1466,13 @@
     of every Galaxy process sharing the tool source store; running
     `populate_store.py` alone is undone by the next toolbox reload of
     a process that has not restarted. Read-only tool source stores are
-    trusted as published and never re-patched.
+    trusted as published and never re-patched. The Galaxy project
+    publishes a collection of patches for Tool Shed tools
+    (https://galaxyproject.github.io/tool-patches/#/), with
+    instructions for adding it to this option. Its patch file format
+    reference
+    (https://galaxyproject.github.io/tool-patches/#/docs/format)
+    explains how a file's ops decide the reported patch state.
 :Default: ``[]``
 :Type: seq
 
@@ -1484,7 +1490,9 @@
     as quotes, shell metacharacters or odd characters) and
     `ordinary_inputs` (ordinary jobs too; Galaxy's default dataset
     names such as "data 1" count as ordinary). Patches above this
-    level are reported as advisories and not applied.
+    level are reported as advisories and not applied. Each patch file
+    declares its level in its `reproducibility` field (see
+    https://galaxyproject.github.io/tool-patches/#/docs/format).
 :Default: ``ordinary_inputs``
 :Type: str
 
