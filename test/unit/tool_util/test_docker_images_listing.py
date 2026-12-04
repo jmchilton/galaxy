@@ -76,11 +76,10 @@ def test_list_docker_cached_mulled_images_uses_resolution_cache(monkeypatch):
 
     monkeypatch.setattr(subprocess, "check_output", check_output)
     cache = ResolutionCache()
-    cache["galaxy.tool_util.deps.container_resolvers.mulled:cached_images"] = [
-        "quay.io/biocontainers/samtools:1.21--h50ea8bc_0"
-    ]
 
-    images = mulled.list_docker_cached_mulled_images(namespace="biocontainers", resolution_cache=cache)
+    first = mulled.list_docker_cached_mulled_images(namespace="biocontainers", resolution_cache=cache)
+    second = mulled.list_docker_cached_mulled_images(namespace="biocontainers", resolution_cache=cache)
 
-    assert calls == []
-    assert [i.image_identifier for i in images] == ["quay.io/biocontainers/samtools:1.21--h50ea8bc_0"]
+    assert len(calls) == 1
+    assert [i.image_identifier for i in second] == [i.image_identifier for i in first]
+    assert len(first) == 2
