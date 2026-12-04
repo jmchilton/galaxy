@@ -58,7 +58,7 @@ The outcome for each patched tool is its **patch state**:
 | `skipped` | The patch is for a later Galaxy release (see [Release gating](#release-gating)). | Nothing. |
 | `advisory` | Nothing was applied. Either a policy limit held the patch back, or the collection has an advisory for this tool version instead of a patch. | Follow the advisory's message, which may ask you to raise a limit or upgrade the tool. |
 
-Galaxy logs each state as the tool loads: `applied` at info level, `mismatch` and `advisory` as warnings, and the others at debug level. The lines start with `tool patches:` and name the tool (by Tool Shed owner, repository, tool id and version), the collection and the patch file:
+Galaxy logs each state as the tool loads: `applied` at info level (as a warning while the patch file's advisory is still open), `mismatch` and `advisory` as warnings, and the others at debug level. The lines start with `tool patches:` and name the tool (by Tool Shed owner, repository, tool id and version), the collection and the patch file:
 
 ```
 tool patches: <owner>/<repo>/<tool_id>/<version> compat patch applied from galaxyproject/tool-patches:patches/<owner>/<repo>/<tool_id>/<version>.yml
@@ -70,7 +70,7 @@ The patch file named by `path`, inside the collection, says what the patch chang
 
 ## Jobs and reproducibility
 
-A patched tool keeps its version, so jobs run before and after a patch show the same tool version. Galaxy does not record on a job whether a patch applied. The job cache treats patched tools like any other tool, and a cached job from before a patch can be reused. Removing a collection from `tool_patch_paths` and restarting returns every tool to its installed content.
+A patched tool keeps its version, so jobs run before and after a patch show the same tool version. Galaxy does not record on a job whether a patch applied. The job cache treats patched tools like any other tool, and a cached job from before a patch can be reused. Removing a collection from `tool_patch_paths` and restarting returns every tool to its installed content, except tools from a read-only tool source store, which keep the patches they were built with.
 
 ## Further reading
 
