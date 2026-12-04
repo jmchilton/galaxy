@@ -1299,13 +1299,21 @@ MIXED_SECURITY_APPLIED_COMPAT_MISMATCH = security_doc(
 
 
 @pytest.mark.parametrize(
-    "doc",
+    "doc,states",
     [
-        pytest.param(MIXED_SECURITY_APPLIED_COMPAT_MISMATCH, id="ops"),
-        pytest.param(security_doc(**ADVISORY_ONLY, advisory={**ADVISORY, "code": "partial_fix"}), id="advisory_only"),
+        pytest.param(
+            MIXED_SECURITY_APPLIED_COMPAT_MISMATCH, [("security", "applied"), ("compat", "mismatch")], id="ops"
+        ),
+        pytest.param(
+            security_doc(**ADVISORY_ONLY, advisory={**ADVISORY, "code": "partial_fix"}),
+            [("security", "advisory")],
+            id="advisory_only",
+        ),
     ],
 )
-def test_provenance_fields_dont_change_evaluation(tmp_path: Path, doc: dict[str, Any]) -> None:
+def test_provenance_fields_dont_change_evaluation(
+    tmp_path: Path, doc: dict[str, Any], states: list[tuple[str, str]]
+) -> None:
     with_provenance = {
         **doc,
         "upstream": [{**u, **UPSTREAM_PROVENANCE} for u in doc["upstream"]],
@@ -1328,13 +1336,16 @@ def test_provenance_fields_dont_change_evaluation(tmp_path: Path, doc: dict[str,
             for s in patch_states(tool_source)
         ]
 
+    assert [(s.kind, s.state) for s in patch_states(plain)] == states
     assert comparable(provenance) == comparable(plain)
     assert [s.digest for s in patch_states(provenance)] != [s.digest for s in patch_states(plain)]
     # the states carry the upstream entries as the file wrote them
     for state in patch_states(provenance):
         assert all(u.model_dump(include=set(UPSTREAM_PROVENANCE)) == UPSTREAM_PROVENANCE for u in state.upstream)
     # and so does the API form, with nulls for a file without them
-    plain_upstream, *_ = (patches_as_dicts(plain.patch_state) or [])[0]["upstream"]
+    api = patches_as_dicts(plain.patch_state)
+    assert api is not None
+    plain_upstream = api[0]["upstream"][0]
     assert [plain_upstream[k] for k in ("merge_state", "dropped", "variant")] == [None, None, None]
     assert plain.to_string() == provenance.to_string()
     assert plain.parse_command() == provenance.parse_command()
