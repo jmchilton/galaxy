@@ -33,6 +33,7 @@ class PopulateConfig:
 
     def __init__(self, root: str | os.PathLike[str], tool_conf: str | os.PathLike[str]):
         self.root = str(root)
+        self.config_dir = str(root)
         self.tool_path = str(root)
         self.tool_source_database_connection = f"sqlite:///{root}/ts.sqlite"
         self.tool_source_stores: dict[str, Any] = {}
