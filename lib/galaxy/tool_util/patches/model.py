@@ -40,6 +40,7 @@ AdvisoryAction = Literal["upgrade", "update_revision", "info", "enable_policy"]
 FileAdvisoryAction = Literal["upgrade", "update_revision", "info"]
 AdvisoryLevel = Literal["must_fix", "consider", "info"]
 Vulnerable = Literal[True, "unknown"]
+MergeState = Literal["applied", "mismatch"]
 PatchStateName = Literal["applied", "already_applied", "mismatch", "skipped", "advisory"]
 
 REPRODUCIBILITY_LEVELS: tuple[ReproducibilityLevel, ...] = get_args(ReproducibilityLevel)
@@ -251,6 +252,13 @@ class UpstreamRef(_FileModel):
     merge_commit: GitSha
     kind: ChangeKind | None = None
     subset: StrictBool | None = None
+    # the collection's provenance, carried into patch states and not acted on:
+    # the state the file reads at merge_commit; None means already_applied
+    merge_state: MergeState | None = None
+    # with subset: what the patch leaves out of the PR
+    dropped: NonEmptyStr | None = None
+    # with subset: how the fix differs from upstream's
+    variant: NonEmptyStr | None = None
 
 
 class GalaxyChange(_FileModel):
@@ -315,6 +323,8 @@ class PatchFile(_FileModel):
     script_sha256: ScriptGuard | None = None
     ops: list[PatchOp] | None = Field(default=None, min_length=1)
     advisory: Advisory | None = None
+    # the collection's own metadata: any mapping with string keys, its contents unvalidated like fixes; not acted on
+    provenance: dict[str, Any] | None = None
 
     def _default_kind(self) -> ChangeKind | None:
         return None if self.kind == "mixed" else self.kind
