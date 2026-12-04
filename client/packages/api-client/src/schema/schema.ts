@@ -22293,7 +22293,7 @@ export interface components {
             reproducibility: "identical" | "rejects_inputs" | "unusual_inputs" | "ordinary_inputs";
             /**
              * Requirement Changes
-             * @default false
+             * @default true
              */
             requirement_changes: boolean;
         };
