@@ -79,13 +79,13 @@ def parse_docker_images_output(output: str) -> list[str]:
     """Parse ``docker images`` output produced with ``DOCKER_IMAGES_LIST_FORMAT``.
 
     Every non-empty output line is one ``repository:tag`` identifier. Order is preserved and
-    repeated identifiers (Podman lists an image once per name) are collapsed. Dangling images are
-    reported as ``<none>:<none>`` and are dropped here.
+    repeated identifiers (Podman lists an image once per name) are collapsed. Images whose
+    repository or tag is ``<none>`` (dangling or digest-only) are dropped.
     """
     identifiers = []
     for line in output.splitlines():
         line = line.strip()
-        if line and not line.startswith("<none>"):
+        if line and "<none>" not in line:
             identifiers.append(line)
     return list(dict.fromkeys(identifiers))
 

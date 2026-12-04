@@ -10,6 +10,7 @@ from galaxy.tool_util.deps.docker_util import parse_docker_images_output
 
 DOCKER_IMAGES_OUTPUT = """<none>:<none>
 localhost/probe-img:latest
+quay.io/biocontainers/samtools:<none>
 quay.io/biocontainers/samtools:1.21--h50ea8bc_0
 quay.io/biocontainers/samtools:1.21--h50ea8bc_0
 quay.io/biocontainers/mulled-v2-abc123:1.2.3--pyhdfd78af_0

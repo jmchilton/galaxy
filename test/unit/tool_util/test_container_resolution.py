@@ -77,6 +77,29 @@ def test_cached_docker_container_docker_cli_absent_resolve(appinfo, mocker) -> N
     assert resolver.resolve(enabled_container_types=[], tool_info=ToolInfo()) is None
 
 
+@pytest.mark.parametrize(
+    "images_output, expected_identifier",
+    [
+        (
+            "<none>:<none>\nquay.io/biocontainers/samtools:1.21--h50ea8bc_0\nquay.io/biocontainers/samtools:1.21--h50ea8bc_0\n",
+            "quay.io/biocontainers/samtools:1.21--h50ea8bc_0",
+        ),
+        ("quay.io/biocontainers/samtools:<none>\n", None),
+    ],
+)
+def test_cached_docker_container_resolve_from_images_listing(appinfo, mocker, images_output, expected_identifier):
+    mocker.patch("galaxy.tool_util.deps.container_resolvers.mulled.which", return_value="/bin/docker")
+    mocker.patch("subprocess.check_output", return_value=images_output)
+    resolver = CachedMulledDockerContainerResolver(appinfo)
+    tool_info = ToolInfo(requirements=[ToolRequirement(name="samtools", type="package")])
+    container_description = resolver.resolve(enabled_container_types=["docker"], tool_info=tool_info)
+    if expected_identifier is None:
+        assert container_description is None
+    else:
+        assert container_description
+        assert container_description.identifier == expected_identifier
+
+
 def test_docker_container_docker_cli_absent_resolve(appinfo, mocker):
     mocker.patch("galaxy.tool_util.deps.container_resolvers.mulled.which", return_value=None)
     resolver = MulledDockerContainerResolver(appinfo)
