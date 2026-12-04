@@ -1,5 +1,12 @@
 """Unit tests for Container classes."""
 
+import io
+import json
+import os
+import subprocess
+import sys
+import tarfile
+
 import pytest
 
 from galaxy.tool_util.deps.container_classes import (
@@ -114,3 +121,40 @@ def test_singularity_env_home_overrides_job_home(home_directory):
     command = _singularity_command(home_directory, destination_info={"singularity_env_HOME": "/srv/home"})
     assert '--home "/srv/home:/srv/home"' in command
     assert command.count("--home") == 1
+
+
+PODMAN_IMAGES_JSON = """[
+    {
+        "Id": "f1e2d3",
+        "Names": [
+            "quay.io/biocontainers/samtools:1.21--h50ea8bc_0"
+        ]
+    }
+]"""
+
+
+def test_docker_cache_from_file_finds_loaded_image_with_podman(tmp_path):
+    cached_image_file = tmp_path / "samtools.tar"
+    with tarfile.open(cached_image_file, "w") as tar:
+        repositories = json.dumps({"quay.io/biocontainers/samtools": {"1.21--h50ea8bc_0": "f1e2d3"}}).encode()
+        info = tarfile.TarInfo("repositories")
+        info.size = len(repositories)
+        tar.addfile(info, io.BytesIO(repositories))
+    (tmp_path / "images.json").write_text(PODMAN_IMAGES_JSON)
+    fake_docker = tmp_path / "podman"
+    fake_docker.write_text("""#!/bin/sh
+case "$*" in
+  "images --no-trunc --format {{.Repository}} {{.Tag}} {{.ID}}")
+    printf 'localhost/other latest abc\\nquay.io/biocontainers/samtools 1.21--h50ea8bc_0 f1e2d3\\n' ;;
+  *) cat IMAGES_JSON ;;
+esac
+""".replace("IMAGES_JSON", str(tmp_path / "images.json")))
+    fake_docker.chmod(0o755)
+    container = _build(DockerContainer, "quay.io/biocontainers/samtools:1.21--h50ea8bc_0")
+    script = container._DockerContainer__cache_from_file_command(
+        str(cached_image_file), {"docker_cmd": str(fake_docker)}
+    )
+    env = dict(os.environ, PATH=f"{os.path.dirname(sys.executable)}{os.pathsep}{os.environ['PATH']}")
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
+    assert result.returncode == 0, result.stderr
+    assert "Loading image" not in result.stdout

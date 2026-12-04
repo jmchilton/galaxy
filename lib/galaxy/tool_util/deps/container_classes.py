@@ -59,15 +59,9 @@ proc = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, text=True)
 stdo, stde = proc.communicate()
 found = False
 for line in stdo.split("\n"):
-    line = line.strip()
-    if line:
-        try:
-            img = json.loads(line)
-            if img.get("Repository") == repository and img.get("Tag") == tag and img.get("ID") == id:
-                found = True
-                break
-        except (json.JSONDecodeError, ValueError):
-            pass
+    if line.split() == [repository, tag, id]:
+        found = True
+        break
 if not found:
     print("Loading image")
     cmd = "cat ${cached_image_file} | ${load_cmd}"
@@ -581,7 +575,9 @@ _on_exit() {{
 {run_command}"""
 
     def __cache_from_file_command(self, cached_image_file: str, docker_host_props: dict[str, Any]) -> str:
-        images_cmd = docker_util.build_docker_images_command(truncate=False, format="json", **docker_host_props)
+        images_cmd = docker_util.build_docker_images_command(
+            truncate=False, format=docker_util.DOCKER_IMAGES_ID_LIST_FORMAT, **docker_host_props
+        )
         load_cmd = docker_util.build_docker_load_command(**docker_host_props)
 
         return string.Template(LOAD_CACHED_IMAGE_COMMAND_TEMPLATE).safe_substitute(

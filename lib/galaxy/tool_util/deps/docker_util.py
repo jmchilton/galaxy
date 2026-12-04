@@ -64,6 +64,8 @@ def build_docker_cache_command(image: str, **kwds) -> str:
 # magic value "json" here: Docker emits one JSON object per line, while Podman emits a single
 # JSON array whose objects use different keys (Names/RepoTags instead of Repository/Tag).
 DOCKER_IMAGES_LIST_FORMAT = "{{.Repository}}:{{.Tag}}"
+# Same constraint; one whitespace-separated ``repository tag id`` line per image name.
+DOCKER_IMAGES_ID_LIST_FORMAT = "{{.Repository}} {{.Tag}} {{.ID}}"
 
 
 def build_docker_images_command(truncate=True, format: str | None = None, **kwds) -> str | list[str]:
