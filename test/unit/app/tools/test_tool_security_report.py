@@ -268,6 +268,20 @@ def test_tool_patch_path_replaces_the_configured_collections(
     assert patched["tools"] == []
 
 
+def test_relative_tool_patch_path_resolves_against_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    conf, collection = _write_tools(tmp_path / "tools")
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    yml = _galaxy_yml(config_dir, conf, None)
+    # The collection is only under the working directory, not under config_dir.
+    monkeypatch.chdir(collection.parent)
+    _, patched = _run(["-c", str(yml), "--tool-id", "sec_cleaned", "--tool-patch-path", collection.name], capsys)
+    assert patched["config"]["tool_patches"] is not None
+    assert patched["tools"] == []
+
+
 def test_unparsable_tools_are_errors(galaxy_yml: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (galaxy_yml.parent / "tools" / "sec_clean.xml").write_text("<tool")
     code, document = _run(["-c", str(galaxy_yml), "--tool-id", "sec_*"], capsys)

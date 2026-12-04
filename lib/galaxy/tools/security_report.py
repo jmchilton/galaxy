@@ -32,6 +32,7 @@ from pydantic import BaseModel
 
 from galaxy.tool_util.parser import get_tool_source
 from galaxy.tool_util.patches import (
+    BUILTIN,
     ToolPatchCollectionsSummary,
     ToolPatchDatabase,
 )
@@ -354,7 +355,8 @@ def _parser() -> argparse.ArgumentParser:
         "--tool-patch-path",
         action="append",
         dest="tool_patch_paths",
-        help="tool patch collection to apply (repeatable, in order); replaces the configuration's tool_patch_paths",
+        help="tool patch collection to apply (repeatable, in order); replaces the configuration's tool_patch_paths."
+        " A relative directory resolves against the working directory, not config_dir",
     )
     parser.add_argument("--converters", action="store_true", help="also assess the datatype converters")
     parser.add_argument("--parallel", "-j", type=int, default=1, help="worker processes (default 1)")
@@ -367,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, stream=sys.stderr)
     config = load_config(args.config)
     if args.tool_patch_paths is not None:
-        config.tool_patch_paths = args.tool_patch_paths
+        config.tool_patch_paths = [p if p == BUILTIN else os.path.abspath(p) for p in args.tool_patch_paths]
     report = build_report(
         config,
         include_clean=args.include_clean,
