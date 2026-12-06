@@ -1,0 +1,113 @@
+import { createTestingPinia } from "@pinia/testing";
+import { getLocalVue, withPlugins } from "@tests/vitest/helpers";
+import { mount } from "@vue/test-utils";
+import flushPromises from "flush-promises";
+import { setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { h, onMounted, type SetupContext } from "vue";
+
+import { useServerMock } from "@/api/client/__mocks__";
+
+import SampleSheetWizard from "./SampleSheetWizard.vue";
+
+vi.mock("@/stores/historyStore", async () => {
+    const { ref } = await import("vue");
+    return { useHistoryStore: () => ({ currentHistoryId: ref("history-1") }) };
+});
+
+const localVue = getLocalVue(true);
+
+const FETCH_TARGET = {
+    destination: { type: "hdca" },
+    collection_type: "sample_sheet",
+    name: "my sheet",
+    elements: [{ src: "url", url: "https://example.org/sample1.fastq", name: "sample1" }],
+};
+
+const PasteDataStub = {
+    emits: ["onChange"],
+    setup(_props: unknown, { emit }: SetupContext) {
+        onMounted(() => emit("onChange", [["https://example.org/sample1.fastq"]]));
+        return () => h("div");
+    },
+};
+
+const SampleSheetGridStub = {
+    emits: ["on-fetch-target"],
+    setup(_props: unknown, { emit }: SetupContext) {
+        return () => h("button", { class: "grid-import", onClick: () => emit("on-fetch-target", FETCH_TARGET) });
+    },
+};
+
+const { server, http } = useServerMock();
+
+function serveFetchJob(jobState: string) {
+    server.use(
+        http.post("/api/tools/fetch", ({ response }) =>
+            response.untyped(
+                Response.json({
+                    jobs: [{ id: "job-1" }],
+                    outputs: [],
+                    output_collections: [{ id: "hdca-1", name: "my sheet", hid: 3, output_name: "output" }],
+                }),
+            ),
+        ),
+        http.get("/api/jobs/{job_id}", ({ response }) =>
+            response.untyped(Response.json({ id: "job-1", state: jobState, stderr: "" })),
+        ),
+    );
+}
+
+async function mountAtFillGrid() {
+    const pinia = createTestingPinia({ createSpy: vi.fn, stubActions: false });
+    setActivePinia(pinia);
+    const wrapper = mount(SampleSheetWizard as object, {
+        props: {
+            collectionType: "sample_sheet",
+            fileSourcesConfigured: false,
+            extendedCollectionType: { columnDefinitions: [] },
+        },
+        global: {
+            ...withPlugins(localVue, pinia),
+            stubs: { PasteData: PasteDataStub, SampleSheetGrid: SampleSheetGridStub },
+        },
+    });
+    await wrapper.find('[data-import-source-from="pasted_table"]').trigger("click");
+    await wrapper.find(".go-next-btn").trigger("click");
+    await flushPromises();
+    await wrapper.find(".go-next-btn").trigger("click");
+    await flushPromises();
+    return wrapper;
+}
+
+describe("SampleSheetWizard", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it("emits the fetched collection while its import job is still running", async () => {
+        serveFetchJob("running");
+        const wrapper = await mountAtFillGrid();
+
+        await wrapper.find(".grid-import").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.emitted("created-collection")).toEqual([[expect.objectContaining({ id: "hdca-1" })]]);
+        expect(wrapper.find('[data-description="collection importing"]').exists()).toBe(true);
+        expect(wrapper.find('[data-description="collection created"]').exists()).toBe(false);
+        expect(wrapper.emitted("failed-collection")).toBeUndefined();
+    });
+
+    it("reports the collection as failed when its import job fails", async () => {
+        serveFetchJob("error");
+        const wrapper = await mountAtFillGrid();
+
+        await wrapper.find(".grid-import").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.emitted("created-collection")).toEqual([[expect.objectContaining({ id: "hdca-1" })]]);
+        expect(wrapper.emitted("failed-collection")).toEqual([["hdca-1"]]);
+        expect(wrapper.find('[data-description="collection importing"]').exists()).toBe(false);
+        expect(wrapper.text()).toContain("Failed to create sample sheet collection");
+    });
+});

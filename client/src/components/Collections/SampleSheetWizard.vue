@@ -3,7 +3,7 @@ import { BCardGroup, BLink } from "bootstrap-vue";
 import { storeToRefs } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 
-import type { CreateNewCollectionPayload, HDCADetailed } from "@/api";
+import type { CreateNewCollectionPayload, HDCADetailed, HDCASummary } from "@/api";
 import {
     createHistoryDatasetCollectionInstanceFull,
     fetchCollectionDetails,
@@ -73,6 +73,11 @@ async function handleUploadFromWizard(workbookContents: string) {
 }
 
 const props = defineProps<Props>();
+
+const emit = defineEmits<{
+    (e: "created-collection", collection: HDCASummary): void;
+    (e: "failed-collection", collectionId: string): void;
+}>();
 
 const sourceInstructions = computed(() => {
     return `Sample sheets can be initialized from a set or files, URIs, or existing collections of datasets.`;
@@ -349,8 +354,9 @@ const isSimpleSampleSheet = computed(() => {
 const waitingOnCollectionCreateApi = ref<boolean>(false);
 const collectionCreateError = ref<string | undefined>(undefined);
 const collectionCreated = ref<boolean>(false);
+const importingCollection = ref<HDCASummary | undefined>(undefined);
 
-const { fetchAndWatch, fetchComplete, fetchError, waitingOnFetch } = useFetchJobMonitor();
+const { fetchAndWatch, fetchComplete, fetchError, fetchResponse, waitingOnFetch } = useFetchJobMonitor();
 
 async function onFetchTarget(fetchTarget: HdcaUploadTarget) {
     const fetchPayload: FetchDataPayload = {
@@ -366,17 +372,32 @@ watch(fetchComplete, (newValue) => {
     }
 });
 
+// The fetch API creates the collection before its job runs: announce it right away
+// so the collection can be selected while its data is imported.
+watch(fetchResponse, (response) => {
+    const collection = (response?.output_collections as HDCASummary[] | undefined)?.[0];
+    if (collection) {
+        importingCollection.value = collection;
+        emit("created-collection", collection);
+    }
+});
+
 watch(fetchError, (newValue) => {
     if (newValue) {
         collectionCreateError.value = newValue;
+        if (importingCollection.value) {
+            emit("failed-collection", importingCollection.value.id);
+            importingCollection.value = undefined;
+        }
     }
 });
 
 async function onCollectionCreatePayload(payload: CreateNewCollectionPayload) {
     waitingOnCollectionCreateApi.value = true;
     try {
-        await createHistoryDatasetCollectionInstanceFull(payload);
+        const collection = await createHistoryDatasetCollectionInstanceFull(payload);
         collectionCreated.value = true;
+        emit("created-collection", collection);
     } catch (error) {
         collectionCreateError.value = errorMessageAsString(error);
     }
@@ -466,8 +487,16 @@ async function download() {
                     >Sample sheet collection successfully created!</GAlert
                 >
             </div>
+            <GAlert
+                v-else-if="waitingOnFetch && importingCollection"
+                variant="info"
+                data-description="collection importing"
+                show>
+                <LoadingSpan
+                    :message="`Sample sheet collection ${importingCollection.name} created, its data is being imported`" />
+            </GAlert>
             <div v-else-if="waitingOnFetch">
-                <LoadingSpan message="Waiting on data import job for sample sheet collection" />
+                <LoadingSpan message="Submitting data import job for sample sheet collection" />
             </div>
             <div v-else-if="waitingOnCollectionCreateApi">
                 <LoadingSpan message="Creating sample sheet collection from supplied inputs" />
