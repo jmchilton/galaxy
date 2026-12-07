@@ -1742,7 +1742,7 @@ def test_cached_toolbox_warns_once_about_stored_exposed_tools(tmp_path, monkeypa
         entries={
             "exposed_tool": _entry(id="exposed_tool", version="1.0", patch=_exposed_info("exposed_tool")),
             "applied_tool": _entry(id="applied_tool", version="1.0", patch=PATCH_INFO),
-            "bowtie2": _entry(),
+            "plain_tool": _entry(id="plain_tool", version="1.0"),
         }
     )
 
