@@ -3143,15 +3143,25 @@ class TestToolsApi(ApiTestCase, TestsTools):
         self._assert_skipped_placeholder(history_id, table["object"]["id"])
 
         pairs = self.dataset_populator.get_history_collection_details(history_id, content_id=implicit["txt_only_pair"])
-        skipped_pair = pairs["elements"][1]["object"]
+        kept_pair, skipped_pair = (e["object"] for e in pairs["elements"])
+        assert self._element_contents(history_id, kept_pair) == {"forward": "forward\n", "reverse": "reverse\n"}
         assert [e["element_identifier"] for e in skipped_pair["elements"]] == ["forward", "reverse"]
         for element in skipped_pair["elements"]:
             self._assert_skipped_placeholder(history_id, element["object"]["id"])
 
         lists = self.dataset_populator.get_history_collection_details(history_id, content_id=implicit["txt_only_list"])
         kept_list, skipped_list = (e["object"] for e in lists["elements"])
-        assert kept_list["element_count"] == 1
+        assert self._element_contents(history_id, kept_list) == {"a": "discovered\n"}
         assert skipped_list["element_count"] == 0
+        assert skipped_list["elements"] == []
+
+    def _element_contents(self, history_id, collection):
+        return {
+            e["element_identifier"]: self.dataset_populator.get_history_dataset_content(
+                history_id, dataset_id=e["object"]["id"]
+            )
+            for e in collection["elements"]
+        }
 
     def _assert_skipped_placeholder(self, history_id, dataset_id):
         details = self.dataset_populator.get_history_dataset_details(history_id, dataset_id=dataset_id)
