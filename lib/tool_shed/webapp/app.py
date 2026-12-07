@@ -13,6 +13,7 @@ from galaxy.app import (
     SentryClientMixin,
 )
 from galaxy.config import configure_logging
+from galaxy.exceptions import ConfigurationError
 from galaxy.managers.api_keys import ApiKeyManager
 from galaxy.managers.citations import CitationsManager
 from galaxy.managers.dbkeys import GenomeBuilds
@@ -36,12 +37,14 @@ from . import config
 log = logging.getLogger(__name__)
 
 
-def warn_if_tool_shed_url_unset(config) -> None:
-    # Same test of config_hg_for_dev as hg_util uses when writing repository hgrc files.
+def require_tool_shed_url(config) -> None:
+    # Same test of config_hg_for_dev as hg_util uses when writing repository hgrc files. The functional
+    # test driver relies on this exemption, since it only learns its port after startup.
     if not config.tool_shed_url and not config.config_hg_for_dev:
-        log.warning(
-            "tool_shed_url is not set, so repository and tool URLs are derived from the Host header "
-            "of each request. Production Tool Sheds should set tool_shed_url to their public base URL."
+        raise ConfigurationError(
+            "tool_shed_url is not set. Set it to this Tool Shed's public base URL (for a local server, "
+            "something like http://localhost:9009); otherwise repository and tool URLs would follow the "
+            "Host header of each request."
         )
 
 
@@ -60,7 +63,7 @@ class UniverseApplication(ToolShedApp, SentryClientMixin, HaltableContainer):
         self.config = config.Configuration(**kwd)
         self.config.check()
         configure_logging(self.config)
-        warn_if_tool_shed_url_unset(self.config)
+        require_tool_shed_url(self.config)
         self.application_stack = application_stack_instance()
         # Initialize the  Galaxy datatypes registry.
         self.datatypes_registry = galaxy.datatypes.registry.Registry()
