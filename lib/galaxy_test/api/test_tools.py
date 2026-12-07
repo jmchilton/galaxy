@@ -3121,20 +3121,7 @@ class TestToolsApi(ApiTestCase, TestsTools):
 
     @skip_without_tool("output_filter_by_element")
     def test_map_over_with_output_filter_per_element(self, history_id):
-        hdca_id = self.dataset_collection_populator.create_list_in_history(
-            history_id,
-            contents=[
-                {"src": "pasted", "paste_content": "a\n", "ext": "txt", "name": "text"},
-                {
-                    "src": "pasted",
-                    "paste_content": "a\tb\n",
-                    "ext": "tabular",
-                    "name": "table",
-                    "tags": ["name:tagged"],
-                },
-            ],
-            wait=True,
-        ).json()["outputs"][0]["id"]
+        hdca_id = self._txt_and_tabular_list(history_id)
         inputs = {"input_1": {"batch": True, "values": [{"src": "hdca", "id": hdca_id}]}}
         create = self._run("output_filter_by_element", history_id, inputs).json()
         for job in create["jobs"]:
@@ -3175,6 +3162,66 @@ class TestToolsApi(ApiTestCase, TestsTools):
         assert skipped["populated"]
         assert skipped["element_count"] == 0
         assert skipped["elements"] == []
+
+    @skip_without_tool("output_filter_by_element")
+    @requires_new_history
+    def test_map_over_with_output_filter_per_element_use_cached_job(self):
+        with self.dataset_populator.test_history_for(
+            self.test_map_over_with_output_filter_per_element_use_cached_job
+        ) as history_id:
+            hdca_id = self._txt_and_tabular_list(history_id)
+            inputs = {"input_1": {"batch": True, "values": [{"src": "hdca", "id": hdca_id}]}}
+
+            def run(use_cached_job):
+                create = self._run(
+                    "output_filter_by_element",
+                    history_id,
+                    inputs,
+                    use_cached_job=use_cached_job,
+                    assert_ok=True,
+                    wait_for_job=True,
+                )
+                for job in create["jobs"]:
+                    self.dataset_populator.wait_for_job(job["id"], assert_ok=True)
+                return create
+
+            original_job_ids = [job["id"] for job in run(use_cached_job=False)["jobs"]]
+
+            def assert_cached():
+                create = run(use_cached_job=True)
+                copied_from = [
+                    self.dataset_populator.get_job_details(job["id"], full=True).json()["copied_from_job_id"]
+                    for job in create["jobs"]
+                ]
+                assert copied_from == original_job_ids
+                implicit = {c["output_name"]: c["id"] for c in create["implicit_collections"]}
+                txt_only = self.dataset_populator.get_history_collection_details(
+                    history_id, content_id=implicit["txt_only"]
+                )
+                self._assert_skipped_placeholder(history_id, txt_only["elements"][1]["object"]["id"])
+
+            assert_cached()
+            # A renamed input is only found by the job cache search in the job handler.
+            hdca = self.dataset_populator.get_history_collection_details(history_id, content_id=hdca_id)
+            for element in hdca["elements"]:
+                self.dataset_populator.rename_dataset(element["object"]["id"], "renamed")
+            assert_cached()
+
+    def _txt_and_tabular_list(self, history_id):
+        return self.dataset_collection_populator.create_list_in_history(
+            history_id,
+            contents=[
+                {"src": "pasted", "paste_content": "a\n", "ext": "txt", "name": "text"},
+                {
+                    "src": "pasted",
+                    "paste_content": "a\tb\n",
+                    "ext": "tabular",
+                    "name": "table",
+                    "tags": ["name:tagged"],
+                },
+            ],
+            wait=True,
+        ).json()["outputs"][0]["id"]
 
     def _element_contents(self, history_id, collection):
         return {
