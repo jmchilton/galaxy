@@ -75,3 +75,17 @@ def test_file_view_names_what_galaxy_ignores(tmp_path: Path) -> None:
     assert (view.error, view.kind, len(view.ops)) == (None, "security", 1)
     assert view.advisory is not None and (view.advisory.code, view.advisory.action) == ("unknown_code", "info")
     assert view.ignored == ["checks", "advisory.note", "advisory.action 'later' (read as 'info')"]
+
+
+def test_file_view_names_the_metadata_galaxy_leaves_out(tmp_path: Path) -> None:
+    no_pr = {key: value for key, value in UPSTREAM.items() if key != "pr"}
+    doc = security_patch(
+        [OP], "unusual_inputs", "Jobs quote x.", upstream=[no_pr, UPSTREAM], reproducibility_reason=["x"]
+    )
+    view = file_view(tmp_path, doc)
+    assert (view.error, len(view.ops), view.reproducibility_reason) == (None, 1, None)
+    assert [u.pr for u in view.upstream] == [UPSTREAM["pr"]]
+    assert view.ignored == [
+        "upstream[0] dropped (pr: Field required)",
+        "reproducibility_reason dropped (Input should be a valid string)",
+    ]
