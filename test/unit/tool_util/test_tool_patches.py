@@ -501,7 +501,7 @@ def test_unquoted_needed_from_in_yaml_is_rejected() -> None:
         pytest.param({**ADVISORY, "code": 1}, id="code_int"),
     ],
 )
-def test_wrongly_typed_advisory_values_still_reject_the_file(advisory: Dict[str, Any]) -> None:
+def test_wrongly_typed_advisory_values_still_reject_the_file(advisory: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         PatchFile.model_validate(security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=advisory))
 
@@ -513,7 +513,7 @@ def test_wrongly_typed_advisory_values_still_reject_the_file(advisory: Dict[str,
         pytest.param({**QUOTE_LABEL, "note": "x"}, id="beside_op_type"),
     ],
 )
-def test_unknown_key_in_an_op_rejects_a_file_that_also_has_unknown_metadata(doc: Dict[str, Any]) -> None:
+def test_unknown_key_in_an_op_rejects_a_file_that_also_has_unknown_metadata(doc: dict[str, Any]) -> None:
     with pytest.raises(ValidationError, match="note"):
         PatchFile.model_validate(security_doc(doc, surprise=1))
 
@@ -1774,7 +1774,7 @@ def test_unknown_collection_format_is_skipped(tmp_path: Path, caplog: pytest.Log
     ],
 )
 def test_codes_file_with_a_wrongly_typed_entry_skips_the_collection(
-    tmp_path: Path, codes: Dict[str, Any], caplog: pytest.LogCaptureFixture
+    tmp_path: Path, codes: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
     root = write_collection(tmp_path / "c", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, codes=codes)
     with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):

@@ -157,7 +157,7 @@ def _patch_is_stale(tool: "Tool", config_filename: str, tool_patches: "ToolPatch
     patch = tool.patch
     if tool_patches is None or patch is None or patch.key is None:
         return False
-    return tool_patches.tool_digest(patch.key, config_filename) != patch.digest
+    return bool(tool_patches.tool_digest(patch.key, config_filename) != patch.digest)
 
 
 class ToolHash:
