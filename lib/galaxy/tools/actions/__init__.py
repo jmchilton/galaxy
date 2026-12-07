@@ -920,6 +920,9 @@ class DefaultToolAction(ToolAction):
         job_setup_timer = ExecutionTimer()
         # Create the job object
         job, galaxy_session = self._new_job_for_session(trans, tool, history)
+        if skip or placeholders:
+            # An object store that stores by id commits the session for datasets without one.
+            trans.sa_session.flush()
         if skip:
             job.state = job.states.SKIPPED
             for output_collection in output_collections.out_collections.values():
