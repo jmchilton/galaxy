@@ -1,0 +1,41 @@
+- doc: |
+    An output filter that drops the first mapped element leaves a null that filter null removes.
+  job:
+    input_collection:
+      class: Collection
+      collection_type: list
+      elements:
+        - identifier: table
+          class: File
+          contents: "a\tb\n"
+          filetype: tabular
+        - identifier: text
+          class: File
+          contents: "a\n"
+          filetype: txt
+  outputs:
+    out:
+      class: Collection
+      collection_type: list
+      element_count: 1
+      element_tests:
+        text:
+          asserts:
+            - that: has_text
+              text: "a"
+- doc: |
+    An output filter that drops every mapped element still creates the collection.
+  job:
+    input_collection:
+      class: Collection
+      collection_type: list
+      elements:
+        - identifier: table
+          class: File
+          contents: "a\tb\n"
+          filetype: tabular
+  outputs:
+    out:
+      class: Collection
+      collection_type: list
+      element_count: 0

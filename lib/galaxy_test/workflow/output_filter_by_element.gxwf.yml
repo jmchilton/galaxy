@@ -1,0 +1,16 @@
+class: GalaxyWorkflow
+inputs:
+  input_collection:
+    type: data_collection
+outputs:
+  out:
+    outputSource: filter_null/output
+steps:
+  mapped:
+    tool_id: output_filter_by_element
+    in:
+      input_1: input_collection
+  filter_null:
+    tool_id: '__FILTER_NULL__'
+    in:
+      input: mapped/txt_only
