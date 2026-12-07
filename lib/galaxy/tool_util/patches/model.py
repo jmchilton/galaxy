@@ -476,6 +476,8 @@ class PatchState(BaseModel):
 
 
 class ToolPatchInfo(BaseModel):
+    # the patch key the tool loaded under; a cache checks its digest again with it
+    key: tuple[str, ...] | None = None
     digest: str | None = None
     states: list[PatchState] = Field(default_factory=list)
 
