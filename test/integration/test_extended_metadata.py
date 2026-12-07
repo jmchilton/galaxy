@@ -258,19 +258,19 @@ class TestExtendedMetadataIntegration(integration_util.IntegrationTestCase):
         )
         for job in mapped["jobs"]:
             self.dataset_populator.wait_for_job(job["id"], assert_ok=True)
-        txt_only = next(c for c in mapped["implicit_collections"] if c["output_name"] == "txt_only")
-
-        consumer = self.dataset_populator.run_tool(
-            "collection_list_or_nested_list_input", {"f1": {"src": "hdca", "id": txt_only["id"]}}, history_id
-        )
-        self.dataset_populator.wait_for_job(consumer["jobs"][0]["id"], assert_ok=True)
-        content = self.dataset_populator.get_history_dataset_content(history_id, dataset=consumer["outputs"][0])
-        assert content.splitlines() == [
-            "identifier is text",
-            "Simple Dataset",
-            "identifier is table",
-            "Simple Dataset",
-        ]
+        implicit = {c["output_name"]: c["id"] for c in mapped["implicit_collections"]}
+        for output_name, element_type in [("txt_only", "Simple Dataset"), ("txt_only_list", "Nested List")]:
+            consumer = self.dataset_populator.run_tool(
+                "collection_list_or_nested_list_input", {"f1": {"src": "hdca", "id": implicit[output_name]}}, history_id
+            )
+            self.dataset_populator.wait_for_job(consumer["jobs"][0]["id"], assert_ok=True)
+            content = self.dataset_populator.get_history_dataset_content(history_id, dataset=consumer["outputs"][0])
+            assert content.splitlines() == [
+                "identifier is text",
+                element_type,
+                "identifier is table",
+                element_type,
+            ]
 
     def test_no_duplicate_elements_in_mapped_dynamic_collection(self, history_id):
         """Map a tool with dynamic collection output over a list and verify no duplicate elements."""
