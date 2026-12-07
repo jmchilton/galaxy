@@ -191,6 +191,9 @@ onMounted(async () => {
         <div v-if="patchFile" class="border rounded p-2 mt-3" data-description="tool-patches-file">
             <h2 class="h-md">{{ patchFile.collection }}: {{ patchFile.path }}</h2>
             <GAlert v-if="patchFile.error" variant="warning" show>{{ patchFile.error }}</GAlert>
+            <GAlert v-if="patchFile.ignored.length" variant="info" show data-description="tool-patches-ignored">
+                This Galaxy ignores in this file: {{ patchFile.ignored.join(", ") }}.
+            </GAlert>
             <p>
                 Kind {{ patchFile.kind
                 }}<span v-if="patchFile.reproducibility">, reproducibility {{ patchFile.reproducibility }}</span

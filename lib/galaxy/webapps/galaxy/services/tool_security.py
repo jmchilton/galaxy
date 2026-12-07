@@ -134,6 +134,8 @@ class ToolPatchFileView(BaseModel):
     changes_requirements: bool = False
     advisory: Advisory | None = None
     ops: list[PatchOpView] = []
+    # What this Galaxy ignores in a file it loads: unknown keys, and enum values read as their fallback.
+    ignored: list[str] = []
     # The loaded tool versions whose patch states name this file.
     tools: list[str] = []
 
@@ -288,4 +290,5 @@ class ToolSecurityService:
         view.changes_requirements = patch.changes_requirements
         view.advisory = patch.advisory
         view.ops = [_op_view(patch, op) for op in patch.ops or []]
+        view.ignored = list(patch.ignored)
         return view

@@ -35,6 +35,7 @@ def test_file_view_of_an_upstream_fix(tmp_path: Path) -> None:
     assert [u.repo for u in view.upstream] == [UPSTREAM["repo"]]
     assert view.advisory is not None and view.advisory.code == "partial_fix"
     assert [(op.op, op.selector) for op in view.ops] == [("replace_text", "command")]
+    assert view.ignored == []
 
 
 def test_file_view_of_a_fix_with_no_upstream_entry(tmp_path: Path) -> None:
@@ -60,8 +61,17 @@ def test_file_view_of_an_advisory_with_no_upstream_entry(tmp_path: Path) -> None
 
 
 def test_file_view_of_an_invalid_file(tmp_path: Path) -> None:
-    advisory = {**ADVISORY, "code": "unknown_code"}
+    advisory = {key: value for key, value in ADVISORY.items() if key != "reason"}
     doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", advisory=advisory)
     view = file_view(tmp_path, doc)
-    assert view.error is not None and view.kind is None and view.ops == []
+    assert view.error is not None and view.kind is None and view.ops == [] and view.ignored == []
     assert yaml.safe_load(view.raw)["advisory"] == advisory
+
+
+def test_file_view_names_what_galaxy_ignores(tmp_path: Path) -> None:
+    advisory = {**ADVISORY, "code": "unknown_code", "action": "later", "note": "n"}
+    doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", advisory=advisory, checks=[])
+    view = file_view(tmp_path, doc)
+    assert (view.error, view.kind, len(view.ops)) == (None, "security", 1)
+    assert view.advisory is not None and (view.advisory.code, view.advisory.action) == ("unknown_code", "info")
+    assert view.ignored == ["checks", "advisory.note", "advisory.action 'later' (read as 'info')"]

@@ -106,6 +106,17 @@ describe("ToolPatches", () => {
         expect(view.find("a[href*='/pull/']").exists()).toBe(false);
     });
 
+    it("names what this Galaxy ignores in a file", async () => {
+        const route = { collection: "test-patches", path: "patches/_local/cleaned/1.0.yml" };
+        const withIgnored: ToolPatchFileView = { ...PATCH_FILE, ignored: ["checks", "advisory.note"] };
+        const { wrapper } = await mountPatches(overviewFor("off"), route, withIgnored);
+        expect(wrapper.find('[data-description="tool-patches-ignored"]').text()).toBe(
+            "This Galaxy ignores in this file: checks, advisory.note.",
+        );
+        const { wrapper: plain } = await mountPatches(overviewFor("off"), route);
+        expect(plain.find('[data-description="tool-patches-ignored"]').exists()).toBe(false);
+    });
+
     it("leaves the no fixed version note off other files", async () => {
         const { wrapper } = await mountPatches(overviewFor("off"), {
             collection: "test-patches",

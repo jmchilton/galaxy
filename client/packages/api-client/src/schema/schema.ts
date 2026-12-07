@@ -27040,6 +27040,11 @@ export interface components {
             collection_version: string;
             /** Error */
             error?: string | null;
+            /**
+             * Ignored
+             * @default []
+             */
+            ignored: string[];
             /** Kind */
             kind?: string | null;
             /** Needed From */

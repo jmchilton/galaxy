@@ -125,4 +125,5 @@ export const PATCH_FILE: ToolPatchFileView = {
         },
     ],
     tools: ["cleaned 1.0"],
+    ignored: [],
 };
