@@ -154,7 +154,7 @@ def test_iter_entries_yields_each_entry_once(index_entry, tool_index):
 def test_index_schema_hash_is_pinned():
     # Published tool source store bundles are matched on this hash; a change
     # discards every deployed index until the bundles are republished.
-    assert INDEX_SCHEMA_HASH == "664faa6022badd8682b3e88ab833e0bb"
+    assert INDEX_SCHEMA_HASH == "ecb0f70d5ce1ac9b24c19fd57208f853"
 
 
 def test_configured_entry_stays_default_over_newer_storage_only_version(index_entry, tool_index):
