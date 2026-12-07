@@ -917,6 +917,44 @@ class TestToolPatches:
         assert [c.name for c in index.tool_patch_collections.collections] == ["test-patches"]
         assert build_manifest(DEFAULT_STORE_NAME, index).tool_patches == index.tool_patch_collections
 
+    def test_stores_the_checks_outcome_and_exposed_states(self, tmp_path):
+        cfg, collection = self._setup(tmp_path)
+        present = "The command has no -- before the tool id."
+        absent = "The command ends with a dot."
+        # the first collection's patch applies but its check fails, and so does the shadowed collection's check
+        write_collection(
+            collection,
+            {
+                "_local/ptest_1/1.0.yml": {
+                    **_command_patch("echo ptest_1 ."),
+                    "checks": [{"present": {"path": "command", "pattern": "echo -- ptest_1", "reason": present}}],
+                }
+            },
+        )
+        other = write_collection(
+            tmp_path / "other_patches",
+            {
+                "_local/ptest_1/1.0.yml": {
+                    **_command_patch("echo -- ptest_1"),
+                    "checks": [{"absent": {"path": "command", "pattern": r"\.$", "reason": absent}}],
+                }
+            },
+            name="other-patches",
+        )
+        cfg = self._config(tmp_path)
+        cfg.tool_patch_paths = [str(collection), str(other)]
+
+        _populate_default(cfg, pattern="ptest_")
+
+        _, index = _load_default_index(cfg)
+        entry = index.entries["ptest_1"]
+        assert entry.patch is not None
+        assert [(s.state, s.collection.name, s.checks, s.failed_checks) for s in entry.patch.states] == [
+            ("applied", "test-patches", "failed", [present]),
+            ("exposed", "test-patches", "failed", [present]),
+            ("exposed", "other-patches", "failed", [absent]),
+        ]
+
     def test_changed_patch_file_repatches_unchanged_tool(self, tmp_path):
         cfg, collection = self._setup(tmp_path)
         _populate_default(cfg, pattern="ptest_", incremental=True)
