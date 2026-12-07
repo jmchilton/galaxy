@@ -3125,7 +3125,13 @@ class TestToolsApi(ApiTestCase, TestsTools):
             history_id,
             contents=[
                 {"src": "pasted", "paste_content": "a\n", "ext": "txt", "name": "text"},
-                {"src": "pasted", "paste_content": "a\tb\n", "ext": "tabular", "name": "table"},
+                {
+                    "src": "pasted",
+                    "paste_content": "a\tb\n",
+                    "ext": "tabular",
+                    "name": "table",
+                    "tags": ["name:tagged"],
+                },
             ],
             wait=True,
         ).json()["outputs"][0]["id"]
@@ -3147,6 +3153,7 @@ class TestToolsApi(ApiTestCase, TestsTools):
         text, table = txt_only["elements"]
         assert self.dataset_populator.get_history_dataset_content(history_id, dataset_id=text["object"]["id"]) == "a\n"
         self._assert_skipped_placeholder(history_id, table["object"]["id"])
+        assert table["object"]["tags"] == ["name:tagged"]
 
         pairs = self.dataset_populator.get_history_collection_details(history_id, content_id=implicit["txt_only_pair"])
         kept_pair, skipped_pair = (e["object"] for e in pairs["elements"])

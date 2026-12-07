@@ -869,6 +869,7 @@ class DefaultToolAction(ToolAction):
                     data.name = tool.name
                 data.info = "Not produced, the output filter excluded this output for this element."
                 trans.sa_session.add(data)
+                data.copy_tags_to(preserved_tags.values())
                 app.security_agent.set_all_dataset_permissions(
                     data.dataset, placeholder_permissions, new=True, flush=False
                 )
