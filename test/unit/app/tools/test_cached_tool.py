@@ -28,6 +28,7 @@ from galaxy.model.tool_shed_install import (
 )
 from galaxy.tool_shed.cache import ToolShedRepositoryCache
 from galaxy.tool_util.patches import (
+    load_tool_patch_database,
     PatchState,
     ToolPatchInfo,
 )
@@ -38,6 +39,7 @@ from galaxy.tool_util.toolbox.panel import (
     ToolPanelElements,
     ToolSection,
 )
+from galaxy.tool_util.unittest_utils.tool_patches import write_collection
 from galaxy.tools.cached_toolbox import (
     CachedTool,
     CachedToolBox,
@@ -1714,3 +1716,54 @@ def test_materializing_keeps_a_current_review_and_reviews_an_entry_without_one(t
     assert box._create_tool_from_stored_source(stored, entry=_entry(static_review=stale)).static_review == reviewed
     box.app.config.tool_security_refuse_static_findings = False
     assert box._create_tool_from_stored_source(stored, entry=_entry(static_review=kept)).static_review is None
+
+
+def _exposed_info(tool_id: str) -> ToolPatchInfo:
+    def state(name: str) -> PatchState:
+        return PatchState(
+            state=name,
+            kind="security",
+            key=f"_local/{tool_id}/1.0",
+            collection={"name": "test-patches", "version": "2026.11.25"},
+            path=f"patches/_local/{tool_id}/1.0.yml",
+            digest="e" * 64,
+            checks="failed",
+            failed_checks=["The text reaches the shell unquoted."],
+        )
+
+    return ToolPatchInfo(key=("_local", tool_id, "1.0"), digest="d" * 64, states=[state("advisory"), state("exposed")])
+
+
+def test_cached_toolbox_warns_once_about_stored_exposed_tools(tmp_path, monkeypatch, caplog):
+    # Stored tools aren't patched again in this process; their recorded exposed states still warn, once.
+    collection = write_collection(tmp_path / "patches", {})
+    tool_patches = load_tool_patch_database([str(collection)])
+    index = ToolIndex(
+        entries={
+            "exposed_tool": _entry(id="exposed_tool", version="1.0", patch=_exposed_info("exposed_tool")),
+            "applied_tool": _entry(id="applied_tool", version="1.0", patch=PATCH_INFO),
+            "bowtie2": _entry(),
+        }
+    )
+
+    def boot(app_tool_patches):
+        box = _seam_box()
+        box.app.tool_patches = app_tool_patches
+        box._store = _IndexStore(read_only=False, index=index)
+        box._reindex_edited_sources = False
+        monkeypatch.setattr(box, "_index_needs_population", lambda: False)
+        monkeypatch.setattr(box, "_init_tools_from_index", lambda config_filenames: True)
+        box._init_tools_from_configs([])
+
+    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
+        # a toolbox reload builds another toolbox in the same process
+        boot(tool_patches)
+        boot(tool_patches)
+        boot(None)
+
+    assert [r.getMessage() for r in caplog.records if " is exposed: " in r.getMessage()] == [
+        (
+            "tool patches: _local/exposed_tool/1.0 is exposed: test-patches 2026.11.25"
+            ' patches/_local/exposed_tool/1.0.yml fails "The text reaches the shell unquoted."'
+        )
+    ]
