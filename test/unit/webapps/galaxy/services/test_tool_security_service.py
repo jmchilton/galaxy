@@ -70,11 +70,11 @@ def test_file_view_of_an_invalid_file(tmp_path: Path) -> None:
 
 def test_file_view_names_what_galaxy_ignores(tmp_path: Path) -> None:
     advisory = {**ADVISORY, "code": "unknown_code", "action": "later", "note": "n"}
-    doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", advisory=advisory, checks=[])
+    doc = security_patch([OP], "unusual_inputs", "Jobs quote x.", advisory=advisory, param_model="unknown")
     view = file_view(tmp_path, doc)
     assert (view.error, view.kind, len(view.ops)) == (None, "security", 1)
     assert view.advisory is not None and (view.advisory.code, view.advisory.action) == ("unknown_code", "info")
-    assert view.ignored == ["checks", "advisory.note", "advisory.action 'later' (read as 'info')"]
+    assert view.ignored == ["param_model", "advisory.note", "advisory.action 'later' (read as 'info')"]
 
 
 def test_file_view_names_the_metadata_galaxy_leaves_out(tmp_path: Path) -> None:
