@@ -3135,7 +3135,13 @@ class TestToolsApi(ApiTestCase, TestsTools):
             self.dataset_populator.wait_for_job(job["id"], assert_ok=True)
         self._check_implicit_collection_populated(create)
         implicit = {c["output_name"]: c["id"] for c in create["implicit_collections"]}
-        assert set(implicit) == {"always", "txt_only", "txt_only_pair", "txt_only_list"}
+        assert set(implicit) == {
+            "always",
+            "txt_only",
+            "txt_only_pair",
+            "txt_only_list",
+            "txt_only_paired_or_unpaired",
+        }
 
         txt_only = self.dataset_populator.get_history_collection_details(history_id, content_id=implicit["txt_only"])
         text, table = txt_only["elements"]
@@ -3154,6 +3160,14 @@ class TestToolsApi(ApiTestCase, TestsTools):
         assert self._element_contents(history_id, kept_list) == {"a": "discovered\n"}
         assert skipped_list["element_count"] == 0
         assert skipped_list["elements"] == []
+
+        paired_or_unpaired = self.dataset_populator.get_history_collection_details(
+            history_id, content_id=implicit["txt_only_paired_or_unpaired"]
+        )
+        skipped = paired_or_unpaired["elements"][1]["object"]
+        assert skipped["populated"]
+        assert skipped["element_count"] == 0
+        assert skipped["elements"] == []
 
     def _element_contents(self, history_id, collection):
         return {

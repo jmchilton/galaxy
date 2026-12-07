@@ -879,20 +879,22 @@ class DefaultToolAction(ToolAction):
                     collection_type = output_collection_type(
                         trans, output, input_collections, input_collection_parameters
                     )
-                    element_identifiers = (
-                        []
-                        if output.dynamic_structure
-                        else known_element_identifiers(
-                            output,
-                            lambda part: skipped_placeholder(part.effective_output_name, part.output_def),
+                    if output.dynamic_structure:
+                        # Not built from zero elements, which e.g. paired_or_unpaired rejects.
+                        element_kwds = dict(elements=app.dataset_collection_manager.ELEMENTS_UNINITIALIZED)
+                    else:
+                        element_kwds = dict(
+                            element_identifiers=known_element_identifiers(
+                                output,
+                                lambda part: skipped_placeholder(part.effective_output_name, part.output_def),
+                            ),
+                            fields=output.structure.fields,
                         )
-                    )
                     dc = app.dataset_collection_manager.create_dataset_collection(
-                        trans,
-                        collection_type=collection_type,
-                        element_identifiers=element_identifiers,
-                        fields=output.structure.fields,
+                        trans, collection_type=collection_type, **element_kwds
                     )
+                    if output.dynamic_structure:
+                        dc.element_count = 0
                     dc.mark_as_populated()
                     dataset_collection_elements[name].child_collection = dc
                 else:

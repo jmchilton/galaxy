@@ -27,6 +27,10 @@ cp '$input_1' '$always'
             <discover_datasets pattern="__name_and_ext__" directory="discovered" />
             <filter>input_1.ext == "txt"</filter>
         </collection>
+        <collection name="txt_only_paired_or_unpaired" type="paired_or_unpaired">
+            <discover_datasets pattern="(?P&lt;identifier_0&gt;forward|reverse)\.txt" format="txt" />
+            <filter>input_1.ext == "txt"</filter>
+        </collection>
     </outputs>
     <tests>
     </tests>
