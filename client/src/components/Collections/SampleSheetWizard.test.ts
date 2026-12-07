@@ -33,9 +33,16 @@ const PasteDataStub = {
 };
 
 const SampleSheetGridStub = {
-    emits: ["on-fetch-target"],
+    emits: ["on-fetch-target", "on-collection-create-payload"],
     setup(_props: unknown, { emit }: SetupContext) {
-        return () => h("button", { class: "grid-import", onClick: () => emit("on-fetch-target", FETCH_TARGET) });
+        return () =>
+            h("div", [
+                h("button", { class: "grid-import", onClick: () => emit("on-fetch-target", FETCH_TARGET) }),
+                h("button", {
+                    class: "grid-create",
+                    onClick: () => emit("on-collection-create-payload", { name: "my sheet" }),
+                }),
+            ]);
     },
 };
 
@@ -125,5 +132,40 @@ describe("SampleSheetWizard", () => {
         await flushPromises();
 
         expect(wrapper.emitted("failed-collection")).toEqual([["hdca-1"], ["hdca-2"]]);
+    });
+
+    it("clears the previous failure when a retried import succeeds", async () => {
+        serveFetchJobs("error", "ok");
+        const wrapper = await mountAtFillGrid();
+
+        await wrapper.find(".grid-import").trigger("click");
+        await flushPromises();
+        expect(wrapper.text()).toContain("Failed to create sample sheet collection");
+        await wrapper.find(".grid-import").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.find('[data-description="collection created"]').exists()).toBe(true);
+        expect(wrapper.text()).not.toContain("Failed to create sample sheet collection");
+    });
+
+    it("clears the previous failure when a retried collection create succeeds", async () => {
+        let createCalls = 0;
+        server.use(
+            http.post("/api/dataset_collections", ({ response }) =>
+                ++createCalls === 1
+                    ? response.untyped(Response.json({ err_msg: "boom", err_code: 0 }, { status: 500 }))
+                    : response.untyped(Response.json({ id: "hdca-1", name: "my sheet" })),
+            ),
+        );
+        const wrapper = await mountAtFillGrid();
+
+        await wrapper.find(".grid-create").trigger("click");
+        await flushPromises();
+        expect(wrapper.text()).toContain("Failed to create sample sheet collection");
+        await wrapper.find(".grid-create").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.find('[data-description="collection created"]').exists()).toBe(true);
+        expect(wrapper.text()).not.toContain("Failed to create sample sheet collection");
     });
 });
