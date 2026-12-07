@@ -862,7 +862,11 @@ class DefaultToolAction(ToolAction):
                 data.visible = False
                 data.designation = name
                 data.dbkey = str(input_dbkey)
-                data.name = planner.name(output, data)
+                try:
+                    data.name = planner.name(output, data)
+                except Exception:
+                    # The label may only render for elements the filter keeps.
+                    data.name = tool.name
                 data.info = "Not produced, the output filter excluded this output for this element."
                 trans.sa_session.add(data)
                 app.security_agent.set_all_dataset_permissions(

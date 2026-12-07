@@ -15,7 +15,8 @@ cp '$input_1' '$always'
     </inputs>
     <outputs>
         <data name="always" format="txt" />
-        <data name="txt_only" format="txt">
+        <!-- the label can only be rendered for the elements that the filter keeps -->
+        <data name="txt_only" format="txt" label="${ {'txt': 'Text'}[$input_1.ext] }">
             <filter>input_1.ext == "txt"</filter>
         </data>
         <collection name="txt_only_pair" type="paired">
