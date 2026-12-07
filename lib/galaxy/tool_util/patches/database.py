@@ -244,7 +244,7 @@ class ToolPatchDatabase:
         for key in sorted(keys):
             supplier, *shadowed = self._holders(key)
             if shadowed:
-                log.info(
+                log.debug(
                     "tool patches: %s from %s; shadows %s",
                     key_string(key),
                     _collection_label(supplier),
@@ -346,13 +346,13 @@ class ToolPatchDatabase:
             shadowed = [CollectionRef(name=c.name, version=c.version) for c in others]
             states = [s.model_copy(update={"shadowed": list(shadowed)}) for s in states]
             if not states:
-                log.info(
+                log.warning(
                     "tool patches: %s loads unpatched: %s has no usable file for it and shadows %s",
                     key_string(key),
                     _collection_label(supplier),
                     ", ".join(_collection_label(c) for c in others),
                 )
-        info = ToolPatchInfo(digest=self._digest(key, changeset, scripts), states=states)
+        info = ToolPatchInfo(key=key, digest=self._digest(key, changeset, scripts), states=states)
         patched: ToolSource = tool_source
         if result.tree is not None:
             patched = get_tool_source(
@@ -589,7 +589,7 @@ def _log_state(state: PatchState) -> None:
 def load_tool_patch_database(
     paths: Sequence[str],
     reproducibility: ReproducibilityLevel = "ordinary_inputs",
-    requirement_changes: bool = False,
+    requirement_changes: bool = True,
     galaxy_series: Optional[str] = None,
 ) -> ToolPatchDatabase:
     """Load collections in order; ``builtin`` names the collection shipped with this package.
