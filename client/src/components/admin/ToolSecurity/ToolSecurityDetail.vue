@@ -145,6 +145,12 @@ onMounted(load);
                     ><span v-if="state.state === 'applied'">, still open after the patch</span>:
                     {{ state.advisory.message || state.advisory.action }}
                 </div>
+                <div v-if="state.checks === 'failed'" class="small" data-description="tool-security-patch-checks">
+                    Its checks find in this tool: {{ (state.failed_checks ?? []).join(" ") }}
+                </div>
+                <div v-else-if="state.checks === 'passed'" class="small" data-description="tool-security-patch-checks">
+                    Its checks pass on this tool.
+                </div>
                 <div v-if="state.detail" class="small text-muted">{{ state.detail }}</div>
             </div>
 

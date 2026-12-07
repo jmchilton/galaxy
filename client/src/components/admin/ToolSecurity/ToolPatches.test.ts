@@ -4,9 +4,17 @@ import flushPromises from "flush-promises";
 import { describe, expect, it } from "vitest";
 
 import { useServerMock } from "@/api/client/__mocks__";
-import type { ToolPatchFileView, ToolSecurityOverview } from "@/api/toolSecurity";
+import type { ToolAssessment, ToolPatchFileView, ToolSecurityOverview } from "@/api/toolSecurity";
 
-import { appliedWithAdvisory, assessment, overviewFor, PATCH_FILE, patchState } from "./testData";
+import {
+    appliedWithAdvisory,
+    assessment,
+    exposedState,
+    FAILED_CHECKS,
+    overviewFor,
+    PATCH_FILE,
+    patchState,
+} from "./testData";
 
 import ToolPatches from "./ToolPatches.vue";
 
@@ -22,6 +30,7 @@ async function mountPatches(
     overview: ToolSecurityOverview,
     props: Record<string, string> = {},
     patchFile: ToolPatchFileView = PATCH_FILE,
+    tools: ToolAssessment[] = TOOLS,
 ) {
     const queries: Record<string, string>[] = [];
     const files: Record<string, string>[] = [];
@@ -29,7 +38,7 @@ async function mountPatches(
         http.get("/api/admin/tool_security", ({ response }) => response(200).json(overview)),
         http.get("/api/admin/tool_security/tools", ({ request, response }) => {
             queries.push(Object.fromEntries(new URL(request.url).searchParams));
-            return response(200).json(TOOLS);
+            return response(200).json(tools);
         }),
         http.get("/api/admin/tool_patches/file", ({ request, response }) => {
             files.push(Object.fromEntries(new URL(request.url).searchParams));
@@ -72,6 +81,39 @@ describe("ToolPatches", () => {
         expect(cleaned.text()).not.toContain("partial_fix");
     });
 
+    it("shows exposed tools first with the reasons of the failing checks, and checks that pass", async () => {
+        const tools = [
+            assessment({ tool_id: "mismatched", patches: [patchState("mismatch")] }),
+            assessment({
+                tool_id: "exposed_tool",
+                patches: [
+                    { ...patchState("applied"), checks: "failed", failed_checks: [...FAILED_CHECKS] },
+                    exposedState(),
+                ],
+            }),
+            assessment({ tool_id: "cleaned", patches: [{ ...patchState("applied"), checks: "passed" }] }),
+        ];
+        const { wrapper } = await mountPatches(overviewFor("off"), {}, PATCH_FILE, tools);
+        const rows = wrapper.findAll("#g-table-tool-patches-tools tbody tr");
+        expect(rows.map((row) => row.find('[data-badge-type="patch"]').attributes("data-badge-value"))).toEqual([
+            "exposed",
+            "mismatch",
+            "applied",
+            "applied",
+        ]);
+        expect(rows[0]!.text()).toContain("exposed_tool");
+        expect(rows[0]!.findAll('[data-description="tool-patches-failed-check"]').map((w) => w.text())).toEqual(
+            FAILED_CHECKS,
+        );
+        const passing = rows.filter((row) => row.find('[data-description="tool-patches-checks-passed"]').exists());
+        expect(passing.map((row) => row.find('[data-description="tool-patches-checks-passed"]').text())).toEqual([
+            "passed",
+        ]);
+        expect(passing[0]!.text()).toContain("cleaned 1.0");
+        await wrapper.find('[data-filter="state"]').setValue("exposed");
+        expect(wrapper.findAll("#g-table-tool-patches-tools tbody tr")).toHaveLength(1);
+    });
+
     it("filters the patched tools by state", async () => {
         const { wrapper } = await mountPatches(overviewFor("off"));
         await wrapper.find('[data-filter="state"]').setValue("applied");
@@ -108,10 +150,10 @@ describe("ToolPatches", () => {
 
     it("names what this Galaxy ignores in a file", async () => {
         const route = { collection: "test-patches", path: "patches/_local/cleaned/1.0.yml" };
-        const withIgnored: ToolPatchFileView = { ...PATCH_FILE, ignored: ["checks", "advisory.note"] };
+        const withIgnored: ToolPatchFileView = { ...PATCH_FILE, ignored: ["notes", "advisory.note"] };
         const { wrapper } = await mountPatches(overviewFor("off"), route, withIgnored);
         expect(wrapper.find('[data-description="tool-patches-ignored"]').text()).toBe(
-            "This Galaxy ignores in this file: checks, advisory.note.",
+            "This Galaxy ignores in this file: notes, advisory.note.",
         );
         const { wrapper: plain } = await mountPatches(overviewFor("off"), route);
         expect(plain.find('[data-description="tool-patches-ignored"]').exists()).toBe(false);

@@ -67,6 +67,13 @@ export function appliedWithAdvisory(): PatchState {
     return { ...patchState("applied"), advisory: { ...OPEN_ADVISORY } };
 }
 
+// A collection's checks find what its patch fixes still in the loaded tool.
+export const FAILED_CHECKS = ["The text reaches the shell unquoted.", "The label has no validator."];
+
+export function exposedState(path = "patches/_local/exposed/1.0.yml"): PatchState {
+    return { ...patchState("exposed", path), checks: "failed", failed_checks: [...FAILED_CHECKS] };
+}
+
 export function assessment(overrides: Partial<ToolAssessment> = {}): ToolAssessment {
     return {
         tool_id: "unsafe",

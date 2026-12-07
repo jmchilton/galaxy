@@ -167,6 +167,18 @@ def test_events(tmp_path: Path) -> None:
     ]
 
 
+def test_failing_checks_make_a_revision_exposed(tmp_path: Path) -> None:
+    check = {"absent": {"path": "command", "pattern": r"\$word", "reason": "The word reaches the output."}}
+    files = {f"{KEY}/1.0.yml": VERSION_FILE, f"{KEY}/2.0.yml": {**VERSION_FILE, "checks": [check]}}
+    patch_db = offline_patch_database([str(write_collection(tmp_path / "c", files))])
+    revisions = TreeSource(str(_trees(tmp_path)), order=R).revisions()
+    chain = build_chain(revisions, repository=REPOSITORY, patch_db=patch_db)
+    assert [s.state for s in chain.contents[-1].assessment.patches] == ["already_applied", "exposed"]
+    (summary,) = chain.summary
+    assert summary.exposed == [R[5]]
+    assert [e.detail for e in chain.events if e.event == "exposed"] == ["checks of test-patches fail"]
+
+
 def test_installed_revisions_are_marked_and_the_only_ones_checked(tmp_path: Path) -> None:
     chain = _chain(tmp_path, patched=False, installed=[R[0], R[4] + "0" * 28])
     assert [r.short for r in chain.revisions if r.installed] == [R[0], R[4]]

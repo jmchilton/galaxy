@@ -34,7 +34,10 @@ from galaxy.tool_util.patches import (
     patch_key,
     ToolPatchDatabase,
 )
-from galaxy.tool_util.patches.database import ENGINE_VERSION
+from galaxy.tool_util.patches.database import (
+    ENGINE_VERSION,
+    EXPOSED,
+)
 from galaxy.tool_util.patches.engine import (
     ALREADY_APPLIED,
     APPLIED,
@@ -337,6 +340,7 @@ def _derive(chain: ToolChain, found_at: list[_Found], threshold: str) -> None:
                 detail = ", ".join(
                     refused
                     + [f"advisory {s.advisory.code}" for s in advisories if s.advisory]
+                    + [f"checks of {s.collection.name} fail" for s in advisories if s.state == EXPOSED]
                     + (["its review failed, so nothing is known"] if failed else [])
                 )
                 chain.events.append(

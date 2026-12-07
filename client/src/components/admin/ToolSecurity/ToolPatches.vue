@@ -25,8 +25,9 @@ const props = defineProps<{
     path?: string | null;
 }>();
 
-// Mismatched patches first: they leave a tool as it was.
-const STATE_ORDER = ["mismatch", "advisory", "applied", "already_applied", "skipped"];
+// Exposed tools and mismatched patches first: a collection's checks find the problem still there, or a patch
+// leaves a tool as it was.
+const STATE_ORDER = ["exposed", "mismatch", "advisory", "applied", "already_applied", "shadowed", "skipped"];
 
 const overview = ref<ToolSecurityOverview | null>(null);
 const tools = ref<ToolAssessment[]>([]);
@@ -72,6 +73,7 @@ const rowFields = [
     { key: "kind", label: "Kind" },
     { key: "file", label: "Patch file" },
     { key: "advisory", label: "Advisory" },
+    { key: "checks", label: "Checks" },
 ];
 
 const tool_patches = computed(() => overview.value?.tool_patches);
@@ -182,6 +184,18 @@ onMounted(async () => {
                 <template v-slot:cell(advisory)="{ item }">
                     <span v-if="item.state.advisory">
                         {{ item.state.advisory.code }}: {{ item.state.advisory.message || item.state.advisory.action }}
+                    </span>
+                </template>
+                <template v-slot:cell(checks)="{ item }">
+                    <div
+                        v-for="reason in item.state.failed_checks ?? []"
+                        :key="reason"
+                        class="small"
+                        data-description="tool-patches-failed-check">
+                        {{ reason }}
+                    </div>
+                    <span v-if="item.state.checks === 'passed'" data-description="tool-patches-checks-passed">
+                        passed
                     </span>
                 </template>
             </GTable>

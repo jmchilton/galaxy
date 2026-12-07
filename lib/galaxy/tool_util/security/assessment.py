@@ -32,7 +32,10 @@ from galaxy.tool_util.patches import (
     ToolPatchDatabase,
     ToolPatchInfo,
 )
-from galaxy.tool_util.patches.database import ADVISORY
+from galaxy.tool_util.patches.database import (
+    ADVISORY,
+    EXPOSED,
+)
 from galaxy.tool_util.patches.engine import (
     APPLIED,
     MISMATCH,
@@ -227,7 +230,8 @@ class ToolAssessment(ToolIdentity):
     refused_rules: list[str] = []
     dispositions: dict[str, Disposition] = {}
     codes: list[str] = []
-    # Security patch units that leave the tool exposed: mismatched, or with a vulnerable advisory.
+    # Security patch units that leave the tool exposed: mismatched, with a vulnerable advisory, or a collection's
+    # failing checks.
     advisories_outstanding: list[PatchState] = []
     # The full review of the patched source and, when a patch applied, the review before it: on request only.
     review: ReviewModel | None = None
@@ -339,13 +343,16 @@ def declared_exclusion(tool_source: ToolSource) -> str | None:
 
 
 def outstanding_advisories(patch: ToolPatchInfo | None) -> list[PatchState]:
-    """The patch units that leave a tool exposed: a security unit that mismatched, or a vulnerable advisory.
+    """The patch units that leave a tool exposed: a security unit that mismatched, a vulnerable advisory, or an
+    ``exposed`` state.
 
     A vulnerable advisory counts on an applied unit too: in a file with ops, it describes the content after the
     ops (a partial fix, or review findings the ops leave). An already applied unit has no advisory, and a skipped
     one is for another Galaxy release: neither is outstanding. The patch database can describe holes the review
     cannot see, so a tool with no finding can still have one. A mismatched security unit whose file has its own
-    advisory gives two states, the mismatch and the file's advisory, and both are listed.
+    advisory gives two states, the mismatch and the file's advisory, and both are listed. An ``exposed`` state is a
+    collection's checks finding what its patch fixes still in the loaded tool, whichever file loaded it; it is listed
+    beside the states of the file it comes from.
     """
     if patch is None:
         return []
@@ -353,11 +360,8 @@ def outstanding_advisories(patch: ToolPatchInfo | None) -> list[PatchState]:
         state
         for state in patch.states
         if (state.kind == SECURITY and state.state == MISMATCH)
-        or (
-            state.state in (MISMATCH, ADVISORY, APPLIED)
-            and state.advisory is not None
-            and state.advisory.vulnerable
-        )
+        or state.state == EXPOSED
+        or (state.state in (MISMATCH, ADVISORY, APPLIED) and state.advisory is not None and state.advisory.vulnerable)
     ]
 
 

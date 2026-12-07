@@ -93,7 +93,7 @@ def _db(tmp_path: Path, files: dict[str, Any]) -> ToolPatchDatabase:
     return load_tool_patch_database([str(write_collection(tmp_path / "c", files))])
 
 
-def _state(state: str, kind: str = "security", advisory: AdvisoryInfo | None = None) -> PatchState:
+def _state(state: str, kind: str = "security", advisory: AdvisoryInfo | None = None, **fields: Any) -> PatchState:
     return PatchState.model_validate(
         {
             "state": state,
@@ -103,6 +103,7 @@ def _state(state: str, kind: str = "security", advisory: AdvisoryInfo | None = N
             "path": "patches/_local/cat1/1.0.yml",
             "digest": "d" * 64,
             "advisory": advisory,
+            **fields,
         }
     )
 
@@ -184,6 +185,12 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         (_state("already_applied"), False),
         # Skipped: for another Galaxy release.
         (_state("skipped"), False),
+        # A collection's checks find what its patch fixes still in the loaded tool.
+        (_state("exposed", checks="failed", failed_checks=["The text reaches the shell."]), True),
+        (_state("applied", checks="passed"), False),
+        # A mismatch stays outstanding though the file's checks pass: the tool may be fixed some other way.
+        (_state("mismatch", checks="passed"), True),
+        (_state("shadowed", checks="passed"), False),
     ],
     ids=[
         "security_mismatch",
@@ -199,6 +206,10 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         "applied",
         "already_applied",
         "skipped",
+        "exposed",
+        "applied_checks_passed",
+        "mismatch_checks_passed",
+        "shadowed",
     ],
 )
 def test_outstanding_advisories(state: PatchState, outstanding: bool) -> None:

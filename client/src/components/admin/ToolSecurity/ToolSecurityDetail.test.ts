@@ -6,7 +6,15 @@ import { describe, expect, it } from "vitest";
 import { useServerMock } from "@/api/client/__mocks__";
 import type { ToolAssessment } from "@/api/toolSecurity";
 
-import { appliedWithAdvisory, assessment, finding, overviewFor, patchState } from "./testData";
+import {
+    appliedWithAdvisory,
+    assessment,
+    exposedState,
+    FAILED_CHECKS,
+    finding,
+    overviewFor,
+    patchState,
+} from "./testData";
 
 import ToolSecurityDetail from "./ToolSecurityDetail.vue";
 
@@ -63,6 +71,21 @@ describe("ToolSecurityDetail", () => {
         const advisory = wrapper.find('[data-description="tool-security-patch-advisory"]');
         expect(advisory.text()).toContain("Advisory revision_mismatch (vulnerable: unknown)");
         expect(advisory.text()).not.toContain("still open after the patch");
+    });
+
+    it("shows what a collection's failing checks find, and checks that pass", async () => {
+        const passed = { ...patchState("applied"), checks: "passed" } as const;
+        const { wrapper } = await mountDetail(
+            assessment({ tool_id: "exposed_tool", patches: [passed, exposedState()] }),
+        );
+        const states = wrapper.findAll('[data-description="tool-security-patch-state"]');
+        expect(states[0]!.find('[data-description="tool-security-patch-checks"]').text()).toBe(
+            "Its checks pass on this tool.",
+        );
+        expect(states[1]!.find('[data-badge-type="patch"]').attributes("data-badge-value")).toBe("exposed");
+        expect(states[1]!.find('[data-description="tool-security-patch-checks"]').text()).toBe(
+            `Its checks find in this tool: ${FAILED_CHECKS.join(" ")}`,
+        );
     });
 
     it("asks for the tool by query, guid and version included, and for the catalogs without counts", async () => {
