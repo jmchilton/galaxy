@@ -881,9 +881,6 @@ class DefaultToolAction(ToolAction):
                 if name not in dataset_collection_elements:
                     continue
                 if tool_output_is_collection(output):
-                    collection_type = output_collection_type(
-                        trans, output, input_collections, input_collection_parameters
-                    )
                     if output.dynamic_structure:
                         # Not built from zero elements, which e.g. paired_or_unpaired rejects.
                         element_kwds = dict(elements=app.dataset_collection_manager.ELEMENTS_UNINITIALIZED)
@@ -895,13 +892,10 @@ class DefaultToolAction(ToolAction):
                             ),
                             fields=output.structure.fields,
                         )
-                    dc = app.dataset_collection_manager.create_dataset_collection(
-                        trans, collection_type=collection_type, **element_kwds
-                    )
+                    dc = output_collections.create_mapped_element(output, name, **element_kwds)
                     if output.dynamic_structure:
                         dc.element_count = 0
                     dc.mark_as_populated()
-                    dataset_collection_elements[name].child_collection = dc
                 else:
                     dataset_collection_elements[name].hda = skipped_placeholder(name, output)
 
@@ -923,6 +917,7 @@ class DefaultToolAction(ToolAction):
         if skip or placeholders:
             # An object store that stores by id commits the session for datasets without one.
             trans.sa_session.flush()
+        skipped_datasets: list[DatasetInstance] = list(placeholders)
         if skip:
             job.state = job.states.SKIPPED
             for output_collection in output_collections.out_collections.values():
@@ -930,13 +925,10 @@ class DefaultToolAction(ToolAction):
             for hdca in output_collections.out_collection_instances.values():
                 hdca.visible = False
                 hdca.collection.mark_as_populated()
-            object_store_populator = ObjectStorePopulator(trans.app, trans.user)
-            for data in out_data.values():
-                data.set_skipped(object_store_populator, replace_dataset=False)
-        if placeholders:
-            placeholder_populator = ObjectStorePopulator(trans.app, trans.user)
-            for data in placeholders:
-                data.set_skipped(placeholder_populator, replace_dataset=False)
+            skipped_datasets.extend(out_data.values())
+        object_store_populator = ObjectStorePopulator(trans.app, trans.user)
+        for data in skipped_datasets:
+            data.set_skipped(object_store_populator, replace_dataset=False)
         job.preferred_object_store_id = preferred_object_store_id
         self._handle_credentials_context(trans.sa_session, job, credentials_context)
         self._record_inputs(trans, tool, job, incoming, inp_data, inp_dataset_collections)
@@ -1461,6 +1453,18 @@ class OutputCollections:
         self.tags = tags  # all inherited tags
         self.hdca_tags = hdca_tags  # only tags inherited from input HDCAs
 
+    def create_mapped_element(self, output, name, collection_type=None, **element_kwds) -> "DatasetCollection":
+        """Create a mapped-over job's part of an implicit collection."""
+        collection_type = collection_type or output_collection_type(
+            self.trans, output, self.input_collections, self.input_collection_parameters
+        )
+        dc = self.trans.app.dataset_collection_manager.create_dataset_collection(
+            self.trans, collection_type=collection_type, **element_kwds
+        )
+        if name in self.dataset_collection_elements:
+            self.dataset_collection_elements[name].child_collection = dc
+        return dc
+
     def create_collection(
         self, output, name, collection_type=None, completed_job=None, propagate_hda_tags=True, **element_kwds
     ):
@@ -1489,13 +1493,9 @@ class OutputCollections:
             check_elements(elements)
 
         if self.dataset_collection_elements is not None:
-            dc = collections_manager.create_dataset_collection(
-                self.trans, collection_type=collection_type, **element_kwds
+            self.out_collections[name] = self.create_mapped_element(
+                output, name, collection_type=collection_type, **element_kwds
             )
-            if name in self.dataset_collection_elements:
-                self.dataset_collection_elements[name].child_collection = dc
-                # self.trans.sa_session.add(self.dataset_collection_elements[name])
-            self.out_collections[name] = dc
         else:
             hdca_name = self.tool_action.get_output_name(
                 output,
