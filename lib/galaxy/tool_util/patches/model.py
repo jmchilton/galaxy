@@ -14,6 +14,7 @@ from typing import (
     Any,
     ClassVar,
     get_args,
+    get_origin,
     Literal,
     Self,
 )
@@ -28,6 +29,7 @@ from pydantic import (
     PrivateAttr,
     StrictBool,
     StrictStr,
+    ValidationError,
     ValidatorFunctionWrapHandler,
 )
 
@@ -134,16 +136,18 @@ class _MetadataModel(BaseModel):
         ignored.extend(f"{where}{key}" for key in data if key not in cls.model_fields)
         data = dict(data)
         for name, (known, fallback) in cls.fallbacks.items():
-            value = data.get(name)
-            if isinstance(value, list):
+            if name not in data:
+                continue
+            value = data[name]
+            if get_origin(cls.model_fields[name].annotation) is not list:
+                data[name] = _known_value(value, known, fallback, f"{where}{name}", ignored)
+            elif isinstance(value, list):
                 values: list[Any] = []
                 for i, item in enumerate(value):
                     read = _known_value(item, known, fallback, f"{where}{name}[{i}]", ignored)
                     if read not in values:
                         values.append(read)
                 data[name] = values
-            elif name in data:
-                data[name] = _known_value(value, known, fallback, f"{where}{name}", ignored)
         return data
 
 
@@ -155,14 +159,29 @@ def _known_value(value: Any, known: tuple[Any, ...], fallback: Any, where: str, 
 
 
 class _MetadataFile(_MetadataModel):
-    """A whole file read leniently: ``ignored`` lists what it holds that this Galaxy doesn't know."""
+    """A whole file read leniently.
+
+    ``ignored`` lists what it holds that this Galaxy doesn't know; ``dropped`` the metadata left out because it
+    failed validation.
+    """
+
+    # fields whose value is left out, as if absent, when it fails validation
+    droppable: ClassVar[frozenset[str]] = frozenset()
+    # list or mapping fields whose entries are left out one by one when they fail validation
+    droppable_entries: ClassVar[frozenset[str]] = frozenset()
 
     _ignored: list[str] = PrivateAttr(default_factory=list)
+    _dropped: list[str] = PrivateAttr(default_factory=list)
 
     @property
     def ignored(self) -> list[str]:
         """Unknown keys as dotted paths, and unknown values with what they were read as."""
         return self._ignored
+
+    @property
+    def dropped(self) -> list[str]:
+        """Metadata left out because it failed validation, each with why."""
+        return self._dropped
 
     @classmethod
     def _read_nested_leniently(cls, data: dict[Any, Any], ignored: list[str]) -> None:
@@ -176,9 +195,68 @@ class _MetadataFile(_MetadataModel):
         ignored: list[str] = []
         data = cls.read_leniently(data, "", ignored)
         cls._read_nested_leniently(data, ignored)
-        parsed = handler(data)
+        dropped: list[str] = []
+        while True:
+            try:
+                parsed = handler(data)
+                break
+            except ValidationError as e:
+                if not cls._drop_invalid(data, e, dropped):
+                    raise
         parsed._ignored = ignored
+        parsed._dropped = dropped
         return parsed
+
+    @classmethod
+    def _drop_invalid(cls, data: dict[Any, Any], error: ValidationError, dropped: list[str]) -> bool:
+        """Leave out of ``data`` the droppable metadata ``error`` is about; False if it is about anything else."""
+        reasons: dict[tuple[Any, ...], list[str]] = {}
+        for e in error.errors():
+            target = cls._droppable_target(data, e["loc"])
+            if target is None:
+                return False
+            rest = _dotted(e["loc"][len(target) :])
+            reasons.setdefault(target, []).append(f"{rest}: {e['msg']}" if rest else e["msg"])
+        entries_by_field: dict[Any, list[Any]] = {}
+        for target, why in reasons.items():
+            dropped.append(f"{_dotted(target)} dropped ({'; '.join(why)})")
+            if len(target) == 1:
+                del data[target[0]]
+            else:
+                entries_by_field.setdefault(target[0], []).append(target[1])
+        for field, keys in entries_by_field.items():
+            if field not in data:
+                continue
+            entries = data[field] = data[field].copy()
+            # list entries last to first, so the earlier indexes stay valid
+            for key in sorted(keys, reverse=True) if isinstance(entries, list) else keys:
+                del entries[key]
+            if not entries and field in cls.droppable:
+                # a field left empty reads as absent
+                del data[field]
+        return True
+
+    @classmethod
+    def _droppable_target(cls, data: dict[Any, Any], loc: tuple[Any, ...]) -> tuple[Any, ...] | None:
+        """The droppable field, or entry of one, that an error at ``loc`` is about."""
+        if not loc or loc[0] not in data:
+            return None
+        field = loc[0]
+        entries = data[field]
+        if field in cls.droppable_entries and len(loc) > 1:
+            if isinstance(entries, list) and isinstance(loc[1], int) and 0 <= loc[1] < len(entries):
+                return loc[:2]
+            if isinstance(entries, dict) and loc[1] in entries:
+                return loc[:2]
+        return (field,) if field in cls.droppable else None
+
+
+def _dotted(loc: tuple[Any, ...]) -> str:
+    """``loc`` written as in the file: ``upstream[0].pr``, ``codes.partial_fix.level``."""
+    out = ""
+    for part in loc:
+        out += f"[{part}]" if isinstance(part, int) else (f".{part}" if out else str(part))
+    return out
 
 
 class ReplaceText(_FileModel):
@@ -508,6 +586,9 @@ class CodeEntry(_MetadataModel):
 class CodesFile(_MetadataFile):
     format_version: Literal[1]
     codes: dict[str, CodeEntry]
+
+    # an entry that fails validation is left out; its advisories show without a level or message
+    droppable_entries = frozenset({"codes"})
 
     @classmethod
     def _read_nested_leniently(cls, data: dict[Any, Any], ignored: list[str]) -> None:
