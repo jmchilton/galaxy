@@ -372,7 +372,7 @@ def test_report_json_is_versioned() -> None:
     schema = json.dumps(ToolboxReport.model_json_schema(), sort_keys=True)
     assert (REPORT_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (
         1,
-        "3b3159317a5953f37e89579138459b19",
+        "ed9b57b165f3b370d9e6610e38322f6d",
     )
 
 

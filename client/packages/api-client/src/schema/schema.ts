@@ -22327,11 +22327,15 @@ export interface components {
              * @default false
              */
             changes_requirements: boolean;
+            /** Checks */
+            checks?: ("passed" | "failed") | null;
             collection: components["schemas"]["CollectionRef"];
             /** Detail */
             detail?: string | null;
             /** Digest */
             digest: string;
+            /** Failed Checks */
+            failed_checks?: string[];
             /** Key */
             key: string;
             /**
@@ -22351,7 +22355,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "applied" | "already_applied" | "mismatch" | "skipped" | "advisory";
+            state: "applied" | "already_applied" | "mismatch" | "skipped" | "advisory" | "exposed" | "shadowed";
             /** Upstream */
             upstream?: components["schemas"]["UpstreamRef"][];
         };

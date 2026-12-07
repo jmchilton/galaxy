@@ -28,8 +28,10 @@ from .keys import (
 from .model import (
     CodeEntry,
     CodesFile,
+    PatchCheck,
     PatchFile,
     ScriptGuard,
+    standalone_checks,
 )
 
 log = logging.getLogger(__name__)
@@ -60,6 +62,27 @@ class LoadedPatch:
     patch: PatchFile
     path: str
     sha256: str
+
+
+@dataclass(frozen=True)
+class UnloadedPatch:
+    """A patch file that was read but fails to load: what Galaxy still reads from it."""
+
+    sha256: str
+    # its checks, when they validate on their own and the file's kind and ops allow checks
+    checks: list[PatchCheck] | None
+    # the content an override is for, from the file's advisory
+    expanded_sha256: str | None
+
+    @classmethod
+    def read(cls, data: Any, sha256: str) -> "UnloadedPatch":
+        advisory = data.get("advisory") if isinstance(data, dict) else None
+        expanded_sha256 = advisory.get("expanded_sha256") if isinstance(advisory, dict) else None
+        return cls(
+            sha256=sha256,
+            checks=standalone_checks(data),
+            expanded_sha256=expanded_sha256 if isinstance(expanded_sha256, str) else None,
+        )
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -126,6 +149,7 @@ class PatchCollection:
         self._sha256: dict[str, str | None] = {}
         self._names_script_guard: dict[str, bool] = {}
         self._loaded: dict[str, LoadedPatch | None] = {}
+        self._unloaded: dict[str, UnloadedPatch] = {}
         self._digest: str | None = None
         self._walk()
 
@@ -332,6 +356,12 @@ class PatchCollection:
                 self._loaded[rel] = self._parse(rel)
             return self._loaded[rel]
 
+    def unloaded(self, rel: str) -> UnloadedPatch | None:
+        """What Galaxy still reads from a file that fails to load; None when it loads or can't be read."""
+        self.load(rel)
+        with self._lock:
+            return self._unloaded.get(rel)
+
     def _parse(self, rel: str) -> LoadedPatch | None:
         data = self._read(rel)
         if data is None:
@@ -341,8 +371,10 @@ class PatchCollection:
         if self._sha256.setdefault(rel, sha256) != sha256:
             log.error("tool patches: %s: %s changed after it was hashed, skipped", self.name, rel)
             return None
+        raw: Any = None
         try:
-            patch = PatchFile.model_validate(parse_patch_yaml(data))
+            raw = parse_patch_yaml(data)
+            patch = PatchFile.model_validate(raw)
             if patch.advisory and patch.advisory.expanded_sha256 and not os.path.basename(rel).startswith("@"):
                 raise ValueError("expanded_sha256 is only for per-changeset overrides")
             if patch.script_sha256 is not None and SCRIPT_GUARD_FIELD not in data:
@@ -350,6 +382,7 @@ class PatchCollection:
                 raise ValueError("script_sha256 must be written as a plain key")
         except (yaml.YAMLError, ValidationError, ValueError) as e:
             log.error("tool patches: %s: %s is invalid, skipped: %s", self.name, rel, e)
+            self._unloaded[rel] = UnloadedPatch.read(raw, sha256)
             return None
         self._warn_ignored(rel, patch.ignored + patch.dropped)
         return LoadedPatch(patch=patch, path=rel, sha256=sha256)

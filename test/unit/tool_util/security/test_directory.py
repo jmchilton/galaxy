@@ -355,7 +355,7 @@ def test_a_bad_git_revision_is_an_error(tmp_path: Path, capsys: pytest.CaptureFi
 @pytest.mark.parametrize(
     "model, version, digest",
     [
-        (ScanDocument, SCAN_FORMAT_VERSION, "17d659b2d554fb69376c6bb3b676efd2"),
+        (ScanDocument, SCAN_FORMAT_VERSION, "6cb4d425b592038d81436bb59c3fd430"),
         (ScanSummary, SCAN_FORMAT_VERSION, "197e4df63161fca7a7ca61bb367cf3a3"),
         (ScanDiff, DIFF_FORMAT_VERSION, "fe9c3508e2ff7b40c80f01b4ee7aaed7"),
     ],
