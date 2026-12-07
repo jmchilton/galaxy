@@ -363,6 +363,7 @@ async function onFetchTarget(fetchTarget: HdcaUploadTarget) {
         history_id: currentHistoryId.value as string,
         targets: [fetchTarget],
     };
+    collectionCreateError.value = undefined;
     fetchAndWatch(fetchPayload);
 }
 
@@ -394,6 +395,7 @@ watch(fetchError, (newValue) => {
 
 async function onCollectionCreatePayload(payload: CreateNewCollectionPayload) {
     waitingOnCollectionCreateApi.value = true;
+    collectionCreateError.value = undefined;
     try {
         const collection = await createHistoryDatasetCollectionInstanceFull(payload);
         collectionCreated.value = true;
