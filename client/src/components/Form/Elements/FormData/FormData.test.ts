@@ -2,15 +2,18 @@ import "@tests/vitest/mockHelpPopovers";
 import "@/composables/__mocks__/filter";
 
 import { createTestingPinia } from "@pinia/testing";
+import { getFakeHistorySummary } from "@tests/test-data";
 import { dispatchEvent, emittedArg, getLocalVue, nth } from "@tests/vitest/helpers";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
+import { h, type SetupContext } from "vue";
 
 import type { SampleSheetColumnDefinition } from "@/api";
 import { useServerMock } from "@/api/client/__mocks__";
 import { testDatatypesMapper, typesAndMappingResponse } from "@/components/Datatypes/test_fixtures";
 import { useDatatypesMapperStore } from "@/stores/datatypesMapperStore";
 import { type EventData, useEventStore } from "@/stores/eventStore";
+import { useHistoryStore } from "@/stores/historyStore";
 
 import MountTarget from "./FormData.vue";
 
@@ -31,7 +34,7 @@ const localVue = getLocalVue();
 
 let eventStore: ReturnType<typeof useEventStore>;
 
-function createTarget(propsData: Record<string, any>) {
+function createTarget(propsData: Record<string, any>, stubs: Record<string, unknown> = {}) {
     const pinia = createTestingPinia({ createSpy: vi.fn, stubActions: false });
     eventStore = useEventStore();
     const datatypesStore = useDatatypesMapperStore();
@@ -42,6 +45,7 @@ function createTarget(propsData: Record<string, any>) {
         pinia,
         stubs: {
             FontAwesomeIcon: true,
+            ...stubs,
         },
     });
 }
@@ -965,16 +969,35 @@ describe("FormData", () => {
     });
 
     it("drops a created collection from the selection and options once its import fails", async () => {
-        const wrapper = createTarget({
-            value: null,
-            optional: true,
-            options: { hdca: [{ id: "hdca5", hid: 5, name: "hdcaName5", src: "hdca" }] },
-            type: "data_collection",
-            collectionTypes: ["sample_sheet"],
-            workflowRun: true,
-        });
-        const tabs = wrapper.findComponent({ name: "FormDataWorkflowRunTabs" });
-        tabs.vm.$emit("uploaded-data", [{ id: "importing", name: "my sheet", src: "hdca", keep: true, tags: [] }]);
+        const CollectionCreatorIndexStub = {
+            emits: ["created-collection", "failed-collection"],
+            setup(_props: unknown, { emit, expose }: SetupContext) {
+                expose({ redrawCreator: () => {} });
+                return () =>
+                    h("div", [
+                        h("button", {
+                            class: "stub-created",
+                            onClick: () => emit("created-collection", { id: "importing", name: "my sheet" }),
+                        }),
+                        h("button", { class: "stub-failed", onClick: () => emit("failed-collection", "importing") }),
+                    ]);
+            },
+        };
+        const wrapper = createTarget(
+            {
+                value: null,
+                optional: true,
+                options: { hdca: [{ id: "hdca5", hid: 5, name: "hdcaName5", src: "hdca" }] },
+                type: "data_collection",
+                collectionTypes: ["sample_sheet"],
+                workflowRun: true,
+            },
+            { CollectionCreatorIndex: CollectionCreatorIndexStub },
+        );
+        useHistoryStore().setHistory(getFakeHistorySummary({ id: "history-1" }));
+        await wrapper.find('[data-description="upload"]').trigger("click");
+
+        await wrapper.find(".stub-created").trigger("click");
         const selected = emittedArg(wrapper, "input", -1);
         expect(selected).toEqual({
             batch: false,
@@ -983,8 +1006,7 @@ describe("FormData", () => {
         });
         await wrapper.setProps({ value: selected });
 
-        tabs.vm.$emit("failed-data", { id: "importing", src: "hdca" });
-        await wrapper.vm.$nextTick();
+        await wrapper.find(".stub-failed").trigger("click");
 
         expect(emittedArg(wrapper, "input", -1)).toEqual(null);
         await wrapper.setProps({ value: null });
