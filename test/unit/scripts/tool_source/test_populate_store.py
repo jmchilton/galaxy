@@ -1020,6 +1020,40 @@ class TestToolPatches:
         assert stored is not None and "echo ptest_1" in stored.raw_source and "echo --" not in stored.raw_source
         assert after.entries["ptest_2"] == before.entries["ptest_2"]
 
+    def test_a_check_added_to_a_shadowed_collection_repatches_the_tool(self, tmp_path):
+        cfg, collection = self._setup(tmp_path)
+        other_file = {"_local/ptest_1/1.0.yml": _command_patch("echo -- 'ptest_1'")}
+        other = write_collection(tmp_path / "other_patches", other_file, name="other-patches")
+        cfg.tool_patch_paths = [str(collection), str(other)]
+        _populate_default(cfg, pattern="ptest_", incremental=True)
+        _, before = _load_default_index(cfg)
+        assert [s.state for s in before.entries["ptest_1"].patch.states] == ["applied"]
+
+        # the shadowed collection's file gains a check the loaded tool fails; its ops still don't run
+        reason = "The tool id isn't quoted."
+        check = {"present": {"path": "command", "pattern": "'ptest_1'", "reason": reason}}
+        write_collection(
+            other,
+            {"_local/ptest_1/1.0.yml": {**other_file["_local/ptest_1/1.0.yml"], "checks": [check]}},
+            name="other-patches",
+        )
+        cfg = self._config(tmp_path)
+        cfg.tool_patch_paths = [str(collection), str(other)]
+        result = _populate_default(cfg, pattern="ptest_", incremental=True)
+
+        # parsed and patched again; the patched source is the one already stored, the index entry is new
+        assert (result["skipped"], result["unchanged"]) == (1, 2)
+        store, after = _load_default_index(cfg)
+        entry = after.entries["ptest_1"]
+        assert [(s.state, s.collection.name, s.failed_checks) for s in entry.patch.states] == [
+            ("applied", "test-patches", []),
+            ("exposed", "other-patches", [reason]),
+        ]
+        assert entry.patch.digest != before.entries["ptest_1"].patch.digest
+        stored = store.get(entry.source_hash)
+        assert stored is not None and "echo -- ptest_1" in stored.raw_source
+        assert after.entries["ptest_2"] == before.entries["ptest_2"]
+
     def test_reordered_collections_repatch_only_the_tools_both_hold(self, tmp_path):
         cfg, collection = self._setup(tmp_path)
         other = write_collection(
