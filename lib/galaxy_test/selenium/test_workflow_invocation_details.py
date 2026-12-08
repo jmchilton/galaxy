@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from urllib.parse import (
     parse_qs,
     urlencode,
@@ -13,6 +14,7 @@ from galaxy_test.base.workflow_fixtures import (
 )
 from .framework import (
     managed_history,
+    playwright_only,
     retry_assertion_during_transitions,
     selenium_test,
     SeleniumTestCase,
@@ -34,6 +36,8 @@ test_data:
   text_input: |
     a
 """
+
+OUTPUT_COUNT = 12
 
 
 class TestWorkflowInvocationDetails(SeleniumTestCase):
@@ -295,36 +299,91 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
     @managed_history
     def test_output_urls_expand_outputs(self):
         """Step and workflow output URLs expand the named output and scroll it into view."""
+        invocation_id = self.run_workflow_with_outputs()
+        invocations = self.components.invocations
+        self.get(f"workflows/invocations/{invocation_id}?step_label=cat_11&output=out_file1")
+        self.assert_in_window(invocations.step_output_expanded(order_index="12"))
+        self.screenshot("invocation_step_output_url")
+        self.get(f"workflows/invocations/{invocation_id}/outputs?output=cat_output_11")
+        invocations.workflow_output_items.wait_for_element_count_of_at_least(OUTPUT_COUNT)
+        self.assert_in_window(invocations.workflow_output_expanded(label="cat_output_11"))
+        assert len(invocations.workflow_output_expanded(label="cat_output_00").all()) == 0
+        self.screenshot("invocation_workflow_output_url")
+
+    @playwright_only("Holds sibling output requests")
+    @selenium_test
+    @managed_history
+    def test_output_url_stays_in_view_while_siblings_load(self):
+        """Outputs loading above a linked output don't push it out of view."""
+        with self.output_url_with_held_siblings() as release_siblings:
+            release_siblings()
+            self.assert_in_window(
+                self.components.invocations.workflow_output_expanded(label="cat_output_11"), edge="bottom"
+            )
+            self.screenshot("invocation_workflow_output_url_siblings_loaded")
+
+    @contextmanager
+    def output_url_with_held_siblings(self):
+        """Open an output URL with the other outputs' requests held until the yielded function is called."""
+        invocation_id = self.run_workflow_with_outputs()
+        target_id = self.workflow_populator.get_invocation(invocation_id)["outputs"]["cat_output_11"]["id"]
+        invocations = self.components.invocations
+        held = []
+        holding = True
+
+        def handle(route):
+            if holding and f"/datasets/{target_id}?" not in route.request.url:
+                held.append(route)
+            else:
+                route.continue_()
+
+        def release_siblings():
+            nonlocal holding
+            holding = False
+            for route in held:
+                route.continue_()
+            invocations.workflow_output_items.wait_for_element_count_of_at_least(OUTPUT_COUNT)
+
+        page, pattern = self.page, "**/api/datasets/*?view=detailed"
+        page.route(pattern, handle)
+        try:
+            self.get(f"workflows/invocations/{invocation_id}/outputs?output=cat_output_11")
+            invocations.workflow_output_expanded(label="cat_output_11").wait_for_visible()
+            yield release_siblings
+        finally:
+            page.unroute(pattern, handle)
+
+    def run_workflow_with_outputs(self):
         # Zero-padded names keep step order stable through YAML's sorted keys.
         workflow = {
             "class": "GalaxyWorkflow",
             "inputs": {"input1": "data"},
             "outputs": {
-                f"cat_output_{index:02d}": {"outputSource": f"cat_{index:02d}/out_file1"} for index in range(12)
+                f"cat_output_{index:02d}": {"outputSource": f"cat_{index:02d}/out_file1"}
+                for index in range(OUTPUT_COUNT)
             },
-            "steps": {f"cat_{index:02d}": {"tool_id": "cat", "in": {"input1": "input1"}} for index in range(12)},
+            "steps": {
+                f"cat_{index:02d}": {"tool_id": "cat", "in": {"input1": "input1"}} for index in range(OUTPUT_COUNT)
+            },
         }
         summary = self.workflow_populator.run_workflow(
             yaml.safe_dump(workflow),
             test_data={"input1": {"value": "1.bed", "type": "File"}},
             history_id=self.current_history_id(),
         )
-        invocations = self.components.invocations
-        self.get(f"workflows/invocations/{summary.invocation_id}?step_label=cat_11&output=out_file1")
-        self.assert_in_window(invocations.step_output_expanded(order_index="12"))
-        self.screenshot("invocation_step_output_url")
-        self.get(f"workflows/invocations/{summary.invocation_id}/outputs?output=cat_output_11")
-        self.assert_in_window(invocations.workflow_output_expanded(label="cat_output_11"))
-        assert len(invocations.workflow_output_expanded(label="cat_output_00").all()) == 0
-        self.screenshot("invocation_workflow_output_url")
+        return summary.invocation_id
 
     @retry_assertion_during_transitions
-    def assert_in_window(self, component):
-        top, bottom = self.execute_script(
-            "const r = arguments[0].getBoundingClientRect(); return [r.top, window.innerHeight];",
+    def assert_in_window(self, component, edge="top"):
+        position, window_height = self.position_in_window(component, edge)
+        assert 0 <= position < window_height, (position, window_height)
+
+    def position_in_window(self, component, edge):
+        return self.execute_script(
+            "return [arguments[0].getBoundingClientRect()[arguments[1]], window.innerHeight];",
             component.wait_for_visible(),
+            edge,
         )
-        assert 0 <= top < bottom, (top, bottom)
 
 
 def cat_chain_workflow(length):
