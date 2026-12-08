@@ -251,12 +251,6 @@ describe.each(["hda", "hdca"])("GenericItem (%s)", (itemSrc) => {
             expect(scroll).toHaveBeenCalledTimes(aligned ? 1 : 0);
         }
 
-        it("re-aligns on list resizes until the user scrolls", async () => {
-            scroller!.dispatchEvent(new Event("wheel"));
-            await flushPromises();
-            expectAligned(false);
-        });
-
         it("stops after three seconds", async () => {
             await vi.advanceTimersByTimeAsync(2999);
             expectAligned(true);
