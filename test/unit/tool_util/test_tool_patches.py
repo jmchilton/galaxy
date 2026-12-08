@@ -61,9 +61,15 @@ from galaxy.tool_util.patches.model import (
     standalone_checks,
 )
 from galaxy.tool_util.patches.xmlutil import (
+    invalid_selector_attributes,
     invalid_selector_tags,
+    selector_attributes,
+    selector_has_brace_outside_quotes,
+    selector_has_whitespace_outside_quotes,
     selector_is_valid,
+    selector_outside_quotes,
     selector_tags,
+    selector_uses_not_equal,
 )
 from galaxy.tool_util.unittest_utils import functional_test_tool_path
 from galaxy.tool_util.unittest_utils.tool_patches import (
@@ -631,8 +637,9 @@ def test_invalid_checks_reject_the_file(checks: Any, match: str) -> None:
         PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=checks))
 
 
-# lxml reads these on an element without children, and refuses them once it compares them with a child.
-SELECTORS_REFUSED_BESIDE_A_CHILD = ["{", "{x", " ", ".//{"]
+# lxml reads these on an element without children, and refuses them once it compares them with a child. The model
+# refuses them first, for their namespaced name.
+SELECTORS_REFUSED_BESIDE_A_CHILD = ["{", "{x", ".//{"]
 
 
 def selector_docs(selector: str) -> dict[str, dict[str, Any]]:
@@ -647,72 +654,272 @@ def selector_docs(selector: str) -> dict[str, dict[str, Any]]:
 
 
 @pytest.mark.parametrize("selector", SELECTORS_REFUSED_BESIDE_A_CHILD)
-def test_selectors_lxml_refuses_beside_a_child_reject_the_file(selector: str) -> None:
-    for where, doc in selector_docs(selector).items():
-        expected = "position must be" if where == "op_position" else "invalid selector"
-        with pytest.raises(ValidationError, match=expected):
-            PatchFile.model_validate(doc)
+def test_selector_is_valid_tries_a_selector_beside_a_child(selector: str) -> None:
+    assert etree.fromstring("<tool/>").findall(selector) == []
+    assert not selector_is_valid(selector)
 
 
-def test_a_selector_lxml_refuses_beside_a_child_leaves_the_tool_loading(tmp_path: Path, probe: XmlToolSource) -> None:
-    for where, doc in selector_docs("{").items():
-        root = write_collection(tmp_path / where, {LOCAL_PROBE: doc})
-        patched = load_db(root).apply_patches(probe)
-        assert patched is probe and states_of(patched) == [], where
-
-
-# A step after one that selects nothing is never compared, so lxml reads these on <tool><x/></tool>.
+# Names lxml can't create as an element; lxml doesn't check them when it evaluates a selector, which then matches
+# nothing.
 SELECTORS_WITH_A_TAG_LXML_REJECTS = [
-    ("inputs/{", "{"),
-    ("inputs/param[@name='a']/{", "{"),
+    ("inputs/9x", "9x"),
+    ("inputs/param[@name='a']/9x", "9x"),
     ("inputs/1a", "1a"),
     ("inputs/param/1a", "1a"),
     ("inputs/param[1a]", "1a"),
-    ("inputs/{a}", "{a}"),
 ]
-SELECTORS_WITH_VALID_TAGS = [
+# Names lxml can't set as an attribute; lxml doesn't check them when it evaluates a selector, which then matches
+# nothing.
+SELECTORS_WITH_AN_ATTRIBUTE_LXML_REJECTS = [
+    ("inputs/param[@1x]", "1x"),
+    ("inputs/param[@1x='v']/validator", "1x"),
+]
+NOT_EQUAL = "'!=' is not supported by lxml's ElementPath (it matches nothing): "
+VALID_SELECTORS = [
     "sanitizer[1]/valid",
     ".//sanitizer[valid][@sanitize]",
     "inputs//param[@name='x']",
     "inputs/param[1]",
     "inputs/param[last()-1]",
     "inputs/param[@name='1a']",
+    "inputs//param[@type='text']/sanitizer[@sanitize='False']",
+    "inputs/param[@name='a!=b']",
+    "inputs/param[@name='a b']",
+    'inputs/param[@name="a b"]',
+    'inputs/param[@name="it\'s x"]',
     "inputs/*/param[.='x']",
-    "{urn:x}inputs/{urn:x}param",
+    "inputs/param[@value='{x}']",
+    'inputs/param[@value="a{b"]',
     ".",
     "",
 ]
 # the selector_docs places that don't take the tool root
 ROOT_REFUSED_AT = {".": {"op_position"}, "": {"op_position", "check_within"}}
-# lxml and Python 3.8's ElementPath read "{urn:x}a!b:c" as one tag. Python 3.10+'s splits it at "!" and can't read the
-# "b:c" left over, so the file is refused for an invalid selector there and for the tag name on 3.8.
-SELECTORS_PYTHON_MAY_NOT_TOKENIZE = ["inputs/{urn:x}a!b:c", "inputs/param[{urn:x}a!b:c]", "inputs/{urn:x}!a:b"]
+# lxml reads a prefixed name ("x:y") only with a prefix map, and Python's ElementPath tokenizer refuses it without
+# one: an invalid selector on every Python.
+SELECTORS_PYTHON_MAY_NOT_TOKENIZE = ["inputs/param[@x:y]"]
 
 
 @pytest.mark.parametrize("selector,name", SELECTORS_WITH_A_TAG_LXML_REJECTS)
 def test_selectors_with_a_tag_lxml_rejects_reject_the_file(selector: str, name: str) -> None:
-    for where, doc in selector_docs(selector).items():
-        expected = (
-            "position must be" if where == "op_position" else f"invalid tag name {name!r} in selector {selector!r}"
-        )
+    for doc in selector_docs(selector).values():
+        with pytest.raises(ValidationError, match=re.escape(f"invalid tag name {name!r} in selector {selector!r}")):
+            PatchFile.model_validate(doc)
+
+
+@pytest.mark.parametrize("selector,name", SELECTORS_WITH_AN_ATTRIBUTE_LXML_REJECTS)
+def test_selectors_with_an_attribute_lxml_rejects_reject_the_file(selector: str, name: str) -> None:
+    expected = f"invalid attribute name {name!r} in selector {selector!r}"
+    for doc in selector_docs(selector).values():
         with pytest.raises(ValidationError, match=re.escape(expected)):
             PatchFile.model_validate(doc)
 
 
-@pytest.mark.parametrize("selector", SELECTORS_PYTHON_MAY_NOT_TOKENIZE)
-def test_selectors_python_may_not_tokenize_reject_the_file(selector: str) -> None:
-    if selector_is_valid(selector):
-        assert invalid_selector_tags(selector)
+NOT_EQUAL_SELECTOR = "inputs//param[@type!='data']/sanitizer[1]"
+SPACED_NOT_EQUAL_SELECTOR = "inputs//param[@type != 'data']/sanitizer[1]"
+
+
+@pytest.mark.parametrize(
+    "selector,expected",
+    [
+        pytest.param(NOT_EQUAL_SELECTOR, NOT_EQUAL + NOT_EQUAL_SELECTOR, id="attribute"),
+        pytest.param("inputs/param[tag!='x']", NOT_EQUAL + "inputs/param[tag!='x']", id="tag"),
+        # white space outside a quoted value is refused before the "!=" rule
+        pytest.param(
+            SPACED_NOT_EQUAL_SELECTOR,
+            f"whitespace outside a quoted value in selector {SPACED_NOT_EQUAL_SELECTOR!r}",
+            id="spaced",
+        ),
+    ],
+)
+def test_selectors_with_not_equal_reject_the_file(selector: str, expected: str) -> None:
     for doc in selector_docs(selector).values():
-        with pytest.raises(ValidationError, match="invalid (selector|tag name)|position must be"):
+        with pytest.raises(ValidationError, match=re.escape(expected)):
             PatchFile.model_validate(doc)
 
 
-@pytest.mark.parametrize("selector", SELECTORS_WITH_VALID_TAGS)
-def test_selectors_with_valid_tags_are_read(selector: str) -> None:
+# lxml reads white space between steps as a step with an empty tag name, and raises only when it evaluates it; it
+# accepts a spaced predicate, which selectors don't write, so that they keep one form.
+SELECTORS_WITH_WHITESPACE_OUTSIDE_QUOTES = [
+    "inputs/param x",
+    "inputs ",
+    " inputs",
+    "inputs/param[@name = 'x']",
+    "inputs/\tparam",
+    "a\nb",
+    " ",
+]
+
+
+@pytest.mark.parametrize("selector", SELECTORS_WITH_WHITESPACE_OUTSIDE_QUOTES)
+def test_selectors_with_whitespace_outside_quotes_reject_the_file(selector: str) -> None:
+    for where, doc in selector_docs(selector).items():
+        expected = f"whitespace outside a quoted value in selector {selector!r}"
+        # a position's child starts with no white space and has no line break, or the position has the wrong shape
+        if where == "op_position" and (selector[0].isspace() or "\n" in selector):
+            position = f"before:{selector}"
+            expected = f"position must be first, last, before:<path> or after:<path>, not {position!r}"
+        with pytest.raises(ValidationError, match=re.escape(expected)):
+            PatchFile.model_validate(doc)
+
+
+@pytest.mark.parametrize(
+    "selector,expected",
+    [
+        pytest.param("inputs/param", False, id="none"),
+        pytest.param("inputs/param x", True, id="between_steps"),
+        pytest.param("inputs/param ", True, id="trailing"),
+        pytest.param("\tinputs", True, id="leading_tab"),
+        pytest.param("a\nb", True, id="line_break"),
+        pytest.param("inputs/\u00a0param", True, id="no_break_space"),
+        pytest.param("inputs/param[@name='a b']", False, id="single_quoted"),
+        pytest.param('inputs/param[@name="a b"]', False, id="double_quoted"),
+        pytest.param('inputs/param[@name="it\'s x"]', False, id="single_quote_in_double_quotes"),
+        pytest.param("inputs/param[@name='say \"a b\"']", False, id="double_quotes_in_single_quotes"),
+        pytest.param("inputs/param[@name='a'] ", True, id="after_a_quoted_value"),
+        pytest.param("inputs/param[@name='a b", False, id="unterminated_quote"),
+        pytest.param("inputs/param[@name = 'a b", True, id="before_an_unterminated_quote"),
+        pytest.param("", False, id="root_empty"),
+    ],
+)
+def test_selector_has_whitespace_outside_quotes(selector: str, expected: bool) -> None:
+    assert selector_has_whitespace_outside_quotes(selector) is expected
+
+
+# Tool XML has no namespaced names. lxml and Python 3.8's ElementPath read "{urn:x}a!b:c" as one tag, where Python
+# 3.10+'s splits it at "!" and can't read the "b:c" left over; and a quote inside the braces ("{urn:'x}param x") would
+# hide what follows from the white space scan.
+SELECTORS_WITH_A_NAMESPACED_NAME = [
+    *SELECTORS_REFUSED_BESIDE_A_CHILD,
+    "{}",
+    "{a",
+    "{urn:x}command",
+    "inputs/{",
+    "inputs/{a}",
+    "{urn:'x}param x",
+    "{urn:x}inputs/{urn:x}param",
+    "inputs/param[@{urn:x}name]",
+    "inputs/param[@{]",
+    "inputs/{urn:x}a!b:c",
+    "inputs/param[{urn:x}a!b:c]",
+    "inputs/{urn:x}!a:b",
+]
+
+
+@pytest.mark.parametrize("selector", SELECTORS_WITH_A_NAMESPACED_NAME)
+def test_selectors_with_a_namespaced_name_reject_the_file(selector: str) -> None:
+    for doc in selector_docs(selector).values():
+        with pytest.raises(
+            ValidationError, match=re.escape(f"namespaced name outside a quoted value in selector {selector!r}")
+        ):
+            PatchFile.model_validate(doc)
+
+
+@pytest.mark.parametrize(
+    "selector,outside",
+    [
+        pytest.param("inputs/param", "inputs/param", id="none"),
+        pytest.param("param[@name='a b']/x", "param[@name=]/x", id="single_quoted"),
+        pytest.param('param[@name="a b"]/x', "param[@name=]/x", id="double_quoted"),
+        pytest.param('param[@name="it\'s"][@v=\'say "x"\']', "param[@name=][@v=]", id="the_other_quote_inside"),
+        pytest.param("{urn:'x}param x", "{urn:", id="quote_inside_braces"),
+        pytest.param("param[@name='a b", "param[@name=", id="unterminated_quote"),
+        pytest.param("", "", id="root_empty"),
+    ],
+)
+def test_selector_outside_quotes(selector: str, outside: str) -> None:
+    assert "".join(selector_outside_quotes(selector)) == outside
+
+
+@pytest.mark.parametrize(
+    "selector,expected",
+    [
+        pytest.param("inputs/param", False, id="none"),
+        pytest.param("{urn:x}inputs", True, id="leading"),
+        pytest.param("inputs/{urn:x}param", True, id="step"),
+        pytest.param("inputs/param[@{urn:x}name]", True, id="attribute"),
+        pytest.param("inputs/{", True, id="lone"),
+        pytest.param("inputs/param[@value='{x}']", False, id="single_quoted"),
+        pytest.param('inputs/param[@value="a{b"]', False, id="double_quoted"),
+        pytest.param("inputs/param[@value='a'][@{]", True, id="after_a_quoted_value"),
+        pytest.param("inputs/param[@value='{", False, id="unterminated_quote"),
+        pytest.param("{urn:'x}param x", True, id="quote_inside_braces"),
+        pytest.param("inputs/x}", False, id="closing_only"),
+        pytest.param("", False, id="root_empty"),
+    ],
+)
+def test_selector_has_brace_outside_quotes(selector: str, expected: bool) -> None:
+    assert selector_has_brace_outside_quotes(selector) is expected
+
+
+def test_a_quote_inside_braces_hides_white_space_from_the_scan() -> None:
+    # the white space scan reads the quote as opening a value; lxml raises on the white space step once the namespaced
+    # one selects an element with a child, so the namespaced name rule refuses the selector
+    selector = "inputs/{urn:'x}param x"
+    assert not selector_has_whitespace_outside_quotes(selector)
+    tool = etree.fromstring('<tool><inputs><param xmlns="urn:\'x"><x/></param></inputs></tool>')
+    with pytest.raises(ValueError, match="Empty tag name"):
+        tool.findall(selector)
+    with pytest.raises(
+        ValidationError, match=re.escape(f"namespaced name outside a quoted value in selector {selector!r}")
+    ):
+        make_check("absent", path=selector)
+
+
+def test_lxml_matches_nothing_with_not_equal() -> None:
+    tool = etree.fromstring('<tool><inputs><param name="x" type="text"><sanitizer/></param></inputs></tool>')
+    assert tool.findall(NOT_EQUAL_SELECTOR) == []
+    # where XPath's != selects the sanitizer
+    assert tool.xpath(f"count({NOT_EQUAL_SELECTOR})") == 1
+
+
+@pytest.mark.parametrize("selector", SELECTORS_PYTHON_MAY_NOT_TOKENIZE)
+def test_selectors_python_may_not_tokenize_reject_the_file(selector: str) -> None:
+    for doc in selector_docs(selector).values():
+        with pytest.raises(ValidationError, match=re.escape(f"invalid selector {selector!r}")):
+            PatchFile.model_validate(doc)
+
+
+@pytest.mark.parametrize("selector", VALID_SELECTORS)
+def test_valid_selectors_are_read(selector: str) -> None:
     for where, doc in selector_docs(selector).items():
         if where not in ROOT_REFUSED_AT.get(selector, set()):
             PatchFile.model_validate(doc)
+
+
+def add_element_at(position: str) -> dict[str, Any]:
+    new = "<param name='d' type='integer' value='4'/>"
+    return security_doc({"add_element": {"parent": "inputs", "new": new, "position": position, "occurrences": 1}})
+
+
+@pytest.mark.parametrize(
+    "position,expected",
+    [
+        pytest.param("before:param[", "invalid selector 'param['", id="invalid_selector"),
+        pytest.param("after:param/1a", "invalid tag name '1a' in selector 'param/1a'", id="tag"),
+        pytest.param("after:param[@type!='data']", f"{NOT_EQUAL}param[@type!='data']", id="not_equal"),
+        pytest.param("before:param[@1x]", "invalid attribute name '1x' in selector 'param[@1x]'", id="attribute"),
+        pytest.param("before:@id", "selector '@id' targets a root identity attribute", id="root_identity"),
+        pytest.param("before:param x", "whitespace outside a quoted value in selector 'param x'", id="whitespace"),
+        # the child starts with no white space
+        pytest.param("before: param", "position must be", id="leading_whitespace"),
+        pytest.param("middle", "position must be first, last, before:<path> or after:<path>, not 'middle'", id="shape"),
+        pytest.param("beside:param", "position must be", id="side"),
+        pytest.param("after:", "position must be", id="no_child"),
+        # the tool root has no siblings
+        pytest.param("before:.", "position must be", id="root"),
+    ],
+)
+def test_add_element_position_child_is_validated_as_a_selector(position: str, expected: str) -> None:
+    with pytest.raises(ValidationError, match=re.escape(expected)):
+        PatchFile.model_validate(add_element_at(position))
+
+
+@pytest.mark.parametrize(
+    "position", ["first", "last", "before:param[@name='x']", "after:param[1]", "after:param[@name='a b']"]
+)
+def test_add_element_positions_are_read(position: str) -> None:
+    PatchFile.model_validate(add_element_at(position))
 
 
 @pytest.mark.parametrize(
@@ -744,15 +951,82 @@ def test_invalid_selector_tags_lists_the_names_lxml_rejects_in_order() -> None:
 
 
 @pytest.mark.parametrize(
-    "selector,expected",
+    "selector,attributes",
     [
-        # before tag names were checked, the op raised while the tool loaded and the check counted as failing
-        pytest.param("inputs/{", re.escape("invalid tag name '{' in selector 'inputs/{'"), id="tag_lxml_rejects"),
-        # before Python's tokenizer was tried, it raised SyntaxError on 3.10+ while the file was read
-        pytest.param(SELECTORS_PYTHON_MAY_NOT_TOKENIZE[0], "invalid (selector|tag name)", id="python_may_not_tokenize"),
+        pytest.param("inputs/param[@name][@type='text']/validator[@type]", ["name", "type", "type"], id="in_order"),
+        pytest.param("inputs/param[@{urn:x}name='v']", ["{urn:x}name"], id="namespaced"),
+        pytest.param("inputs/param[@name='type']/validator", ["name"], id="compared_value"),
+        pytest.param("inputs/param[validator='v'][1]/sanitizer", [], id="tags_and_positions"),
+        pytest.param("inputs/param[@ name]", ["name"], id="white_space"),
+        pytest.param(".", [], id="root_dot"),
+        pytest.param("", [], id="root_empty"),
     ],
 )
-def test_a_selector_with_a_tag_lxml_rejects_leaves_the_tool_loading(
+def test_selector_attributes(selector: str, attributes: list[str]) -> None:
+    assert selector_attributes(selector) == attributes
+
+
+def test_invalid_selector_attributes_lists_the_names_lxml_rejects_in_order() -> None:
+    assert invalid_selector_attributes("inputs/param[@1x][@name='{'][@{]/validator[@-a]") == ["1x", "{", "-a"]
+    assert invalid_selector_attributes("inputs/param[@{urn:x}name][@type='1x']") == []
+
+
+@pytest.mark.parametrize(
+    "selector,expected",
+    [
+        pytest.param("inputs//param[@type!='data']", True, id="attribute"),
+        pytest.param("inputs/param[tag!='x']", True, id="tag"),
+        pytest.param("inputs/param[.!='x']", True, id="self"),
+        pytest.param("inputs/param[@type != 'x']", True, id="spaced"),
+        pytest.param("inputs/param[@type!= 'x']", True, id="space_after"),
+        pytest.param("inputs/param[@name='a!=b']", False, id="in_a_value"),
+        pytest.param('inputs/param[@name="a!=b"]', False, id="in_a_double_quoted_value"),
+        pytest.param("inputs/param[@type='x']", False, id="equal"),
+        pytest.param("inputs/param[@type! ='x']", False, id="apart"),
+        pytest.param(".", False, id="root"),
+    ],
+)
+def test_selector_uses_not_equal(selector: str, expected: bool) -> None:
+    # the same answer on every Python, though 3.8's and 3.9's tokenizers don't know "!="
+    assert selector_uses_not_equal(selector) is expected
+
+
+@pytest.mark.parametrize(
+    "selector,expected",
+    [
+        pytest.param("inputs/9x", re.escape("invalid tag name '9x' in selector 'inputs/9x'"), id="tag_lxml_rejects"),
+        pytest.param(
+            SELECTORS_PYTHON_MAY_NOT_TOKENIZE[0],
+            re.escape(f"invalid selector {SELECTORS_PYTHON_MAY_NOT_TOKENIZE[0]!r}"),
+            id="python_may_not_tokenize",
+        ),
+        # before "!=" was refused, the op and the check matched nothing
+        pytest.param(NOT_EQUAL_SELECTOR, re.escape(NOT_EQUAL + NOT_EQUAL_SELECTOR), id="not_equal"),
+        pytest.param(
+            "inputs/param[@1x]",
+            re.escape("invalid attribute name '1x' in selector 'inputs/param[@1x]'"),
+            id="attribute",
+        ),
+        # before tag names were checked, the op raised while the tool loaded and the check counted as failing
+        pytest.param(
+            "inputs/{", re.escape("namespaced name outside a quoted value in selector 'inputs/{'"), id="namespaced"
+        ),
+        # before Python's tokenizer was tried, it raised SyntaxError on 3.10+ while the file was read
+        pytest.param(
+            "inputs/{urn:x}a!b:c",
+            re.escape("namespaced name outside a quoted value in selector 'inputs/{urn:x}a!b:c'"),
+            id="namespaced_python_may_not_tokenize",
+        ),
+        # before white space outside a quoted value was refused, the op raised while the tool loaded and the check
+        # counted as failing
+        pytest.param(
+            "inputs/param x",
+            re.escape("whitespace outside a quoted value in selector 'inputs/param x'"),
+            id="whitespace",
+        ),
+    ],
+)
+def test_a_selector_the_model_refuses_leaves_the_tool_loading(
     tmp_path: Path, probe: XmlToolSource, caplog: pytest.LogCaptureFixture, selector: str, expected: str
 ) -> None:
     for where, doc in selector_docs(selector).items():
@@ -761,9 +1035,8 @@ def test_a_selector_with_a_tag_lxml_rejects_leaves_the_tool_loading(
         with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
             patched = load_db(root).apply_patches(probe)
         assert patched is probe and states_of(patched) == [], where
-        message = "position must be" if where == "op_position" else expected
         assert any(
-            "is invalid, skipped" in r.getMessage() and re.search(message, r.getMessage()) for r in caplog.records
+            "is invalid, skipped" in r.getMessage() and re.search(expected, r.getMessage()) for r in caplog.records
         ), where
 
 
@@ -1512,10 +1785,23 @@ def test_failed_checks_lists_the_failing_reasons_in_file_order() -> None:
     assert failed_checks(root, [checks[1], checks[3]]) == []
 
 
+def unvalidated_check(kind: str, **body: str) -> PatchCheck:
+    """A check with selectors the model refuses, built without validation (``model_copy`` doesn't validate) from a
+    valid one, so its pattern is compiled as validation compiles it.
+
+    The model refuses the selectors known to make lxml raise when it evaluates them, so the handling of one that
+    still does is tried on such a check: white space between steps, which lxml reads as a step with an empty tag name
+    and refuses once it compares it with an element.
+    """
+    valid = make_check(kind, **{k: "inputs" if k in ("path", "within") else v for k, v in body.items()})
+    return valid.model_copy(update={kind: valid.body.model_copy(update=body)})
+
+
 @pytest.mark.parametrize("kind,body", [("absent", {"pattern": "x"}), ("present", {})], ids=["absent", "present"])
 def test_a_check_lxml_refuses_on_the_tool_fails_without_stopping_it(kind: str, body: dict[str, str]) -> None:
-    # the model doesn't check attribute names; lxml refuses "{" once it reads that attribute of a param of inputs
-    check = make_check(kind, path="inputs/param[@{]", **body)
+    with pytest.raises(ValidationError, match="whitespace outside a quoted value"):
+        make_check(kind, path="inputs/param x", **body)
+    check = unvalidated_check(kind, path="inputs/param x", **body)
     root = etree.fromstring(CHECK_TOOL)
     with pytest.raises(ValueError):
         check_passes(root, check)
@@ -1528,8 +1814,8 @@ def test_a_check_lxml_refuses_on_a_tool_warns_once_per_selector(
     # the warning is once per selector and error in the process: start from none warned
     monkeypatch.setattr(patch_checks, "_unevaluable", set())
     checks = [
-        make_check("absent", path="inputs/param[@{]", pattern="x"),
-        make_check("present", path="param[@{]", within="inputs"),
+        unvalidated_check("absent", path="inputs/param x", pattern="x"),
+        unvalidated_check("present", path="param x", within="inputs"),
     ]
     with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
         for _ in range(2):  # another tool, or the same one reloaded
@@ -1537,8 +1823,8 @@ def test_a_check_lxml_refuses_on_a_tool_warns_once_per_selector(
     warnings = [r.getMessage() for r in caplog.records if "can't be evaluated" in r.getMessage()]
     prefix = "tool patches: a check with path"
     assert [message.rsplit(": ", 1)[0] for message in warnings] == [
-        f"{prefix} 'inputs/param[@{{]' can't be evaluated on a tool, counted as failing: ValueError",
-        f"{prefix} 'param[@{{]' within 'inputs' can't be evaluated on a tool, counted as failing: ValueError",
+        f"{prefix} 'inputs/param x' can't be evaluated on a tool, counted as failing: ValueError",
+        f"{prefix} 'param x' within 'inputs' can't be evaluated on a tool, counted as failing: ValueError",
     ]
 
 
