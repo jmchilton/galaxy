@@ -1,12 +1,12 @@
 """Pydantic models for tool patch files and the runtime patch state.
 
-Galaxy reads strictly what it acts on: the ops, the file's kind, the fields that gate the ops (``needed_from``,
-``reproducibility``, ``reproducibility_doc``, ``changes_requirements``, ``script_sha256``), the advisory and the
-rules tying them together. The rest of a file, and ``codes.yml``, is metadata: a key this Galaxy doesn't know is
-ignored, an unknown value of a metadata enum is read as a fallback that tells the admin no less, and metadata that
-fails validation (an ``upstream`` or ``galaxy_change`` entry, a ``reproducibility_reason``, ``provenance``, a
-``codes.yml`` entry) is left out. A patch file names all of these in one warning, so a collection written for a
-newer Galaxy still loads. Authoring rules live in the collection's own lint.
+Galaxy reads strictly what it acts on: the ops, the checks, the file's kind, the fields that gate the ops
+(``needed_from``, ``reproducibility``, ``reproducibility_doc``, ``changes_requirements``, ``script_sha256``), the
+advisory and the rules tying them together. The rest of a file, and ``codes.yml``, is metadata: a key this Galaxy
+doesn't know is ignored, an unknown value of a metadata enum is read as a fallback that tells the admin no less, and
+metadata that fails validation (an ``upstream`` or ``galaxy_change`` entry, a ``reproducibility_reason``,
+``provenance``, a ``codes.yml`` entry) is left out. A patch file names all of these in one warning, so a collection
+written for a newer Galaxy still loads. Authoring rules live in the collection's own lint.
 
 Because Galaxy ignores metadata it doesn't know, a new field that changes whether or how ops apply needs a
 ``format_version`` bump: older releases would otherwise apply the ops without it.
@@ -34,6 +34,7 @@ from pydantic import (
     PrivateAttr,
     StrictBool,
     StrictStr,
+    TypeAdapter,
     ValidationError,
     ValidatorFunctionWrapHandler,
 )
@@ -57,7 +58,8 @@ FileAdvisoryAction = Literal["upgrade", "update_revision", "info"]
 AdvisoryLevel = Literal["must_fix", "consider", "info"]
 Vulnerable = Literal[True, "unknown"]
 MergeState = Literal["applied", "mismatch"]
-PatchStateName = Literal["applied", "already_applied", "mismatch", "skipped", "advisory"]
+PatchStateName = Literal["applied", "already_applied", "mismatch", "skipped", "advisory", "exposed", "shadowed"]
+ChecksOutcome = Literal["passed", "failed"]
 
 REPRODUCIBILITY_LEVELS: tuple[ReproducibilityLevel, ...] = get_args(ReproducibilityLevel)
 CHANGE_KINDS: tuple[ChangeKind, ...] = get_args(ChangeKind)
@@ -455,6 +457,83 @@ class ScriptGuard(_FileModel):
         return path
 
 
+def _compile_pattern(pattern: str) -> re.Pattern[str]:
+    try:
+        return re.compile(pattern)
+    except (re.error, OverflowError, RecursionError) as e:
+        raise ValueError(f"pattern {pattern!r} doesn't compile: {e}")
+
+
+class AbsentCheck(_FileModel):
+    """Fails when ``pattern`` is found in the text of an element ``path`` selects."""
+
+    path: StrictStr
+    pattern: NonEmptyStr
+    reason: NonEmptyStr
+
+    _compiled: re.Pattern[str] | None = PrivateAttr(default=None)
+
+    @property
+    def compiled(self) -> re.Pattern[str]:
+        """``pattern``, compiled once when the file is validated."""
+        assert self._compiled is not None
+        return self._compiled
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_selector(self.path, element_op=False)
+        self._compiled = _compile_pattern(self.pattern)
+        return self
+
+
+class PresentCheck(_FileModel):
+    """Passes when an element ``path`` selects has text in which ``pattern`` is found (without one, any element).
+
+    With ``within``, ``path`` is relative to each element ``within`` selects, and each of them needs such a match.
+    """
+
+    within: NonEmptyStr | None = None
+    path: StrictStr
+    pattern: NonEmptyStr | None = None
+    reason: NonEmptyStr
+
+    _compiled: re.Pattern[str] | None = PrivateAttr(default=None)
+
+    @property
+    def compiled(self) -> re.Pattern[str] | None:
+        """``pattern``, compiled once when the file is validated; None without one."""
+        return self._compiled
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.within is not None:
+            _check_selector(self.within, element_op=False)
+        _check_selector(self.path, element_op=False)
+        if self.pattern is not None:
+            self._compiled = _compile_pattern(self.pattern)
+        return self
+
+
+CheckBody = AbsentCheck | PresentCheck
+
+
+class PatchCheck(_FileModel):
+    absent: AbsentCheck | None = None
+    present: PresentCheck | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.absent is None) == (self.present is None):
+            raise ValueError("a check needs exactly one of absent, present")
+        return self
+
+    @property
+    def body(self) -> CheckBody:
+        body = self.absent or self.present
+        assert body is not None
+        return body
+
+
 class PatchFile(_MetadataFile):
     format_version: Literal[1]
     kind: FileKind
@@ -471,6 +550,9 @@ class PatchFile(_MetadataFile):
     # the installed script the ops are written for; a missing or different script makes every unit a mismatch
     script_sha256: ScriptGuard | None = None
     ops: list[PatchOp] | None = Field(default=None, min_length=1)
+    # what must be absent from, or present in, the loaded tool; a security file with ops or a mixed file with
+    # security ops only
+    checks: list[PatchCheck] | None = Field(default=None, min_length=1)
     advisory: Advisory | None = None
     # the collection's own metadata: any mapping with string keys, its contents unvalidated like fixes; not acted on
     provenance: dict[str, Any] | None = None
@@ -558,6 +640,11 @@ class PatchFile(_MetadataFile):
                     raise ValueError(
                         f"op {i}: python2to3 ops are replace_text on command or configfiles/configfile[@name='...']"
                     )
+        if self.checks is not None and not self.ops_of_kind(SECURITY):
+            raise ValueError(
+                "checks are only for a security file with ops or a mixed file with security ops,"
+                f" not {self._checkless_kind()}"
+            )
         has_compat = bool(self.ops_of_kind(COMPAT))
         if self.needed_from is not None and not has_compat:
             raise ValueError("needed_from is only for files with compat ops")
@@ -568,6 +655,13 @@ class PatchFile(_MetadataFile):
             if carried:
                 raise ValueError(f"an advisory-only file can't carry {carried}")
         return self
+
+    def _checkless_kind(self) -> str:
+        if self.kind == SECURITY:
+            return "a security file without ops"
+        if self.kind == "mixed":
+            return "a mixed file without security ops"
+        return f"a {self.kind} file"
 
     def _check_ops_fields(self) -> None:
         if self.reproducibility is None:
@@ -582,6 +676,32 @@ class PatchFile(_MetadataFile):
         touches = any(op_touches_requirements(op.body) for op in self.policy_ops())
         if touches != self.changes_requirements:
             raise ValueError(f"changes_requirements must be {touches} for these ops")
+
+
+_CHECK_LIST: TypeAdapter[list[PatchCheck]] = TypeAdapter(Annotated[list[PatchCheck], Field(min_length=1)])
+
+
+def standalone_checks(data: Any) -> list[PatchCheck] | None:
+    """The checks of a patch file that fails to load, read on their own; None when they don't validate.
+
+    Only a file whose raw kind and ops allow checks has them: a security file with ops, or a mixed file with an op
+    of kind security.
+    """
+    if not isinstance(data, dict) or data.get("checks") is None:
+        return None
+    ops = data.get("ops")
+    if not isinstance(ops, list) or not ops:
+        return None
+    if data.get("kind") == "mixed":
+        allowed = any(isinstance(op, dict) and op.get("kind") == SECURITY for op in ops)
+    else:
+        allowed = data.get("kind") == SECURITY
+    if not allowed:
+        return None
+    try:
+        return _CHECK_LIST.validate_python(data["checks"])
+    except ValidationError:
+        return None
 
 
 class CodeEntry(_MetadataModel):
@@ -646,6 +766,10 @@ class PatchState(BaseModel):
     detail: str | None = None
     # later collections with a file for this key, in order, ignored for the tool
     shadowed: list[CollectionRef] = Field(default_factory=list)
+    # the outcome on the loaded tool of the checks of the file this state comes from; None when it has none
+    checks: ChecksOutcome | None = None
+    # the failing checks' reasons, in file order
+    failed_checks: list[str] = Field(default_factory=list)
 
 
 class ToolPatchInfo(BaseModel):
