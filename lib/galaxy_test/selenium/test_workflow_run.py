@@ -469,9 +469,38 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
     @selenium_test
     @managed_history
     def test_collection_input_sample_sheet_selected_while_importing(self):
+        history_id = self.current_history_id()
+        self._import_sample_sheet_in_run_form()
+
+        collection = self._assert_importing_sample_sheet_selected(history_id)
+        self.screenshot("workflow_run_sample_sheet_selected_while_importing")
+        assert collection["populated_state"] == "new"
+        self.workflow_run_submit()
+
+        self.history_panel_wait_for_hid_ok(4)
+        contents = self.dataset_populator.get_history_dataset_content(history_id, hid=4)
+        assert contents.splitlines() == ["sample1\ttreatment", "sample2\ttreatment"], contents
+
+    @selenium_test
+    @managed_history
+    def test_collection_input_sample_sheet_dropped_when_import_fails(self):
+        history_id = self.current_history_id()
+        self._import_sample_sheet_in_run_form(sample2_status=404)
+
+        self._assert_importing_sample_sheet_selected(history_id)
+
+        workflow_run = self.components.workflow_run
+        sample_sheet = workflow_run.input.sample_sheet
+        error = sample_sheet.collection_failed_message.wait_for_visible(wait_type=self.wait_types.JOB_COMPLETION).text
+        assert "Failed to fetch collection element(s)" in error, error
+        self.screenshot("workflow_run_sample_sheet_import_failed")
+        sample_sheet.collection_created_message.assert_absent()
+        workflow_run.input._(label="input1").selected_value.wait_for_absent_or_hidden()
+
+    def _import_sample_sheet_in_run_form(self, sample2_status: int = 200):
+        """Start importing two slow URLs as a sample sheet in a workflow's run form."""
         if self.test_http_server.is_remote:
             pytest.skip("needs the local test HTTP server to hold the fetch open")
-        history_id = self.current_history_id()
         workflow_id = self.workflow_populator.upload_yaml_workflow("""
 class: GalaxyWorkflow
 inputs:
@@ -492,11 +521,12 @@ steps:
         urls = [
             self.test_http_server.get_url(
                 remote_url=f"https://example.org/{identifier}.txt",
+                status=status,
                 body=f"{identifier} content\n",
                 content_type="text/plain",
                 sleep_ms=10000,
             )
-            for identifier in ("sample1", "sample2")
+            for identifier, status in (("sample1", 200), ("sample2", sample2_status))
         ]
         self.workflow_run_with_id(workflow_id)
         workflow_run = self.components.workflow_run
@@ -511,16 +541,13 @@ steps:
         self.sleep_for(self.wait_types.UX_RENDER)
         sample_sheet.wizard_next_button.wait_for_and_click()
 
-        sample_sheet.collection_importing_message.wait_for_present()
-        self.screenshot("workflow_run_sample_sheet_selected_while_importing")
+    def _assert_importing_sample_sheet_selected(self, history_id: str):
+        workflow_run = self.components.workflow_run
+        workflow_run.input.sample_sheet.collection_importing_message.wait_for_present()
         collection = self.dataset_populator.get_history_collection_details(history_id, hid=1)
-        assert collection["populated_state"] == "new"
-        assert input.selected_value.wait_for_visible().text.endswith(collection["name"])
-        self.workflow_run_submit()
-
-        self.history_panel_wait_for_hid_ok(4)
-        contents = self.dataset_populator.get_history_dataset_content(history_id, hid=4)
-        assert contents.splitlines() == ["sample1\ttreatment", "sample2\ttreatment"], contents
+        selected = workflow_run.input._(label="input1").selected_value.wait_for_visible().text
+        assert selected.endswith(collection["name"])
+        return collection
 
     def _expect_chipseq_table(self, history_id: str, hid: int):
         self.history_panel_wait_for_hid_ok(hid)

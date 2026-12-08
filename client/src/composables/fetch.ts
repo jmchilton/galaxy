@@ -1,5 +1,7 @@
 import { computed, type Ref, ref, watch } from "vue";
 
+import type { HDCASummary } from "@/api";
+import { fetchCollectionSummary } from "@/api/datasetCollections";
 import { ERROR_STATES, TERMINAL_STATES } from "@/api/jobs";
 import {
     type FetchDataPayload,
@@ -82,13 +84,34 @@ export function useFetchJobMonitor() {
         }
     }
 
-    watch(job, (newValue) => {
+    /** A fetch job that can't import a collection's elements still ends `ok`, only the collection is failed. */
+    async function failedCollectionMessage() {
+        const collections = (fetchResponse.value?.output_collections ?? []) as HDCASummary[];
+        for (const { id } of collections) {
+            try {
+                const collection = await fetchCollectionSummary({ hdca_id: id });
+                if (collection.populated_state === "failed") {
+                    return collection.populated_state_message || "The collection could not be populated";
+                }
+            } catch (e) {
+                // Not being able to check the collection doesn't mean its import failed.
+                console.warn(e);
+            }
+        }
+    }
+
+    watch(job, async (newValue) => {
         const state = newValue?.state ?? "new";
         if (TERMINAL_STATES.indexOf(state) !== -1) {
             if (ERROR_STATES.indexOf(state) !== -1) {
                 jobFailedError.value = fetchJobErrorMessage(newValue!);
             } else {
-                fetchComplete.value = true;
+                const collectionError = await failedCollectionMessage();
+                if (collectionError) {
+                    jobFailedError.value = collectionError;
+                } else {
+                    fetchComplete.value = true;
+                }
             }
             waitingOnFetch.value = false;
         }

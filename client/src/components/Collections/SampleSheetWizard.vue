@@ -498,7 +498,12 @@ async function download() {
                 @workbookContents="handleUploadFromWizard" />
         </div>
         <div v-else-if="wizard.isCurrent('fill-grid') && currentHistoryId" style="width: 100%">
-            <GAlert v-if="collectionCreateError" show dismissible @dismissed="collectionCreateError = undefined">
+            <GAlert
+                v-if="collectionCreateError"
+                data-description="collection failed"
+                show
+                dismissible
+                @dismissed="collectionCreateError = undefined">
                 Failed to create sample sheet collection for supplied input. {{ collectionCreateError }}.
             </GAlert>
             <div v-if="collectionCreated">

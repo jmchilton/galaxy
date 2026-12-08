@@ -76,6 +76,9 @@ function serveFetchJobs(...jobStates: string[]) {
             const jobNumber = Number(params.job_id.replace("job-", ""));
             return response.untyped(Response.json({ id: params.job_id, state: jobStates[jobNumber - 1], stderr: "" }));
         }),
+        http.get("/api/dataset_collections/{hdca_id}", ({ params, response }) =>
+            response.untyped(Response.json({ id: params.hdca_id, populated_state: "ok" })),
+        ),
     );
 }
 
