@@ -12789,7 +12789,7 @@ steps:
         fetch_response = self.dataset_populator.fetch(payload, wait=False)
         self._assert_status_code_is(fetch_response, 200)
         hdca_id = fetch_response.json()["output_collections"][0]["id"]
-        hdca = self.dataset_populator.get_history_collection_details(history_id, content_id=hdca_id)
+        hdca = self.dataset_populator.get_history_collection_details(history_id, content_id=hdca_id, wait=False)
         assert hdca["populated_state"] == "new"
 
         invocation_id = self.workflow_populator.invoke_workflow_and_assert_ok(

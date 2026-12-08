@@ -544,7 +544,7 @@ steps:
     def _assert_importing_sample_sheet_selected(self, history_id: str):
         workflow_run = self.components.workflow_run
         workflow_run.input.sample_sheet.collection_importing_message.wait_for_present()
-        collection = self.dataset_populator.get_history_collection_details(history_id, hid=1)
+        collection = self.dataset_populator.get_history_collection_details(history_id, hid=1, wait=False)
         selected = workflow_run.input._(label="input1").selected_value.wait_for_visible().text
         assert selected.endswith(collection["name"])
         return collection
