@@ -22,6 +22,7 @@ from galaxy.tool_util.parser import get_tool_source
 from galaxy.tool_util.parser.interface import ToolSource
 from galaxy.tool_util.parser.xml import XmlToolSource
 from galaxy.tool_util.patches import (
+    checks as patch_checks,
     collection as patch_collection,
     database as patch_database,
     engine as patch_engine,
@@ -597,7 +598,6 @@ def without(body: dict[str, Any], *keys: str) -> dict[str, Any]:
         pytest.param([{**ABSENT_CHECK, **PRESENT_CHECK}], "exactly one of absent, present", id="two_check_types"),
         pytest.param([{}], "exactly one of absent, present", id="no_check_type"),
         pytest.param([{"absent": without(ABSENT_BODY, "path")}], "path", id="absent_without_path"),
-        pytest.param([{"absent": without(ABSENT_BODY, "pattern")}], "pattern", id="absent_without_pattern"),
         pytest.param([{"absent": without(ABSENT_BODY, "reason")}], "reason", id="absent_without_reason"),
         pytest.param([{"present": without(PRESENT_BODY, "path")}], "path", id="present_without_path"),
         pytest.param([{"present": without(PRESENT_BODY, "reason")}], "reason", id="present_without_reason"),
@@ -703,6 +703,11 @@ def test_an_invalid_check_rejects_the_file_beside_droppable_metadata() -> None:
         pytest.param(security_doc(QUOTE_LABEL), None, id="no_checks"),
         pytest.param(security_doc(QUOTE_LABEL, checks=[ABSENT_CHECK]), [ABSENT_CHECK], id="absent"),
         pytest.param(security_doc(QUOTE_LABEL, checks=[PRESENT_CHECK]), [PRESENT_CHECK], id="present"),
+        pytest.param(
+            security_doc(QUOTE_LABEL, checks=[{"absent": without(ABSENT_BODY, "pattern")}]),
+            [{"absent": without(ABSENT_BODY, "pattern")}],
+            id="absent_without_pattern",
+        ),
         *[
             pytest.param(
                 security_doc(QUOTE_LABEL, checks=[{"present": without(PRESENT_BODY, *keys)}]),
@@ -742,15 +747,23 @@ def test_valid_checks_load_silently(doc: dict[str, Any], checks: list[dict[str, 
 
 def test_check_patterns_are_compiled_once_when_the_file_is_validated() -> None:
     patch = PatchFile.model_validate(
-        security_doc(QUOTE_LABEL, checks=[*CHECKS, {"present": without(PRESENT_BODY, "pattern")}])
+        security_doc(
+            QUOTE_LABEL,
+            checks=[
+                *CHECKS,
+                {"present": without(PRESENT_BODY, "pattern")},
+                {"absent": without(ABSENT_BODY, "pattern")},
+            ],
+        )
     )
     assert patch.checks is not None
-    absent, present, no_pattern = (c.body for c in patch.checks)
-    assert isinstance(absent, AbsentCheck)
+    absent, present, no_pattern, absent_no_pattern = (c.body for c in patch.checks)
+    assert isinstance(absent, AbsentCheck) and isinstance(absent_no_pattern, AbsentCheck)
     assert isinstance(present, PresentCheck) and isinstance(no_pattern, PresentCheck)
-    assert absent.compiled.pattern == ABSENT_BODY["pattern"] and absent.compiled is absent.compiled
+    assert absent.compiled is not None and absent.compiled.pattern == ABSENT_BODY["pattern"]
+    assert absent.compiled is absent.compiled
     assert present.compiled is not None and present.compiled.pattern == PRESENT_BODY["pattern"]
-    assert no_pattern.compiled is None
+    assert no_pattern.compiled is None and absent_no_pattern.compiled is None
 
 
 # Authoring rules the collection's own lint checks; Galaxy doesn't act on what they cover.
@@ -1236,10 +1249,43 @@ def passes(kind: str, tool: str = CHECK_TOOL, **body: str | None) -> bool:
         pytest.param(".//param/validator", r"\[a-z \]", False, id="hit_in_one_of_several"),
         pytest.param("command", r"rm ", True, id="miss"),
         pytest.param(".//param[@name='missing']", r".", True, id="no_element"),
+        # without a pattern, any element the path selects fails it
+        pytest.param(LABEL_VALIDATOR, None, False, id="no_pattern_element"),
+        pytest.param(".//param[@name='bare']/validator", None, True, id="no_pattern_no_element"),
     ],
 )
-def test_absent_check(path: str, pattern: str, expected: bool) -> None:
+def test_absent_check(path: str, pattern: str | None, expected: bool) -> None:
     assert passes("absent", path=path, pattern=pattern) is expected
+
+
+SANITIZER_TOOL = """<tool id="sanitizer_probe" name="Sanitizer Probe" version="1.0">
+    <command>cat '$input1' > '$output1'</command>
+    <inputs>
+        <param name="query" type="text" value="x">
+            <sanitizer%s/>
+        </param>
+        <param name="column" type="select">
+            <options%s from_file="columns.loc"/>
+        </param>
+    </inputs>
+</tool>
+"""
+
+
+@pytest.mark.parametrize(
+    "sanitizer,options,query_passes,options_pass",
+    [
+        pytest.param("", "", True, True, id="defaults"),
+        pytest.param(' sanitize="false"', "", False, True, id="sanitizer_switched_off"),
+        pytest.param("", ' sanitize="False"', True, False, id="options_switched_off"),
+    ],
+)
+def test_absent_check_without_a_pattern_selects_by_attribute(
+    sanitizer: str, options: str, query_passes: bool, options_pass: bool
+) -> None:
+    tool = SANITIZER_TOOL % (sanitizer, options)
+    assert passes("absent", tool, path="inputs//param[@name='query']/sanitizer[@sanitize]") is query_passes
+    assert passes("absent", tool, path=".//options[@sanitize]") is options_pass
 
 
 @pytest.mark.parametrize(
@@ -1337,6 +1383,7 @@ def test_present_checks_dont_count_negated_elements(negate: str | None, counted:
 
 def test_absent_checks_and_within_elements_ignore_negate() -> None:
     assert not passes("absent", path=".//param[@name='flipped']/validator", pattern=r"\[a-z\]")
+    assert not passes("absent", path=".//param[@name='flipped']/validator")
     negated_param = CHECK_TOOL.replace('<param name="label" type="text" value="x">', '<param name="label" negate="1">')
     assert passes("present", negated_param, within=".//param[@name='label']", path="validator", pattern=LABEL_PATTERN)
 
@@ -1364,8 +1411,11 @@ def test_a_check_lxml_refuses_on_the_tool_fails_without_stopping_it(kind: str, b
     assert failed_checks(root, [check, make_check("absent", path="command", pattern="rm")]) == ["r"]
 
 
-def test_a_check_lxml_refuses_on_a_tool_warns_once_per_selector(caplog: pytest.LogCaptureFixture) -> None:
-    # selectors no other test evaluates: the warning is once per selector and error in the process
+def test_a_check_lxml_refuses_on_a_tool_warns_once_per_selector(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the warning is once per selector and error in the process: start from none warned
+    monkeypatch.setattr(patch_checks, "_unevaluable", set())
     checks = [
         make_check("absent", path="inputs/param/{", pattern="x"),
         make_check("present", path="param/{", within="inputs"),
@@ -3725,6 +3775,44 @@ def test_a_shadowed_collection_runs_the_checks_of_its_file_for_this_changeset(
     from_override = override_for in ("this_content", "any_content", "broken_with_checks_alone")
     assert exposed.failed_checks == ["from the override" if from_override else "from the version file"]
     assert exposed.path == (f"patches/{OVERRIDE_REL}" if from_override else f"patches/{SHED_PROBE}.yml")
+
+
+@pytest.mark.parametrize("version_file", ["broken", "invalid_yaml", "unreadable", "broken_with_checks"])
+def test_a_mismatching_override_stands_when_the_version_file_gives_nothing(tmp_path: Path, version_file: str) -> None:
+    tool = shed_repo_tool(tmp_path)
+    advisory = {**PARTIAL_FIX_ADVISORY, "expanded_sha256": sha256_text(tool.to_string())}
+    override_check = {"present": {"path": "help", "pattern": "never", "reason": "from the override"}}
+    override = security_doc(text_op("absent anchor", "x"), checks=[override_check], advisory=advisory)
+    version_check = {"present": {"path": "help", "pattern": "never", "reason": "from the version file"}}
+    # fails to load (an unknown op key); an invalid check leaves it no checks of its own
+    broken = {
+        **security_doc(QUOTE_LABEL),
+        "ops": [{**QUOTE_LABEL, "note": "x"}],
+        "checks": [version_check] if version_file == "broken_with_checks" else [{"absent": {"path": "help"}}],
+    }
+    version = "kind: [" if version_file == "invalid_yaml" else broken
+    root = write_collection(
+        tmp_path / "c", {OVERRIDE_REL: override, f"{SHED_PROBE}.yml": version}, name="c", codes=CODES
+    )
+    db = load_db(root)
+    if version_file == "unreadable":
+        (root / "patches" / f"{SHED_PROBE}.yml").unlink()
+
+    patched = db.apply_patches(tool, guid=SHED_GUID)
+
+    states = patch_states(patched)
+    if version_file == "broken_with_checks":
+        # the version file's own checks still run, and it stays the collection's one file for checks
+        assert [(s.state, s.path, s.failed_checks) for s in states] == [
+            ("exposed", f"patches/{SHED_PROBE}.yml", ["from the version file"])
+        ]
+        return
+    # the override's mismatch stays reported, and its checks run
+    assert [(s.state, s.path, s.checks, s.failed_checks) for s in states] == [
+        ("mismatch", f"patches/{OVERRIDE_REL}", "failed", ["from the override"]),
+        ("advisory", f"patches/{OVERRIDE_REL}", "failed", ["from the override"]),
+        ("exposed", f"patches/{OVERRIDE_REL}", "failed", ["from the override"]),
+    ]
 
 
 def test_an_exposed_tool_warns_once_per_exposure(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
