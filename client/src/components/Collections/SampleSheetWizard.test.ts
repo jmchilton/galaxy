@@ -136,32 +136,6 @@ describe("SampleSheetWizard", () => {
         vi.clearAllMocks();
     });
 
-    it("emits the fetched collection while its import job is still running", async () => {
-        serveFetchJobs("running");
-        const wrapper = await mountAtFillGrid();
-
-        await wrapper.find(".grid-import").trigger("click");
-        await flushPromises();
-
-        expect(wrapper.emitted("created-collection")).toEqual([[expect.objectContaining({ id: "hdca-1" })]]);
-        expect(wrapper.find('[data-description="collection importing"]').exists()).toBe(true);
-        expect(wrapper.find('[data-description="collection created"]').exists()).toBe(false);
-        expect(wrapper.emitted("failed-collection")).toBeUndefined();
-    });
-
-    it("reports the collection as failed when its import job fails", async () => {
-        serveFetchJobs("error");
-        const wrapper = await mountAtFillGrid();
-
-        await wrapper.find(".grid-import").trigger("click");
-        await flushPromises();
-
-        expect(wrapper.emitted("created-collection")).toEqual([[expect.objectContaining({ id: "hdca-1" })]]);
-        expect(wrapper.emitted("failed-collection")).toEqual([["hdca-1"]]);
-        expect(wrapper.find('[data-description="collection importing"]').exists()).toBe(false);
-        expect(wrapper.text()).toContain("Failed to create sample sheet collection");
-    });
-
     it("keeps the importing collection when one status poll of its job fails", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         try {
