@@ -219,6 +219,35 @@ def test_an_open_advisory_on_an_applied_patch_is_outstanding(
 
 
 @pytest.mark.parametrize(
+    "pattern, states, outstanding",
+    [
+        # The checks pass on the unpatched tool: it was fixed some other way.
+        ("no_such_text", [("mismatch", "passed")], []),
+        ("element_identifier", [("mismatch", "failed"), ("exposed", "failed")], ["mismatch", "exposed"]),
+    ],
+    ids=["checks_pass", "checks_fail"],
+)
+def test_a_mismatch_is_outstanding_unless_its_checks_pass(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    pattern: str,
+    states: list[tuple[str, str]],
+    outstanding: list[str],
+) -> None:
+    conf, collection = _write_tools(tmp_path / "tools")
+    check = {"absent": {"path": "command", "pattern": pattern, "reason": "The identifier reaches the command."}}
+    mismatching = {**CLEANING, "ops": [replace_text_op("command", "no such text", "echo")], "checks": [check]}
+    write_collection(collection, {"_local/sec_cleaned/1.0.0.yml": mismatching})
+    yml = _galaxy_yml(tmp_path, conf, collection)
+    code, document = _run(["-c", str(yml), "--tool-id", "sec_cleaned", "--fail-on", "advisory"], capsys)
+    cleaned = _by_id(document)["sec_cleaned"]
+    assert [(s["state"], s["checks"]) for s in cleaned["patches"]] == states
+    assert [s["state"] for s in cleaned["advisories_outstanding"]] == outstanding
+    assert document["summary"]["with_outstanding_advisories"] == int(bool(outstanding))
+    assert code == int(bool(outstanding))
+
+
+@pytest.mark.parametrize(
     "fail_on, exit_code",
     [("critical", 0), ("high", 1), ("info", 1), ("advisory", 0)],
 )

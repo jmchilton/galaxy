@@ -86,9 +86,10 @@ can be patched differently at two revisions. The events, derived per tool id in 
 - `patch_applies`, `patch_already_applied` (the content already has the fix) and `patch_mismatch`: one range
   of consecutive revisions per patch file, change kind and state;
 - `exposed`: a revision checked for exposure whose patched content has a finding at or above `--severity`
-  (default `high`), or an outstanding advisory (a mismatched security patch, an advisory that says the tool
-  is vulnerable, also on a patch that applied, or a collection's failing checks: an `exposed` patch state), or
-  whose review failed. With `--installed`, the installed revisions are checked; otherwise the installable ones; for
+  (default `high`), or an outstanding advisory (a mismatched security patch whose file's checks do not pass,
+  an advisory that says the tool is vulnerable, also on a patch that applied, or a collection's failing checks:
+  an `exposed` patch state), or whose review failed. With `--installed`, the installed revisions are checked;
+  otherwise the installable ones; for
   a source without installability (git, trees), the last revision;
 - `same_version_drift`: one id and version with more than one content, the case per-changeset overrides exist
   for.

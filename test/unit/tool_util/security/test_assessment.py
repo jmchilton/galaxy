@@ -112,6 +112,10 @@ def _advisory(vulnerable: Any) -> AdvisoryInfo:
     return AdvisoryInfo(code="partial_fix", action="upgrade", vulnerable=vulnerable)
 
 
+# What Galaxy gives a mismatched security unit.
+REVISION_MISMATCH_ADVISORY = AdvisoryInfo(code="revision_mismatch", action="update_revision", vulnerable="unknown")
+
+
 def test_review_model_carries_the_cli_reports_findings_and_codes(tmp_path: Path) -> None:
     tool = tmp_path / "command_value.xml"
     tool.write_text(COMMAND_TOOL)
@@ -188,8 +192,12 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         # A collection's checks find what its patch fixes still in the loaded tool.
         (_state("exposed", checks="failed", failed_checks=["The text reaches the shell."]), True),
         (_state("applied", checks="passed"), False),
-        # A mismatch stays outstanding though the file's checks pass: the tool may be fixed some other way.
-        (_state("mismatch", checks="passed"), True),
+        # A mismatch whose file's checks pass: the tool was fixed some other way. The checks settle the generated
+        # advisory's unknown; an advisory that says the tool is vulnerable still counts.
+        (_state("mismatch", advisory=REVISION_MISMATCH_ADVISORY, checks="passed"), False),
+        (_state("mismatch", checks="passed"), False),
+        (_state("mismatch", advisory=REVISION_MISMATCH_ADVISORY, checks="failed", failed_checks=["Reason."]), True),
+        (_state("mismatch", advisory=_advisory(True), checks="passed"), True),
         (_state("shadowed", checks="passed"), False),
     ],
     ids=[
@@ -209,11 +217,21 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         "exposed",
         "applied_checks_passed",
         "mismatch_checks_passed",
+        "mismatch_checks_passed_without_advisory",
+        "mismatch_checks_failed",
+        "mismatch_checks_passed_vulnerable_advisory",
         "shadowed",
     ],
 )
 def test_outstanding_advisories(state: PatchState, outstanding: bool) -> None:
     assert outstanding_advisories(ToolPatchInfo(states=[state])) == ([state] if outstanding else [])
+
+
+def test_a_mismatch_whose_checks_pass_leaves_the_other_states_outstanding() -> None:
+    mismatch = _state("mismatch", advisory=REVISION_MISMATCH_ADVISORY, checks="passed")
+    advisory = _state("advisory", advisory=_advisory(True), checks="passed")
+    exposed = _state("exposed", checks="failed", failed_checks=["The text reaches the shell."])
+    assert outstanding_advisories(ToolPatchInfo(states=[mismatch, advisory, exposed])) == [advisory, exposed]
 
 
 def test_no_patch_no_advisories() -> None:

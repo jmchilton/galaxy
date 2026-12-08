@@ -148,7 +148,9 @@ A tool patch that only lowers a finding leaves it outstanding at its new severit
 advisories**: the security units of its tool patches that mismatched, and advisories that say the tool is
 vulnerable. Such an advisory stays outstanding when its patch applied: it describes what the patch leaves,
 such as part of a hole. A tool with no finding can still have one, because a patch collection can describe
-holes the review cannot see. An `exposed` patch state, where a collection's checks find what its patch fixes
+holes the review cannot see. A mismatched unit whose patch file's checks pass on the tool is not outstanding:
+the tool was fixed some other way. An advisory on it that says the tool is vulnerable still is.
+An `exposed` patch state, where a collection's checks find what its patch fixes
 still in the loaded tool (see [Tool patches](tool_patches.md)), is outstanding too. Filters narrow the list by status, disposition, finding kind, severity, patch state, codes,
 advisories and the tool's id or name.
 
