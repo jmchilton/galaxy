@@ -1,4 +1,4 @@
-import { computed, type Ref, ref, watch } from "vue";
+import { computed, onScopeDispose, type Ref, ref, watch } from "vue";
 
 import type { HDCASummary } from "@/api";
 import { fetchCollectionSummary } from "@/api/datasetCollections";
@@ -32,7 +32,9 @@ export function useJobWatcher(jobId: Ref<string | undefined>) {
         }
     }
 
-    const { startWatchingResourceIfNeeded, stopWatchingResourceIfNeeded } = useResourceWatcher(jobResourceHandler);
+    const { startWatchingResourceIfNeeded, stopWatchingResourceIfNeeded, dispose } =
+        useResourceWatcher(jobResourceHandler);
+    onScopeDispose(dispose);
 
     watch(
         job,

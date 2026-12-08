@@ -195,6 +195,33 @@ describe("SampleSheetWizard", () => {
         }
     });
 
+    it("stops polling the import job once the wizard is unmounted", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            let jobPolls = 0;
+            serveFetchJobs("running");
+            server.use(
+                http.get("/api/jobs/{job_id}", ({ params, response }) => {
+                    jobPolls++;
+                    return response.untyped(Response.json({ id: params.job_id, state: "running", stderr: "" }));
+                }),
+            );
+            const wrapper = await mountAtFillGrid();
+            await wrapper.find(".grid-import").trigger("click");
+            await flushPromises();
+            const pollsWhileMounted = jobPolls;
+            expect(pollsWhileMounted).toBeGreaterThan(0);
+
+            wrapper.unmount();
+            await vi.advanceTimersByTimeAsync(30000);
+            await flushPromises();
+
+            expect(jobPolls).toBe(pollsWhileMounted);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("reports each failed import when the import is retried with the same error", async () => {
         serveFetchJobs("error", "error");
         const wrapper = await mountAtFillGrid();
