@@ -202,22 +202,22 @@ describe.each(["hda", "hdca"])("GenericItem (%s)", (itemSrc) => {
     });
 
     function stubResizeObserver() {
-        const observed: Element[] = [];
-        const disconnect = vi.fn();
-        let resize!: () => void;
-        vi.stubGlobal(
-            "ResizeObserver",
-            class {
-                constructor(callback: () => void) {
-                    resize = callback;
-                }
-                observe(target: Element) {
-                    observed.push(target);
-                }
-                disconnect = disconnect;
-            },
-        );
-        return { observed, disconnect, resize: () => resize() };
+        const observers: StubResizeObserver[] = [];
+        class StubResizeObserver {
+            observed: Element[] = [];
+            constructor(readonly callback: () => void) {
+                observers.push(this);
+            }
+            observe(target: Element) {
+                this.observed.push(target);
+            }
+            disconnect() {
+                this.observed = [];
+            }
+        }
+        vi.stubGlobal("ResizeObserver", StubResizeObserver);
+        return (target: Element) =>
+            observers.filter(({ observed }) => observed.includes(target)).forEach(({ callback }) => callback());
     }
 
     function attachScroller() {
@@ -230,73 +230,55 @@ describe.each(["hda", "hdca"])("GenericItem (%s)", (itemSrc) => {
     }
 
     describe("keeping a URL target aligned", () => {
-        beforeEach(() => {
+        let scroll: ReturnType<typeof vi.spyOn>;
+        let resizeSibling: () => void;
+
+        beforeEach(async () => {
             fetchItem.mockResolvedValue(item as never);
             vi.mocked(fetchCollectionDetails).mockResolvedValue({ data: item } as never);
-        });
-
-        it("re-aligns on list resizes until the user scrolls", async () => {
-            const { observed, disconnect, resize } = stubResizeObserver();
-            const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+            vi.useFakeTimers();
+            const resize = stubResizeObserver();
+            resizeSibling = () => resize(scroller!.firstElementChild!);
+            scroll = vi.spyOn(Element.prototype, "scrollIntoView");
             mountItem(true, true, attachScroller());
             await flushPromises();
-            expect(scroll).toHaveBeenCalledOnce();
-            expect(observed).toEqual(Array.from(scroller!.children));
+            expectAligned(true);
+        });
 
-            resize();
-            expect(scroll).toHaveBeenCalledTimes(2);
+        function expectAligned(aligned: boolean) {
+            scroll.mockClear();
+            resizeSibling();
+            expect(scroll).toHaveBeenCalledTimes(aligned ? 1 : 0);
+        }
 
+        it("re-aligns on list resizes until the user scrolls", async () => {
             scroller!.dispatchEvent(new Event("wheel"));
-            expect(disconnect).toHaveBeenCalledOnce();
-            scroller!.dispatchEvent(new Event("wheel"));
-            expect(disconnect).toHaveBeenCalledOnce();
+            await flushPromises();
+            expectAligned(false);
         });
 
         it("stops after three seconds", async () => {
-            vi.useFakeTimers();
-            const { disconnect } = stubResizeObserver();
-            mountItem(true, true, attachScroller());
-            await flushPromises();
-
             await vi.advanceTimersByTimeAsync(2999);
-            expect(disconnect).not.toHaveBeenCalled();
+            expectAligned(true);
             await vi.advanceTimersByTimeAsync(1);
-            expect(disconnect).toHaveBeenCalledOnce();
+            expectAligned(false);
         });
 
-        it("stops when the item unmounts", async () => {
-            const { disconnect } = stubResizeObserver();
-            mountItem(true, true, attachScroller());
-            await flushPromises();
-            expect(disconnect).not.toHaveBeenCalled();
-
+        it("stops when the item unmounts", () => {
             wrapper.unmount();
-            expect(disconnect).toHaveBeenCalledOnce();
-            scroller!.dispatchEvent(new Event("wheel"));
-            expect(disconnect).toHaveBeenCalledOnce();
+            expectAligned(false);
         });
 
         it.each([false, undefined])("stops when it's no longer the target (expanded: %s)", async (expanded) => {
-            const { disconnect } = stubResizeObserver();
-            mountItem(true, true, attachScroller());
-            await flushPromises();
-            expect(disconnect).not.toHaveBeenCalled();
-
             await wrapper.setProps({ expanded });
-            expect(disconnect).toHaveBeenCalledOnce();
+            expectAligned(false);
         });
 
         it("aligns again when expanded again", async () => {
-            const { disconnect } = stubResizeObserver();
-            mountItem(true, true, attachScroller());
-            await flushPromises();
             await wrapper.setProps({ expanded: false });
             await wrapper.setProps({ expanded: true });
             await flushPromises();
-            expect(disconnect).toHaveBeenCalledOnce();
-
-            scroller!.dispatchEvent(new Event("wheel"));
-            expect(disconnect).toHaveBeenCalledTimes(2);
+            expectAligned(true);
         });
     });
 

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { useIntersectionObserver } from "@vueuse/core";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 
 import type { HistoryItemSummary } from "@/api";
 import { deleteContent, updateContentFields } from "@/components/History/model/queries";
 import { DatasetCollectionProvider, DatasetProvider } from "@/components/providers";
 import { DatasetCollectionElementProvider } from "@/components/providers/storeProviders";
+import { useKeepAligned } from "@/composables/keepAligned";
 import { Toast } from "@/composables/toast";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
@@ -66,13 +67,14 @@ const { stop: stopObserver } = useIntersectionObserver(containerEl, ([entry]) =>
     }
 });
 
-let stopAligning: (() => void) | undefined;
+// Siblings above the target load after it and push it down.
+const { startAligning, stopAligning } = useKeepAligned();
 
 watch(
     () => props.expanded,
     (value) => {
         if (!value) {
-            stopAligning?.();
+            stopAligning();
         }
         scrollPending.value = Boolean(value && props.scrollOnExpand && !userToggled);
         userToggled = false;
@@ -92,41 +94,13 @@ watch(
     { immediate: true },
 );
 
-// Siblings above the target load after it and push it down; keep it aligned until the user scrolls.
-function keepAligned(el: HTMLElement) {
-    stopAligning?.();
-    let scroller = el.parentElement;
-    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) {
-        scroller = scroller.parentElement;
-    }
-    if (!scroller || typeof ResizeObserver === "undefined") {
-        return;
-    }
-    const userEvents = ["wheel", "touchstart", "keydown", "mousedown"];
-    const observer = new ResizeObserver(() => el.scrollIntoView({ block: "start" }));
-    Array.from(scroller.children).forEach((child) => observer.observe(child));
-    const timer = setTimeout(stop, 3000);
-    function stop() {
-        clearTimeout(timer);
-        observer.disconnect();
-        userEvents.forEach((name) => window.removeEventListener(name, stop, { capture: true }));
-        stopAligning = undefined;
-    }
-    // Focus may be outside the scroller, so listen for input anywhere.
-    userEvents.forEach((name) => window.addEventListener(name, stop, { capture: true, passive: true }));
-    stopAligning = stop;
-}
-
-onBeforeUnmount(() => stopAligning?.());
-
 // Wait for the provider to render content or its error: at mount the empty output list may fit
 // entirely in the viewport, making an earlier scroll a no-op.
 watch([contentEl, scrollPending], async ([content, pending]) => {
     if (content && pending) {
         await nextTick();
         if (scrollPending.value && containerEl.value) {
-            containerEl.value.scrollIntoView({ block: "start" });
-            keepAligned(containerEl.value);
+            startAligning(containerEl.value);
             scrollPending.value = false;
         }
     }
