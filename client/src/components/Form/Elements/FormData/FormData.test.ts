@@ -969,7 +969,10 @@ describe("FormData", () => {
         expect(nth(select_2, 2).text()).toContain("3: hdaName3");
     });
 
-    it("drops a created collection from the selection and options once its import fails", async () => {
+    it.each([
+        { optional: true, shown: ["Nothing selected"], remainingOptions: ["Nothing selected", "5: hdcaName5"] },
+        { optional: false, shown: [], remainingOptions: ["5: hdcaName5"] },
+    ])("leaves nothing selected once a created collection fails to import (optional: $optional)", async (testCase) => {
         const CollectionCreatorIndexStub = {
             emits: ["created-collection", "failed-collection"],
             setup(_props: unknown, { emit, expose }: SetupContext) {
@@ -987,7 +990,7 @@ describe("FormData", () => {
         const wrapper = createTarget(
             {
                 value: null,
-                optional: true,
+                optional: testCase.optional,
                 options: { hdca: [{ id: "hdca5", hid: 5, name: "hdcaName5", src: "hdca" }] },
                 type: "data_collection",
                 collectionTypes: ["sample_sheet"],
@@ -1011,9 +1014,12 @@ describe("FormData", () => {
 
         expect(emittedArg(wrapper, "input", -1)).toEqual(null);
         await wrapper.setProps({ value: null });
+        expect(wrapper.findAll(".multiselect__single").map((selected) => selected.text())).toEqual(testCase.shown);
+        await wrapper.setProps({ options: { hdca: [{ id: "hdca5", hid: 5, name: "hdcaName5", src: "hdca" }] } });
+        expect(emittedArg(wrapper, "input", -1)).toEqual(null);
         await openMultiselect(wrapper);
         const optionTexts = wrapper.findAll(SELECT_OPTIONS).map((option) => option.text());
-        expect(optionTexts).toEqual(["Nothing selected", "5: hdcaName5"]);
+        expect(optionTexts).toEqual(testCase.remainingOptions);
     });
 });
 
