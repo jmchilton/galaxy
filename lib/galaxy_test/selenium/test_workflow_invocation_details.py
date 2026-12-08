@@ -315,17 +315,35 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
     @managed_history
     def test_output_url_stays_in_view_while_siblings_load(self):
         """Outputs loading above a linked output don't push it out of view."""
-        with self.output_url_with_held_siblings() as release_siblings:
+        with self.output_url_with_held_siblings(self.run_workflow_with_outputs()) as release_siblings:
             release_siblings()
             self.assert_in_window(
                 self.components.invocations.workflow_output_expanded(label="cat_output_11"), edge="bottom"
             )
             self.screenshot("invocation_workflow_output_url_siblings_loaded")
 
-    @contextmanager
-    def output_url_with_held_siblings(self):
-        """Open an output URL with the other outputs' requests held until the yielded function is called."""
+    @playwright_only("Holds sibling output requests")
+    @selenium_test
+    @managed_history
+    def test_user_input_stops_output_url_alignment(self):
+        """Outputs loading after the user presses a key or scrolls don't move the view back to a linked output."""
+        target = self.components.invocations.workflow_output_expanded(label="cat_output_11")
         invocation_id = self.run_workflow_with_outputs()
+        for user_input in [
+            lambda: self.page.keyboard.press("Shift"),
+            lambda: self.page.mouse.wheel(0, -2000),
+        ]:
+            with self.output_url_with_held_siblings(invocation_id) as release_siblings:
+                self.hover(target.wait_for_visible())
+                user_input()
+                release_siblings()
+                self.sleep_for(self.wait_types.UX_RENDER)
+                position, window_height = self.position_in_window(target, "bottom")
+                assert position > window_height
+
+    @contextmanager
+    def output_url_with_held_siblings(self, invocation_id):
+        """Open an output URL with the other outputs' requests held until the yielded function is called."""
         target_id = self.workflow_populator.get_invocation(invocation_id)["outputs"]["cat_output_11"]["id"]
         invocations = self.components.invocations
         held = []

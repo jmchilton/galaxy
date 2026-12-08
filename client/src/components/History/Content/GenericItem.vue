@@ -99,18 +99,18 @@ function keepAligned(el: HTMLElement) {
     if (!scroller || typeof ResizeObserver === "undefined") {
         return;
     }
-    const target = scroller;
     const userEvents = ["wheel", "touchstart", "keydown", "mousedown"];
     const observer = new ResizeObserver(() => el.scrollIntoView({ block: "start" }));
-    Array.from(target.children).forEach((child) => observer.observe(child));
+    Array.from(scroller.children).forEach((child) => observer.observe(child));
     const timer = setTimeout(stop, 3000);
     function stop() {
         clearTimeout(timer);
         observer.disconnect();
-        userEvents.forEach((name) => target.removeEventListener(name, stop));
+        userEvents.forEach((name) => window.removeEventListener(name, stop, { capture: true }));
         stopAligning = undefined;
     }
-    userEvents.forEach((name) => target.addEventListener(name, stop, { passive: true }));
+    // Focus may be outside the scroller, so listen for input anywhere.
+    userEvents.forEach((name) => window.addEventListener(name, stop, { capture: true, passive: true }));
     stopAligning = stop;
 }
 
