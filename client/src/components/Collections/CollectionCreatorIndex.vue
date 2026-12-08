@@ -227,7 +227,7 @@ defineExpose({ redrawCreator });
         <GAlert v-if="isFetchingItems && !initialFetch" variant="info" show>
             <LoadingSpan :message="localize('Loading items')" />
         </GAlert>
-        <GAlert v-else-if="!fromSelection && historyItemsError" variant="danger" show>
+        <GAlert v-else-if="!fromSelection && !sampleSheetType && historyItemsError" variant="danger" show>
             {{ historyItemsError }}
         </GAlert>
         <GAlert v-else-if="creatingCollection" variant="info" show>
