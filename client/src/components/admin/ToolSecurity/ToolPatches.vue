@@ -188,8 +188,8 @@ onMounted(async () => {
                 </template>
                 <template v-slot:cell(checks)="{ item }">
                     <div
-                        v-for="reason in item.state.failed_checks ?? []"
-                        :key="reason"
+                        v-for="(reason, index) in item.state.failed_checks ?? []"
+                        :key="index"
                         class="small"
                         data-description="tool-patches-failed-check">
                         {{ reason }}

@@ -114,6 +114,16 @@ describe("ToolPatches", () => {
         expect(wrapper.findAll("#g-table-tool-patches-tools tbody tr")).toHaveLength(1);
     });
 
+    it("lists each failing check's reason, also when two checks share one", async () => {
+        const reason = FAILED_CHECKS[0]!;
+        const tools = [
+            assessment({ tool_id: "exposed_tool", patches: [{ ...exposedState(), failed_checks: [reason, reason] }] }),
+        ];
+        const { wrapper } = await mountPatches(overviewFor("off"), {}, PATCH_FILE, tools);
+        const reasons = wrapper.findAll('[data-description="tool-patches-failed-check"]').map((w) => w.text());
+        expect(reasons).toEqual([reason, reason]);
+    });
+
     it("filters the patched tools by state", async () => {
         const { wrapper } = await mountPatches(overviewFor("off"));
         await wrapper.find('[data-filter="state"]').setValue("applied");
