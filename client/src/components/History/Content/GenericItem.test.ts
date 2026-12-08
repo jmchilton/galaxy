@@ -276,7 +276,17 @@ describe.each(["hda", "hdca"])("GenericItem (%s)", (itemSrc) => {
             expect(disconnect).toHaveBeenCalledOnce();
         });
 
-        it("stops the previous alignment when the target is expanded again", async () => {
+        it.each([false, undefined])("stops when it's no longer the target (expanded: %s)", async (expanded) => {
+            const { disconnect } = stubResizeObserver();
+            mountItem(true, true, attachScroller());
+            await flushPromises();
+            expect(disconnect).not.toHaveBeenCalled();
+
+            await wrapper.setProps({ expanded });
+            expect(disconnect).toHaveBeenCalledOnce();
+        });
+
+        it("aligns again when expanded again", async () => {
             const { disconnect } = stubResizeObserver();
             mountItem(true, true, attachScroller());
             await flushPromises();

@@ -66,9 +66,14 @@ const { stop: stopObserver } = useIntersectionObserver(containerEl, ([entry]) =>
     }
 });
 
+let stopAligning: (() => void) | undefined;
+
 watch(
     () => props.expanded,
     (value) => {
+        if (!value) {
+            stopAligning?.();
+        }
         scrollPending.value = Boolean(value && props.scrollOnExpand && !userToggled);
         userToggled = false;
         if (value === undefined) {
@@ -88,8 +93,6 @@ watch(
 );
 
 // Siblings above the target load after it and push it down; keep it aligned until the user scrolls.
-let stopAligning: (() => void) | undefined;
-
 function keepAligned(el: HTMLElement) {
     stopAligning?.();
     let scroller = el.parentElement;
