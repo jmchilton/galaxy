@@ -180,6 +180,9 @@ const restrictedCollectionTypes = computed(() => (props.collectionTypes?.length 
  */
 const currentSource = computed(() => (currentVariant.value ? currentVariant.value.src : null));
 
+/** Set once a failed item was dropped: a required input then waits for a new choice instead of its first option */
+const awaitingSelection = ref(false);
+
 /**
  * Interface between incoming input value and select field value
  */
@@ -200,7 +203,12 @@ const currentValue = computed({
                 return value;
             }
         }
-        if (!currentVariant.value?.multiple && !props.optional && formattedOptions.value.length > 0) {
+        if (
+            !currentVariant.value?.multiple &&
+            !props.optional &&
+            !awaitingSelection.value &&
+            formattedOptions.value.length > 0
+        ) {
             const firstEntry = formattedOptions.value && formattedOptions.value[0];
             if (firstEntry && firstEntry.value) {
                 value.push(firstEntry.value);
@@ -210,6 +218,7 @@ const currentValue = computed({
         return undefined;
     },
     set: (val) => {
+        awaitingSelection.value = false;
         $emit("input", createValue(val));
     },
 });
@@ -791,6 +800,7 @@ function handleFailedData(failed: Pick<DataOption, "id" | "src">): void {
     if (currentValue.value?.some((value) => isSameItem(value, failed))) {
         const remaining = currentValue.value.filter((value) => !isSameItem(value, failed));
         currentValue.value = remaining.length > 0 ? remaining : undefined;
+        awaitingSelection.value = remaining.length === 0;
     }
     let changed = false;
     for (const [key, option] of Object.entries(keepOptions)) {
@@ -1285,6 +1295,7 @@ const noOptionsWarningMessage = computed(() => {
                     }"
                     :multiple="currentVariant.multiple"
                     :optional="currentVariant.multiple || optional"
+                    :default-to-first-option="!awaitingSelection"
                     :options="formattedOptions"
                     :placeholder="`Select a ${placeholder}`"
                     @search-change="onSearchChange">
