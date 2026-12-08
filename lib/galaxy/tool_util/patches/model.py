@@ -465,24 +465,25 @@ def _compile_pattern(pattern: str) -> re.Pattern[str]:
 
 
 class AbsentCheck(_FileModel):
-    """Fails when ``pattern`` is found in the text of an element ``path`` selects."""
+    """Fails when an element ``path`` selects has text in which ``pattern`` is found (without one, when ``path``
+    selects any element)."""
 
     path: StrictStr
-    pattern: NonEmptyStr
+    pattern: NonEmptyStr | None = None
     reason: NonEmptyStr
 
     _compiled: re.Pattern[str] | None = PrivateAttr(default=None)
 
     @property
-    def compiled(self) -> re.Pattern[str]:
-        """``pattern``, compiled once when the file is validated."""
-        assert self._compiled is not None
+    def compiled(self) -> re.Pattern[str] | None:
+        """``pattern``, compiled once when the file is validated; None without one."""
         return self._compiled
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         _check_selector(self.path, element_op=False)
-        self._compiled = _compile_pattern(self.pattern)
+        if self.pattern is not None:
+            self._compiled = _compile_pattern(self.pattern)
         return self
 
 
