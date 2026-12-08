@@ -149,10 +149,10 @@ advisories**: the security units of its tool patches that mismatched, and adviso
 vulnerable. Such an advisory stays outstanding when its patch applied: it describes what the patch leaves,
 such as part of a hole. A tool with no finding can still have one, because a patch collection can describe
 holes the review cannot see. A mismatched unit whose patch file's checks pass on the tool is not outstanding:
-the tool was fixed some other way. An advisory on it that says the tool is vulnerable still is.
-An `exposed` patch state, where a collection's checks find what its patch fixes
-still in the loaded tool (see [Tool patches](tool_patches.md)), is outstanding too. Filters narrow the list by status, disposition, finding kind, severity, patch state, codes,
-advisories and the tool's id or name.
+the tool was fixed some other way. The file's own advisory still counts when it says the tool is vulnerable.
+An `exposed` patch state, where a collection's checks find what its patch fixes still in the loaded tool (see
+[Tool patches](tool_patches.md)), is outstanding too. Filters narrow the list by status, disposition, finding
+kind, severity, patch state, codes, advisories and the tool's id or name.
 
 ### A tool's page
 
@@ -169,9 +169,9 @@ The tool patches page lists the configured collections (name, version, digest, p
 they hold and how many a loaded tool matched), the site policy, the Galaxy release series, and the patch states
 this process reported when it patched tools. Its table lists every patch state of the loaded tools,
 `exposed` states and mismatches first, with the reasons of a file's failing checks or that its checks pass
-(for a mismatch, that the tool was fixed some other way), and opens a matched patch file: its ops, upstream changes, advisory and text. Only files a
-loaded tool's patch state names are served. Collections and policy are read at startup, so a change needs a
-restart.
+(for a mismatch, that the tool was fixed some other way), and opens a matched patch file: its ops, upstream
+changes, advisory and text. Only files a loaded tool's patch state names are served. Collections and policy are
+read at startup, so a change needs a restart.
 
 ### Costs
 

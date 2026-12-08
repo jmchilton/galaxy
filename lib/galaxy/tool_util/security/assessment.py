@@ -366,10 +366,10 @@ def _outstanding(state: PatchState) -> bool:
     if state.state == EXPOSED:
         return True
     vulnerable = state.advisory.vulnerable if state.advisory is not None else None
-    if state.state == MISMATCH and state.checks == "passed":
-        # Fixed some other way: only an advisory that says the tool is vulnerable keeps it.
-        return vulnerable is True
     if state.kind == SECURITY and state.state == MISMATCH:
+        if state.checks == "passed":
+            # Fixed some other way: only an advisory that says the tool is vulnerable keeps it.
+            return vulnerable is True
         return True
     return state.state in (MISMATCH, ADVISORY, APPLIED) and bool(vulnerable)
 
