@@ -168,8 +168,8 @@ toolbox, opening the page loads the tool from its store.
 The tool patches page lists the configured collections (name, version, digest, path, how many patch files
 they hold and how many a loaded tool matched), the site policy, the Galaxy release series, and the patch states
 this process reported when it patched tools. Its table lists every patch state of the loaded tools,
-`exposed` states and mismatches first, with the reasons of a file's failing checks or that its checks pass,
-and opens a matched patch file: its ops, upstream changes, advisory and text. Only files a
+`exposed` states and mismatches first, with the reasons of a file's failing checks or that its checks pass
+(for a mismatch, that the tool was fixed some other way), and opens a matched patch file: its ops, upstream changes, advisory and text. Only files a
 loaded tool's patch state names are served. Collections and policy are read at startup, so a change needs a
 restart.
 

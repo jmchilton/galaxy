@@ -149,7 +149,8 @@ onMounted(load);
                     Its checks find in this tool: {{ (state.failed_checks ?? []).join(" ") }}
                 </div>
                 <div v-else-if="state.checks === 'passed'" class="small" data-description="tool-security-patch-checks">
-                    Its checks pass on this tool.
+                    <span v-if="state.state === 'mismatch'">Its checks pass on this tool: fixed some other way.</span>
+                    <span v-else>Its checks pass on this tool.</span>
                 </div>
                 <div v-if="state.detail" class="small text-muted">{{ state.detail }}</div>
             </div>

@@ -195,7 +195,7 @@ onMounted(async () => {
                         {{ reason }}
                     </div>
                     <span v-if="item.state.checks === 'passed'" data-description="tool-patches-checks-passed">
-                        passed
+                        {{ item.state.state === "mismatch" ? "fixed some other way (checks pass)" : "passed" }}
                     </span>
                 </template>
             </GTable>

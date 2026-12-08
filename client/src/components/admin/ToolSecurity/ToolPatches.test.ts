@@ -92,11 +92,13 @@ describe("ToolPatches", () => {
                 ],
             }),
             assessment({ tool_id: "cleaned", patches: [{ ...patchState("applied"), checks: "passed" }] }),
+            assessment({ tool_id: "fixed_otherwise", patches: [{ ...patchState("mismatch"), checks: "passed" }] }),
         ];
         const { wrapper } = await mountPatches(overviewFor("off"), {}, PATCH_FILE, tools);
         const rows = wrapper.findAll("#g-table-tool-patches-tools tbody tr");
         expect(rows.map((row) => row.find('[data-badge-type="patch"]').attributes("data-badge-value"))).toEqual([
             "exposed",
+            "mismatch",
             "mismatch",
             "applied",
             "applied",
@@ -107,9 +109,11 @@ describe("ToolPatches", () => {
         );
         const passing = rows.filter((row) => row.find('[data-description="tool-patches-checks-passed"]').exists());
         expect(passing.map((row) => row.find('[data-description="tool-patches-checks-passed"]').text())).toEqual([
+            "fixed some other way (checks pass)",
             "passed",
         ]);
-        expect(passing[0]!.text()).toContain("cleaned 1.0");
+        expect(passing[0]!.text()).toContain("fixed_otherwise 1.0");
+        expect(passing[1]!.text()).toContain("cleaned 1.0");
         await wrapper.find('[data-filter="state"]').setValue("exposed");
         expect(wrapper.findAll("#g-table-tool-patches-tools tbody tr")).toHaveLength(1);
     });

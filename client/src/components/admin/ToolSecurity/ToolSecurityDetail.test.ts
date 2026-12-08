@@ -88,6 +88,14 @@ describe("ToolSecurityDetail", () => {
         );
     });
 
+    it("says a mismatch whose checks pass was fixed some other way", async () => {
+        const mismatch = { ...patchState("mismatch"), checks: "passed" } as const;
+        const { wrapper } = await mountDetail(assessment({ tool_id: "fixed_otherwise", patches: [mismatch] }));
+        expect(wrapper.find('[data-description="tool-security-patch-checks"]').text()).toBe(
+            "Its checks pass on this tool: fixed some other way.",
+        );
+    });
+
     it("asks for the tool by query, guid and version included, and for the catalogs without counts", async () => {
         const { queries, overviews } = await mountDetail(assessment({ tool_id: GUID }), {
             toolId: GUID,
