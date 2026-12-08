@@ -1,6 +1,6 @@
 import { createTestingPinia } from "@pinia/testing";
 import { getLocalVue, withPlugins } from "@tests/vitest/helpers";
-import { mount } from "@vue/test-utils";
+import { mount, type VueWrapper } from "@vue/test-utils";
 import flushPromises from "flush-promises";
 import { setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,10 +10,23 @@ import { useServerMock } from "@/api/client/__mocks__";
 
 import SampleSheetWizard from "./SampleSheetWizard.vue";
 
-vi.mock("@/stores/historyStore", async () => {
-    const { ref } = await import("vue");
-    return { useHistoryStore: () => ({ currentHistoryId: ref("history-1") }) };
-});
+vi.mock("./sheet/SampleSheetGrid.vue", () => ({
+    default: {
+        name: "SampleSheetGrid",
+        props: ["initialElements"],
+        emits: ["on-fetch-target", "on-collection-create-payload"],
+        setup(_props: unknown, { emit }: SetupContext) {
+            return () =>
+                h("div", [
+                    h("button", { class: "grid-import", onClick: () => emit("on-fetch-target", FETCH_TARGET) }),
+                    h("button", {
+                        class: "grid-create",
+                        onClick: () => emit("on-collection-create-payload", { name: "my sheet" }),
+                    }),
+                ]);
+        },
+    },
+}));
 
 const localVue = getLocalVue(true);
 
@@ -24,25 +37,22 @@ const FETCH_TARGET = {
     elements: [{ src: "url", url: "https://example.org/sample1.fastq", name: "sample1" }],
 };
 
+const BASE = "https://zenodo.org/records/13987631/files";
+const SAMPLES = ["SRR5085167", "SRR5085168", "SRR5085169", "SRR5085170"];
+
+function forwardUri(sample: string) {
+    return `${BASE}/${sample}_forward.fastqsanger.gz`;
+}
+
+function reverseUri(sample: string) {
+    return `${BASE}/${sample}_reverse.fastqsanger.gz`;
+}
+
 const PasteDataStub = {
     emits: ["onChange"],
     setup(_props: unknown, { emit }: SetupContext) {
         onMounted(() => emit("onChange", [["https://example.org/sample1.fastq"]]));
         return () => h("div");
-    },
-};
-
-const SampleSheetGridStub = {
-    emits: ["on-fetch-target", "on-collection-create-payload"],
-    setup(_props: unknown, { emit }: SetupContext) {
-        return () =>
-            h("div", [
-                h("button", { class: "grid-import", onClick: () => emit("on-fetch-target", FETCH_TARGET) }),
-                h("button", {
-                    class: "grid-create",
-                    onClick: () => emit("on-collection-create-payload", { name: "my sheet" }),
-                }),
-            ]);
     },
 };
 
@@ -69,26 +79,53 @@ function serveFetchJobs(...jobStates: string[]) {
     );
 }
 
-async function mountAtFillGrid() {
-    const pinia = createTestingPinia({ createSpy: vi.fn, stubActions: false });
+function mountWizard(collectionType: string, stubs = {}) {
+    const pinia = createTestingPinia({
+        createSpy: vi.fn,
+        stubActions: false,
+        initialState: {
+            historyStore: {
+                storedCurrentHistoryId: "history-1",
+                storedHistories: { "history-1": { id: "history-1" } },
+            },
+        },
+    });
     setActivePinia(pinia);
-    const wrapper = mount(SampleSheetWizard as object, {
+    return mount(SampleSheetWizard as object, {
         props: {
-            collectionType: "sample_sheet",
+            collectionType,
             fileSourcesConfigured: false,
             extendedCollectionType: { columnDefinitions: [] },
         },
-        global: {
-            ...withPlugins(localVue, pinia),
-            stubs: { PasteData: PasteDataStub, SampleSheetGrid: SampleSheetGridStub },
-        },
+        global: { ...withPlugins(localVue, pinia), stubs },
     });
+}
+
+async function mountAtFillGrid() {
+    const wrapper = mountWizard("sample_sheet", { PasteData: PasteDataStub });
     await wrapper.find('[data-import-source-from="pasted_table"]').trigger("click");
     await wrapper.find(".go-next-btn").trigger("click");
     await flushPromises();
     await wrapper.find(".go-next-btn").trigger("click");
     await flushPromises();
     return wrapper;
+}
+
+async function clickNext(wrapper: VueWrapper) {
+    await wrapper.find(".go-next-btn").trigger("click");
+}
+
+async function pasteTable(wrapper: VueWrapper, content: string) {
+    await wrapper.find("[data-import-source-from='pasted_table']").trigger("click");
+    await clickNext(wrapper);
+    await wrapper.find(".paste-data textarea").setValue(content);
+    await clickNext(wrapper);
+}
+
+function gridInitialElements(wrapper: VueWrapper) {
+    const grid = wrapper.findComponent({ name: "SampleSheetGrid" });
+    expect(grid.exists()).toBe(true);
+    return grid.props("initialElements");
 }
 
 describe("SampleSheetWizard", () => {
@@ -200,5 +237,34 @@ describe("SampleSheetWizard", () => {
 
         expect(wrapper.find('[data-description="collection created"]').exists()).toBe(true);
         expect(wrapper.text()).not.toContain("Failed to create sample sheet collection");
+    });
+
+    it("fills the sheet with pairs found by custom auto-pairing filters", async () => {
+        const wrapper = mountWizard("sample_sheet:paired");
+        const uris = SAMPLES.flatMap((sample) => [forwardUri(sample), reverseUri(sample)]);
+        await pasteTable(wrapper, uris.join("\n"));
+
+        expect(wrapper.find("[data-description='auto pairing']").exists()).toBe(true);
+        const filterInputs = wrapper.findAll("[data-description='auto pairing'] input");
+        await filterInputs[0]!.setValue("_forward");
+        await filterInputs[1]!.setValue("_reverse");
+        expect(wrapper.find(".summary-text").text()).toContain("Auto-matched 4 pair(s)");
+        await clickNext(wrapper);
+
+        expect(gridInitialElements(wrapper)).toEqual(
+            SAMPLES.map((sample) => [forwardUri(sample), reverseUri(sample), sample]),
+        );
+
+        await wrapper.find(".go-back-btn").trigger("click");
+        expect(wrapper.find("[data-description='auto pairing']").exists()).toBe(true);
+        expect(wrapper.find(".summary-text").text()).toContain("Auto-matched 4 pair(s)");
+    });
+
+    it("fills the sheet with a pasted two-column table as is", async () => {
+        const wrapper = mountWizard("sample_sheet:paired");
+        const rows = SAMPLES.map((sample) => `${forwardUri(sample)}\t${reverseUri(sample)}`);
+        await pasteTable(wrapper, rows.join("\n"));
+
+        expect(gridInitialElements(wrapper)).toEqual(SAMPLES.map((sample) => [forwardUri(sample), reverseUri(sample)]));
     });
 });

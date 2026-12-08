@@ -5,7 +5,7 @@ import { createTestingPinia } from "@pinia/testing";
 import { getFakeHistorySummary } from "@tests/test-data";
 import { dispatchEvent, emittedArg, getLocalVue, nth } from "@tests/vitest/helpers";
 import { mount } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { h, type SetupContext } from "vue";
 
 import type { SampleSheetColumnDefinition } from "@/api";
@@ -16,6 +16,7 @@ import { type EventData, useEventStore } from "@/stores/eventStore";
 import { useHistoryStore } from "@/stores/historyStore";
 
 import MountTarget from "./FormData.vue";
+import FormDataSampleSheetSummary from "./FormDataSampleSheetSummary.vue";
 
 vi.mock("@/composables/filter");
 
@@ -1264,5 +1265,43 @@ describe("FormData batch hint", () => {
         });
         await wrapper.vm.$nextTick();
         expect(batchInfoText(wrapper)).toMatch(MAPPED_OVER);
+    });
+});
+
+describe("FormData sample sheet column summary", () => {
+    beforeEach(() => {
+        server.use(
+            http.get("/api/dataset_collections/{hdca_id}", ({ response }) => {
+                return response(200).json({} as never);
+            }),
+        );
+    });
+
+    const sampleSheetOption = { id: "hdca1", hid: 1, name: "samples", src: "hdca", tags: [] };
+
+    function summaryFor(collectionTypes: string[], value: Record<string, unknown>) {
+        const wrapper = createTarget({
+            value: { values: [value] },
+            options: { hdca: [{ ...sampleSheetOption, map_over_type: value.map_over_type }] },
+            type: "data_collection",
+            collectionTypes,
+        });
+        return wrapper.findComponent(FormDataSampleSheetSummary);
+    }
+
+    it("summarizes a sample sheet selected for a sample sheet input", () => {
+        const summary = summaryFor(["sample_sheet:paired"], { id: "hdca1", src: "hdca" });
+        expect(summary.exists()).toBe(true);
+        expect(summary.props("collectionId")).toBe("hdca1");
+    });
+
+    it("leaves out a collection mapped over a sample sheet input", () => {
+        const summary = summaryFor(["sample_sheet"], { id: "hdca1", src: "hdca", map_over_type: "list" });
+        expect(summary.exists()).toBe(false);
+    });
+
+    it("leaves out collections selected for other inputs", () => {
+        const summary = summaryFor(["list:paired"], { id: "hdca1", src: "hdca" });
+        expect(summary.exists()).toBe(false);
     });
 });
