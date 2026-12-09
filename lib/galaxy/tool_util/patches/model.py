@@ -14,6 +14,7 @@ Because Galaxy ignores metadata it doesn't know, a new field that changes whethe
 
 import posixpath
 import re
+from dataclasses import dataclass
 from typing import (
     Any,
     ClassVar,
@@ -150,23 +151,44 @@ def _unique(names: List[str]) -> List[str]:
     return list(dict.fromkeys(names))
 
 
-def _check_selector(path: str, *, element_op: bool) -> None:
-    problems = selector_problems(path, element_op=element_op)
+class _Problems(ValueError):
+    """Every rule a validator found broken, in the order it checks them.
+
+    Its text is the first message, so a ``ValidationError`` (and the line load logs) reads as when the validator
+    stopped at the first broken rule; ``validate_patch_data`` reads all of them from the error's context.
+    """
+
+    def __init__(self, messages: List[str]) -> None:
+        super().__init__(messages[0])
+        self.messages = messages
+
+    def __reduce__(self) -> Tuple[Any, ...]:
+        return (type(self), (self.messages,))
+
+
+def _raise_problems(problems: List[str]) -> None:
     if problems:
-        raise ValueError(problems[0])
+        raise _Problems(problems)
 
 
-def _check_fragment(text: str, field: str) -> None:
+def _check_selector(path: str, *, element_op: bool) -> None:
+    _raise_problems(selector_problems(path, element_op=element_op))
+
+
+def _fragment_problems(text: str, field: str) -> List[str]:
+    """The fragment rules; none past the first when ``text`` doesn't parse."""
     try:
         fragment = parse_fragment(text)
     except etree.XMLSyntaxError as e:
-        raise ValueError(f"{field} is not an XML fragment: {e}")
+        return [f"{field} is not an XML fragment: {e}"]
+    problems = []
     if fragment_has_doctype(fragment):
-        raise ValueError(f"{field} may not hold a DOCTYPE or entity declarations")
+        problems.append(f"{field} may not hold a DOCTYPE or entity declarations")
     if fragment_has_entity_reference(fragment):
-        raise ValueError(f"{field} may not hold an entity reference")
+        problems.append(f"{field} may not hold an entity reference")
     if fragment.tag == "tool":
-        raise ValueError(f"{field} may not be a <tool> element")
+        problems.append(f"{field} may not be a <tool> element")
+    return problems
 
 
 class _FileModel(BaseModel):
@@ -338,9 +360,10 @@ class ReplaceText(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _check_selector(self.path, element_op=False)
+        problems = selector_problems(self.path)
         if self.old == self.new:
-            raise ValueError("old and new are equal")
+            problems.append("old and new are equal")
+        _raise_problems(problems)
         return self
 
 
@@ -360,11 +383,13 @@ class ReplaceElement(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _check_selector(self.path, element_op=True)
-        _check_fragment(self.old, "old")
-        _check_fragment(self.new, "new")
-        if canon_fragment(self.old) == canon_fragment(self.new):
-            raise ValueError("old and new are equal")
+        problems = selector_problems(self.path, element_op=True)
+        fragment_problems = _fragment_problems(self.old, "old") + _fragment_problems(self.new, "new")
+        problems += fragment_problems
+        # compared only as fragments the rules accept
+        if not fragment_problems and canon_fragment(self.old) == canon_fragment(self.new):
+            problems.append("old and new are equal")
+        _raise_problems(problems)
         return self
 
 
@@ -384,17 +409,19 @@ class AddElement(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _check_selector(self.parent, element_op=False)
-        _check_fragment(self.new, "new")
+        problems = selector_problems(self.parent) + _fragment_problems(self.new, "new")
         if self.position not in ("first", "last"):
             not_a_position = f"position must be first, last, before:<path> or after:<path>, not {self.position!r}"
             if not _POSITION_CHILD.fullmatch(self.position):
-                raise ValueError(not_a_position)
-            child = self.position.partition(":")[2]
-            # the child is a selector like any other (with its messages), and the tool root has no siblings
-            _check_selector(child, element_op=False)
-            if selects_root(child):
-                raise ValueError(not_a_position)
+                problems.append(not_a_position)
+            else:
+                # the child is a selector like any other (with its messages), and the tool root has no siblings
+                child = self.position.partition(":")[2]
+                child_problems = selector_problems(child)
+                problems += child_problems
+                if not child_problems and selects_root(child):
+                    problems.append(not_a_position)
+        _raise_problems(problems)
         return self
 
 
@@ -413,8 +440,7 @@ class RemoveElement(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _check_selector(self.path, element_op=True)
-        _check_fragment(self.old, "old")
+        _raise_problems(selector_problems(self.path, element_op=True) + _fragment_problems(self.old, "old"))
         return self
 
 
@@ -514,26 +540,29 @@ class ScriptGuard(_FileModel):
         return path
 
 
-def _check_check_path(path: str) -> None:
+def _check_path_problems(path: str) -> List[str]:
     if not path:
-        raise ValueError("path must be non-empty (an ops selector such as command)")
-    _check_selector(path, element_op=False)
+        return ["path must be non-empty (an ops selector such as command)"]
+    return selector_problems(path)
 
 
-def _check_pattern_path(path: str, within: Optional[str] = None) -> None:
+def _pattern_path_problems(path: str, within: Optional[str] = None) -> List[str]:
     """A check searches each selected element's own text, and the tool root's is only the white space before its
     first child: a pattern needs an element below it. Under ``within``, ``path`` starts from each within element:
     ``.`` reads that element's text, and ``..`` under ``inputs`` the root's."""
     if selects_root(path, within):
         on = repr(path) if within is None else f"{path!r} within {within!r}"
-        raise ValueError(f"a pattern needs a path below the tool root, not {on}")
+        return [f"a pattern needs a path below the tool root, not {on}"]
+    return []
 
 
-def _compile_pattern(pattern: str) -> Pattern[str]:
+def _compile_pattern(pattern: str, problems: List[str]) -> Optional[Pattern[str]]:
+    """``pattern`` compiled; None, with why appended to ``problems``, when it doesn't compile."""
     try:
         return re.compile(pattern)
     except (re.error, OverflowError, RecursionError) as e:
-        raise ValueError(f"pattern {pattern!r} doesn't compile: {e}")
+        problems.append(f"pattern {pattern!r} doesn't compile: {e}")
+        return None
 
 
 class AbsentCheck(_FileModel):
@@ -553,10 +582,13 @@ class AbsentCheck(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _check_check_path(self.path)
+        problems = _check_path_problems(self.path)
         if self.pattern is not None:
-            _check_pattern_path(self.path)
-            self._compiled = _compile_pattern(self.pattern)
+            # where the pattern reads, once the path reads
+            if not problems:
+                problems += _pattern_path_problems(self.path)
+            self._compiled = _compile_pattern(self.pattern, problems)
+        _raise_problems(problems)
         return self
 
 
@@ -582,12 +614,14 @@ class PresentCheck(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.within is not None:
-            _check_selector(self.within, element_op=False)
-        _check_check_path(self.path)
+        problems = selector_problems(self.within) if self.within is not None else []
+        problems += _check_path_problems(self.path)
         if self.pattern is not None:
-            _check_pattern_path(self.path, self.within)
-            self._compiled = _compile_pattern(self.pattern)
+            # where the pattern reads, once within and the path read
+            if not problems:
+                problems += _pattern_path_problems(self.path, self.within)
+            self._compiled = _compile_pattern(self.pattern, problems)
+        _raise_problems(problems)
         return self
 
 
@@ -694,44 +728,57 @@ class PatchFile(_MetadataFile):
 
     @model_validator(mode="after")
     def _check_rules(self) -> Self:
+        """The rules tying the file's fields together. They run once every field validates, so a file with an invalid
+        field reports its field errors only."""
+        problems: List[str] = []
         ops = self.ops or []
         if not ops and self.advisory is None:
-            raise ValueError("a patch file needs ops, an advisory or both")
+            problems.append("a patch file needs ops, an advisory or both")
+        # the rules below that read an op's kind run only when every op has one
+        kinds_known = True
         if self.kind == "mixed":
             if any(op.kind is None for op in ops):
-                raise ValueError("every op in a mixed file needs kind")
+                problems.append("every op in a mixed file needs kind")
+                kinds_known = False
             if self.advisory is not None and self.advisory.kind is None:
-                raise ValueError("the advisory in a mixed file needs kind")
-            if len({self.op_kind(op) for op in ops}) < 2:
-                raise ValueError("a mixed file needs ops of at least two kinds")
+                problems.append("the advisory in a mixed file needs kind")
+            if kinds_known and len({self.op_kind(op) for op in ops}) < 2:
+                problems.append("a mixed file needs ops of at least two kinds")
         elif any(op.kind not in (None, self.kind) for op in ops):
-            raise ValueError(f"op kind must equal the file kind {self.kind!r}")
+            problems.append(f"op kind must equal the file kind {self.kind!r}")
+        if kinds_known:
+            problems += self._op_kind_problems(ops)
+        if ops:
+            problems += self._ops_fields_problems(kinds_known)
+        else:
+            carried = sorted(_OPS_ONLY_FIELDS & self.model_fields_set)
+            if carried:
+                problems.append(f"an advisory-only file can't carry {carried}")
+        _raise_problems(problems)
+        return self
+
+    def _op_kind_problems(self, ops: List[PatchOp]) -> List[str]:
+        problems = []
         for i, op in enumerate(ops):
             if self.op_kind(op) != COMPAT and op.needed_from is not None:
-                raise ValueError(f"op {i}: only compat ops have needed_from")
+                problems.append(f"op {i}: only compat ops have needed_from")
             if self.op_kind(op) == COMPAT and self.op_needed_from(op) is None:
-                raise ValueError(f"op {i}: compat ops need needed_from (on the op or the file)")
+                problems.append(f"op {i}: compat ops need needed_from (on the op or the file)")
             if self.op_kind(op) == PYTHON2TO3:
                 body = op.body
                 if not isinstance(body, ReplaceText) or not re.fullmatch(PYTHON2TO3_PATH, body.path):
-                    raise ValueError(
+                    problems.append(
                         f"op {i}: python2to3 ops are replace_text on command or configfiles/configfile[@name='...']"
                     )
         if self.checks is not None and not self.ops_of_kind(SECURITY):
-            raise ValueError(
+            problems.append(
                 "checks are only for a security file with ops or a mixed file with security ops,"
                 f" not {self._checkless_kind()}"
             )
         has_compat = bool(self.ops_of_kind(COMPAT))
         if self.needed_from is not None and not has_compat:
-            raise ValueError("needed_from is only for files with compat ops")
-        if ops:
-            self._check_ops_fields()
-        else:
-            carried = sorted(_OPS_ONLY_FIELDS & self.model_fields_set)
-            if carried:
-                raise ValueError(f"an advisory-only file can't carry {carried}")
-        return self
+            problems.append("needed_from is only for files with compat ops")
+        return problems
 
     def _checkless_kind(self) -> str:
         if self.kind == SECURITY:
@@ -740,19 +787,23 @@ class PatchFile(_MetadataFile):
             return "a mixed file without security ops"
         return f"a {self.kind} file"
 
-    def _check_ops_fields(self) -> None:
+    def _ops_fields_problems(self, kinds_known: bool) -> List[str]:
+        problems = []
         if self.reproducibility is None:
-            raise ValueError("reproducibility is required with ops")
+            problems.append("reproducibility is required with ops")
         if not (self.reproducibility_doc or "").strip():
-            raise ValueError("reproducibility_doc is required with ops")
-        if not self.ops_of_kind(SECURITY) and self.reproducibility != "identical":
+            problems.append("reproducibility_doc is required with ops")
+        if not kinds_known:
+            return problems
+        if self.reproducibility is not None and not self.ops_of_kind(SECURITY) and self.reproducibility != "identical":
             what = "a mixed file without security ops" if self.kind == "mixed" else f"{self.kind} ops"
-            raise ValueError(f"{what} must be reproducibility: identical")
+            problems.append(f"{what} must be reproducibility: identical")
         if self.kind == "mixed" and any(op_touches_requirements(op.body) for op in self.ops_of_kind(COMPAT)):
-            raise ValueError("compat ops in a mixed file can't touch requirements")
+            problems.append("compat ops in a mixed file can't touch requirements")
         touches = any(op_touches_requirements(op.body) for op in self.policy_ops())
         if touches != self.changes_requirements:
-            raise ValueError(f"changes_requirements must be {touches} for these ops")
+            problems.append(f"changes_requirements must be {touches} for these ops")
+        return problems
 
 
 _CHECK_LIST: TypeAdapter[List[PatchCheck]] = TypeAdapter(Annotated[List[PatchCheck], Field(min_length=1)])
@@ -779,6 +830,81 @@ def standalone_checks(data: Any) -> Optional[List[PatchCheck]]:
         return _CHECK_LIST.validate_python(data["checks"])
     except ValidationError:
         return None
+
+
+# --- validation as data, for a collection's own tools ---
+
+
+@dataclass(frozen=True)
+class PatchProblem:
+    """One problem that makes a patch file invalid.
+
+    ``location`` is where in the file, a dotted path as Galaxy writes them (``ops[0].replace_text``,
+    ``checks[1].present.within``, ``advisory.expanded_sha256``), and '' for the file as a whole: a YAML error, or
+    a rule tying its fields together. ``message`` is the text Galaxy's load-time validation gives.
+    """
+
+    location: str
+    message: str
+
+
+@dataclass(frozen=True)
+class PatchValidation:
+    """The outcome of validating one patch file as Galaxy does at load, without logging anything."""
+
+    # the parsed YAML; None when it doesn't parse
+    data: Any
+    # the validated file; None when Galaxy would refuse it at load
+    patch: Optional[PatchFile]
+    # every problem found, in the order validation checks them; empty when ``patch`` is set
+    problems: List[PatchProblem]
+    # the error as Galaxy's load log writes it (``... is invalid, skipped: <error>``); None when ``patch`` is set
+    error: Optional[str]
+
+    @property
+    def ignored(self) -> List[str]:
+        """What the valid file holds that this Galaxy doesn't know (``PatchFile.ignored``); empty when invalid."""
+        return self.patch.ignored if self.patch is not None else []
+
+    @property
+    def dropped(self) -> List[str]:
+        """Metadata left out of the valid file because it failed validation (``PatchFile.dropped``); empty when
+        invalid."""
+        return self.patch.dropped if self.patch is not None else []
+
+
+def _validation_problems(error: ValidationError) -> List[PatchProblem]:
+    """Every problem a ``PatchFile`` validation error holds, at each error's location.
+
+    pydantic reports every field's errors together. A validator checking several rules reports all those it finds
+    broken in one error, whose text is the first of them; this expands them into one problem each. The rules tying
+    a file's fields together run only once every field validates, as at load.
+    """
+    problems: List[PatchProblem] = []
+    for e in error.errors():
+        location = _dotted(e["loc"])
+        cause = e.get("ctx", {}).get("error")
+        if isinstance(cause, _Problems):
+            problems.extend(PatchProblem(location, message) for message in cause.messages)
+        elif e["type"] == "value_error" and isinstance(cause, ValueError):
+            problems.append(PatchProblem(location, str(cause)))
+        else:
+            problems.append(PatchProblem(location, e["msg"]))
+    return problems
+
+
+def validate_patch_data(data: Any) -> PatchValidation:
+    """Validate one patch file's parsed YAML (``parse_patch_yaml``) as Galaxy does at load, returning every problem.
+
+    Needs no collection and logs nothing. The rules only a collection can check (``expanded_sha256_problem``,
+    ``script_sha256_problem``) aren't run: ``validate_patch_bytes`` runs them too.
+    """
+    try:
+        patch = PatchFile.model_validate(data)
+    except ValueError as e:
+        problems = _validation_problems(e) if isinstance(e, ValidationError) else [PatchProblem("", str(e))]
+        return PatchValidation(data=data, patch=None, problems=problems, error=str(e))
+    return PatchValidation(data=data, patch=patch, problems=[], error=None)
 
 
 class CodeEntry(_MetadataModel):

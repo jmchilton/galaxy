@@ -1,13 +1,31 @@
 """Tests for the public tooling API of galaxy.tool_util.patches: what a patch collection's own tools read."""
 
+import logging
+from pathlib import Path
 from typing import (
+    Any,
+    Dict,
     List,
     Optional,
+    Tuple,
+    Union,
 )
 
 import pytest
+import yaml
+from pydantic import ValidationError
 
-from galaxy.tool_util.patches import selector_problems
+from galaxy.tool_util.patches import (
+    expanded_sha256_problem,
+    parse_patch_yaml,
+    PatchCollection,
+    PatchFile,
+    PatchProblem,
+    script_sha256_problem,
+    selector_problems,
+    validate_patch_bytes,
+    validate_patch_data,
+)
 from galaxy.tool_util.patches.model import _check_selector
 from galaxy.tool_util.patches.xmlutil import (
     invalid_selector_attributes,
@@ -19,9 +37,21 @@ from galaxy.tool_util.patches.xmlutil import (
     selects_root,
     targets_root_identity,
 )
+from galaxy.tool_util.unittest_utils.tool_patches import write_collection
 from .test_tool_patches import (
+    ABSENT_BODY,
+    ADVISORY,
+    FRAGMENTS_WITH_A_DOCTYPE,
+    GUARD_FIXTURES,
+    INVALID_PATCH_FILES,
     NOT_EQUAL,
     NOT_EQUAL_SELECTOR,
+    PRESENT_BODY,
+    QUOTE_LABEL,
+    root_selector_docs,
+    SCRIPT_GUARD,
+    security_doc,
+    selector_docs,
     SELECTORS_BELOW_THE_ROOT,
     SELECTORS_OF_THE_ROOT,
     SELECTORS_PYTHON_MAY_NOT_TOKENIZE,
@@ -30,6 +60,8 @@ from .test_tool_patches import (
     SELECTORS_WITH_AN_ATTRIBUTE_LXML_REJECTS,
     SELECTORS_WITH_WHITESPACE_OUTSIDE_QUOTES,
     SPACED_NOT_EQUAL_SELECTOR,
+    text_op,
+    VALID_PATCH_FILES,
     VALID_SELECTORS,
 )
 
@@ -162,3 +194,271 @@ def test_selector_problems_lists_every_problem(selector: str, element_op: bool, 
 def test_selector_problems_reads_a_selector_as_not_an_element_op_by_default() -> None:
     assert selector_problems(".") == []
     assert selector_problems(".", element_op=True) == ["selector '.' targets the tool root"]
+
+
+# --- validation of one file, as data ---
+
+PatchContent = Union[str, Dict[str, Any]]
+LOG_PREFIX = "tool patches: test-patches: "
+
+
+def content_bytes(doc: PatchContent) -> bytes:
+    return (doc if isinstance(doc, str) else yaml.safe_dump(doc)).encode("utf-8")
+
+
+def load_logs(tmp_path: Path, rel: str, doc: PatchContent, caplog: pytest.LogCaptureFixture) -> List[str]:
+    """What a collection logs at ERROR when it loads ``doc`` at ``patches/<rel>``."""
+    collection = PatchCollection(str(write_collection(tmp_path / "c", {rel: content_bytes(doc).decode("utf-8")})))
+    caplog.clear()
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        collection.load(f"patches/{rel}")
+    return [r.getMessage() for r in caplog.records]
+
+
+def invalid_file_cases() -> List[Any]:
+    """The invalid files the engine tests use, by where they are refused."""
+    cases = [pytest.param(p.values[0], id=f"file_{p.id}") for p in INVALID_PATCH_FILES]
+    selectors = [
+        *SELECTORS_WITH_WHITESPACE_OUTSIDE_QUOTES,
+        *SELECTORS_WITH_A_NAMESPACED_NAME,
+        *SELECTORS_PYTHON_MAY_NOT_TOKENIZE,
+        *(selector for selector, _ in SELECTORS_WITH_A_TAG_LXML_REJECTS),
+        *(selector for selector, _ in SELECTORS_WITH_AN_ATTRIBUTE_LXML_REJECTS),
+        NOT_EQUAL_SELECTOR,
+    ]
+    for i, selector in enumerate(selectors):
+        cases += [pytest.param(doc, id=f"selector{i}_{where}") for where, doc in selector_docs(selector).items()]
+    for i, selector in enumerate(SELECTORS_OF_THE_ROOT):
+        cases += [pytest.param(doc, id=f"root{i}_{where}") for where, (doc, _) in root_selector_docs(selector).items()]
+    cases += [
+        pytest.param(
+            security_doc({"remove_element": {"path": "help", "old": f.values[0], "occurrences": 1}}),
+            id=f"doctype_{f.id}",
+        )
+        for f in FRAGMENTS_WITH_A_DOCTYPE
+    ]
+    cases += [
+        pytest.param("format_version: [1\n", id="yaml_error"),
+        pytest.param("format_version: 1\nkind: security\nkind: compat\n", id="duplicate_key"),
+        pytest.param("format_version: 1\nkind: security\nwhen: 2026-02-30\n", id="yaml_value_error"),
+        pytest.param("", id="empty"),
+        pytest.param("- a\n", id="not_a_mapping"),
+        pytest.param(security_doc(QUOTE_LABEL, advisory={**ADVISORY, "expanded_sha256": "0" * 64}), id="expanded"),
+        pytest.param(
+            yaml.safe_dump(security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD)).replace(
+                "script_sha256:", '"script\\x5fsha256":'
+            ),
+            id="script_sha256_not_plain",
+        ),
+    ]
+    return cases
+
+
+@pytest.mark.parametrize("doc", invalid_file_cases())
+def test_validation_gives_the_error_load_logs(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, doc: PatchContent
+) -> None:
+    rel = "_local/patch_probe/1.0.yml"
+    validation = validate_patch_bytes(content_bytes(doc), override=False)
+    assert validation.patch is None
+    assert validation.problems
+    assert validation.error is not None
+    assert load_logs(tmp_path, rel, doc, caplog) == [
+        f"{LOG_PREFIX}patches/{rel} is invalid, skipped: {validation.error}"
+    ]
+    assert validation.problems[0].message in validation.error
+
+
+@pytest.mark.parametrize("doc", [pytest.param(p.values[0], id=p.id) for p in VALID_PATCH_FILES])
+def test_valid_files_have_no_problems(doc: Dict[str, Any]) -> None:
+    validation = validate_patch_bytes(content_bytes(doc), override=False)
+    assert validation.patch is not None
+    assert (validation.problems, validation.error) == ([], None)
+    assert validation.data == doc
+
+
+def galaxy_fixture_files() -> List[Tuple[Path, str]]:
+    return sorted(
+        (collection, str(path.relative_to(collection)))
+        for collection in GUARD_FIXTURES.iterdir()
+        for path in (collection / "patches").rglob("*.yml")
+    )
+
+
+@pytest.mark.parametrize("collection,rel", galaxy_fixture_files(), ids=lambda v: str(v))
+def test_galaxy_fixture_files_validate_as_they_load(collection: Path, rel: str) -> None:
+    loaded = PatchCollection(str(collection)).load(rel)
+    validation = validate_patch_bytes((collection / rel).read_bytes(), override=Path(rel).name.startswith("@"))
+    assert loaded is not None and validation.patch == loaded.patch
+    assert validation.problems == []
+
+
+def problems_of(doc: PatchContent, override: bool = False) -> List[Tuple[str, str]]:
+    return [(p.location, p.message) for p in validate_patch_bytes(content_bytes(doc), override=override).problems]
+
+
+REPLACE_ROOT_WITH_BAD_FRAGMENTS = {
+    "replace_element": {
+        "path": "./.",
+        "old": "<help>",
+        "new": "<!DOCTYPE help><help/>",
+        "occurrences": 1,
+    }
+}
+
+
+def test_every_problem_of_one_op_is_reported() -> None:
+    problems = problems_of(security_doc(REPLACE_ROOT_WITH_BAD_FRAGMENTS))
+    assert [location for location, _ in problems] == ["ops[0].replace_element"] * 3
+    assert problems[0][1] == "selector './.' targets the tool root"
+    assert problems[1][1].startswith("old is not an XML fragment: ")
+    assert problems[2][1] == "new may not hold a DOCTYPE or entity declarations"
+
+
+def test_the_first_problem_is_the_validation_error() -> None:
+    doc = security_doc(REPLACE_ROOT_WITH_BAD_FRAGMENTS)
+    with pytest.raises(ValidationError) as e:
+        PatchFile.model_validate(doc)
+    # one error, reading as the first rule broken; the others are only in the API
+    assert e.value.error_count() == 1
+    assert "selector './.' targets the tool root" in str(e.value)
+    assert "DOCTYPE" not in str(e.value)
+    assert validate_patch_data(doc).error == str(e.value)
+
+
+def test_problems_across_ops_keep_their_location() -> None:
+    doc = security_doc(
+        text_op("a", "a", path="inputs/9x/1y"),
+        QUOTE_LABEL,
+        {"remove_element": {"path": "command[", "old": "<command/>", "occurrences": 1}},
+        {"add_element": {"parent": "inputs", "new": "<tool/>", "position": "after:param[@1x]", "occurrences": 1}},
+    )
+    assert problems_of(doc) == [
+        ("ops[0].replace_text", "invalid tag name '9x' in selector 'inputs/9x/1y'"),
+        ("ops[0].replace_text", "invalid tag name '1y' in selector 'inputs/9x/1y'"),
+        ("ops[0].replace_text", "old and new are equal"),
+        ("ops[2].remove_element", "invalid selector 'command['"),
+        ("ops[3].add_element", "new may not be a <tool> element"),
+        ("ops[3].add_element", "invalid attribute name '1x' in selector 'param[@1x]'"),
+    ]
+
+
+def test_every_problem_of_a_check_is_reported() -> None:
+    doc = security_doc(
+        QUOTE_LABEL,
+        checks=[
+            {"absent": {"path": "", "pattern": "(", "reason": "r"}},
+            {"present": {**PRESENT_BODY, "within": "inputs/9x", "path": "{x", "pattern": "["}},
+            {"absent": {**ABSENT_BODY, "path": ".", "pattern": "("}},
+        ],
+    )
+    problems = problems_of(doc)
+    locations = ["checks[0].absent"] * 2 + ["checks[1].present"] * 4 + ["checks[2].absent"] * 2
+    assert [location for location, _ in problems] == locations
+    messages = [message for _, message in problems]
+    assert messages[0] == "path must be non-empty (an ops selector such as command)"
+    assert messages[1].startswith("pattern '(' doesn't compile: ")
+    assert messages[2:5] == [
+        "invalid tag name '9x' in selector 'inputs/9x'",
+        "namespaced name outside a quoted value in selector '{x'",
+        "invalid selector '{x'",
+    ]
+    assert messages[5].startswith("pattern '[' doesn't compile: ")
+    assert messages[6] == "a pattern needs a path below the tool root, not '.'"
+    assert messages[7].startswith("pattern '(' doesn't compile: ")
+
+
+def test_a_pattern_on_an_unreadable_path_reports_the_path_only() -> None:
+    # where a pattern reads is a question for a path that reads
+    assert problems_of(security_doc(QUOTE_LABEL, checks=[{"absent": {**ABSENT_BODY, "path": ""}}])) == [
+        ("checks[0].absent", "path must be non-empty (an ops selector such as command)")
+    ]
+
+
+def test_every_file_rule_broken_is_reported() -> None:
+    doc = security_doc(
+        QUOTE_LABEL,
+        {**QUOTE_LABEL, "needed_from": "26.1"},
+        reproducibility=None,
+        reproducibility_doc=" ",
+        needed_from="26.1",
+        changes_requirements=True,
+    )
+    assert problems_of(doc) == [
+        ("", "op 1: only compat ops have needed_from"),
+        ("", "needed_from is only for files with compat ops"),
+        ("", "reproducibility is required with ops"),
+        ("", "reproducibility_doc is required with ops"),
+        ("", "changes_requirements must be False for these ops"),
+    ]
+
+
+def test_ops_without_a_kind_in_a_mixed_file_stop_the_rules_reading_kinds() -> None:
+    doc = security_doc(QUOTE_LABEL, kind="mixed", advisory=ADVISORY, reproducibility=None)
+    assert problems_of(doc) == [
+        ("", "every op in a mixed file needs kind"),
+        ("", "the advisory in a mixed file needs kind"),
+        ("", "reproducibility is required with ops"),
+    ]
+
+
+def test_file_rules_wait_for_the_fields() -> None:
+    # pydantic reports every field's errors together; the file's rules run once the fields validate, as at load
+    doc = security_doc(
+        {"replace_text": {"path": 1, "old": "a", "new": "b", "occurrences": 1}}, text_op("a", "a"), needed_from="26.1"
+    )
+    assert problems_of(doc) == [
+        ("ops[0].replace_text.path", "Input should be a valid string"),
+        ("ops[1].replace_text", "old and new are equal"),
+    ]
+
+
+def test_yaml_errors_are_problems_of_the_whole_file() -> None:
+    validation = validate_patch_bytes(b"format_version: [1\n", override=False)
+    assert validation.data is None
+    assert [p.location for p in validation.problems] == [""]
+    assert validation.error == validation.problems[0].message
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_collection_rules_are_reported_together(override: bool) -> None:
+    content = yaml.safe_dump(
+        security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD, advisory={**ADVISORY, "expanded_sha256": "0" * 64})
+    ).replace("script_sha256:", '"script\\x5fsha256":')
+    plain_key = ("script_sha256", "script_sha256 must be written as a plain key")
+    expected = (
+        [plain_key]
+        if override
+        else [
+            ("advisory.expanded_sha256", "expanded_sha256 is only for per-changeset overrides"),
+            plain_key,
+        ]
+    )
+    validation = validate_patch_bytes(content.encode(), override=override)
+    assert [(p.location, p.message) for p in validation.problems] == expected
+    assert validation.error == expected[0][1]
+    # what is read from a file that fails to load
+    assert validation.data == parse_patch_yaml(content.encode())
+
+
+def test_collection_rules_on_their_own() -> None:
+    patch = PatchFile.model_validate(security_doc(QUOTE_LABEL, advisory={**ADVISORY, "expanded_sha256": "0" * 64}))
+    assert expanded_sha256_problem(patch, override=False) == "expanded_sha256 is only for per-changeset overrides"
+    assert expanded_sha256_problem(patch, override=True) is None
+    guarded = PatchFile.model_validate(security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD))
+    assert script_sha256_problem(guarded, b"script_sha256: ...") is None
+    assert script_sha256_problem(guarded, b"") == "script_sha256 must be written as a plain key"
+    assert script_sha256_problem(patch, b"") is None
+
+
+def test_validate_patch_data_needs_no_collection_and_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    doc = security_doc(QUOTE_LABEL, note="x", upstream=[{"repo": "x"}])
+    with caplog.at_level(logging.DEBUG):
+        validation = validate_patch_data(doc)
+        invalid = validate_patch_data(security_doc(text_op("a", "a")))
+    assert caplog.records == []
+    assert validation.patch is not None
+    assert validation.ignored == ["note"]
+    assert len(validation.dropped) == 1 and validation.dropped[0].startswith("upstream[0] dropped")
+    assert (invalid.ignored, invalid.dropped) == ([], [])
+    assert invalid.problems == [PatchProblem("ops[0].replace_text", "old and new are equal")]
