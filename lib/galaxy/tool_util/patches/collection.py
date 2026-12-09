@@ -40,11 +40,14 @@ from .model import (
 log = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
+# the directory of a collection holding its patch files
+PATCHES_DIR = "patches"
 PATCH_SUFFIX = ".yml"
 # a reserved name next to version files: a collection keeps its per-version exclusions there, not a patch
 EXCLUSIONS_SUFFIX = ".exclusions.yml"
 SCRIPT_GUARD_FIELD = b"script_sha256"
 REFUSED_LOCAL_PREFIXES = ("CONVERTER_", "__")
+_OVERRIDE_NAMES = "override names are @<12 or 40 hex digits>.yml"
 _OVERRIDE_NAME = re.compile(r"^@([0-9a-f]{12}|[0-9a-f]{40})\.yml$")
 # collection.yml keys Galaxy knows but doesn't read: the collection's own digest (Galaxy computes its own)
 _UNREAD_COLLECTION_KEYS = frozenset({"digest"})
@@ -60,6 +63,17 @@ class CollectionMetadata(BaseModel):
     name: StrictStr
     version: str
     format_version: StrictInt
+
+
+@dataclass(frozen=True)
+class SkippedPath:
+    """A path under a collection's ``patches`` directory that its walk doesn't index."""
+
+    # relative to the collection root, with "/" separators
+    path: str
+    reason: str
+    # True when the walk refuses it (and logs an error), False when it skips it as not a patch file
+    refused: bool
 
 
 @dataclass(frozen=True)
@@ -158,6 +172,66 @@ def _read_yaml(path: str) -> Any:
         return yaml.load(f, Loader=_UniqueKeyLoader)
 
 
+def _segment_problem(name: str) -> str | None:
+    """Why a directory or file name can't be a key segment; None when it can."""
+    return None if is_valid_segment(name) else f"{name!r} is not a key segment"
+
+
+def _local_tool_problem(tool_id: str) -> str | None:
+    """Why a local tool id is refused; None when it isn't."""
+    if tool_id.startswith(REFUSED_LOCAL_PREFIXES):
+        return "tool ids starting with CONVERTER_ or __ are reserved for Galaxy's internal tools"
+    return None
+
+
+def _not_a_version_file(name: str) -> str | None:
+    """Why a file beside a tool's version files is skipped, not read as one; None for a version file's name."""
+    if name.endswith(EXCLUSIONS_SUFFIX):
+        return "an exclusions file, not a patch file"
+    if not name.endswith(PATCH_SUFFIX):
+        return "not a patch file"
+    return None
+
+
+def _override_changeset(name: str) -> str | None:
+    """The changeset an override's file name is for; None when it isn't an override's name."""
+    match = _OVERRIDE_NAME.match(name)
+    return match.group(1) if match else None
+
+
+def key_for_path(rel: str) -> PatchKey | None:
+    """The key a collection's walk gives the patch file at ``rel``, a path relative to the collection root with "/"
+    separators: ``patches/<owner>/<repo>/<tool>/<version>.yml``, ``patches/_local/<tool>/<version>.yml``, or an
+    override ``patches/<owner>/<repo>/<tool>/<version>/@<changeset>.yml`` (the key of its version).
+
+    None for a path the walk doesn't index: outside ``patches``, at the wrong depth, under ``_lost_and_found``, with
+    a name that isn't a key segment, a local tool id Galaxy reserves, a file that isn't a patch file (exclusions files
+    included), an override of a local tool or with a name that isn't ``@<12 or 40 hex digits>.yml``. It reads the path
+    only: what the walk also refuses by looking at the files (symbolic links, ones resolving outside the collection,
+    files that aren't regular files, a directory where a file is expected) it can't see.
+    """
+    parts = rel.split("/")
+    if len(parts) < 2 or parts[0] != PATCHES_DIR or parts[1] == LOST_AND_FOUND:
+        return None
+    # the key's segments before the version, then the version file, or the version and an override
+    depth = 2 if parts[1] == LOCAL else 3
+    prefix: PatchKey = tuple(parts[1 : 1 + depth])
+    rest = parts[1 + depth :]
+    if len(prefix) < depth or not 1 <= len(rest) <= 2 or any(_segment_problem(s) for s in prefix):
+        return None
+    if prefix[0] == LOCAL and _local_tool_problem(prefix[1]):
+        return None
+    if len(rest) == 1:
+        if _not_a_version_file(rest[0]):
+            return None
+        version = rest[0][: -len(PATCH_SUFFIX)]
+    else:
+        version = rest[0]
+        if not is_shed_key(prefix) or _override_changeset(rest[1]) is None:
+            return None
+    return None if _segment_problem(version) else (*prefix, version)
+
+
 def _file_sha256(path: str) -> str | None:
     try:
         with open(path, "rb") as f:
@@ -202,6 +276,7 @@ class PatchCollection:
         self._loaded: dict[str, LoadedPatch | None] = {}
         self._unloaded: dict[str, UnloadedPatch] = {}
         self._digest: str | None = None
+        self._skipped: list[SkippedPath] = []
         self._walk()
 
     def __repr__(self) -> str:
@@ -236,14 +311,29 @@ class PatchCollection:
 
     # --- walk ---
 
+    @property
+    def skipped(self) -> list[SkippedPath]:
+        """Every path under ``patches`` the walk doesn't index, in walk order, with why: those it refuses (each also
+        logged as an error) and those it skips as not patch files (``_lost_and_found``, exclusions files, other names).
+        A refused or skipped directory is one entry; the walk doesn't look inside it."""
+        return list(self._skipped)
+
+    def _rel(self, path: str) -> str:
+        return os.path.relpath(path, self.root).replace(os.sep, "/")
+
     def _refuse(self, path: str, reason: str) -> None:
         log.error("tool patches: %s: refusing %s: %s", self.name, os.path.relpath(path, self.root), reason)
+        self._skipped.append(SkippedPath(self._rel(path), reason, refused=True))
+
+    def _skip(self, path: str, reason: str) -> None:
+        self._skipped.append(SkippedPath(self._rel(path), reason, refused=False))
 
     def _segment(self, entry: os.DirEntry[str], name: str | None = None) -> str | None:
         """The key segment a directory or file name stands for: the name itself, as stored."""
         segment = entry.name if name is None else name
-        if not is_valid_segment(segment):
-            self._refuse(entry.path, f"{segment!r} is not a key segment")
+        problem = _segment_problem(segment)
+        if problem:
+            self._refuse(entry.path, problem)
             return None
         return segment
 
@@ -257,6 +347,8 @@ class PatchCollection:
                     self._refuse(entry.path, "directory symlinks are not followed")
                 elif entry.name.endswith(PATCH_SUFFIX):
                     self._refuse(entry.path, "patch file at the wrong depth")
+                else:
+                    self._skip(entry.path, "not a patch file")
         return out
 
     def _files_in(self, path: str) -> list[os.DirEntry[str]]:
@@ -276,13 +368,15 @@ class PatchCollection:
         except OSError as e:
             self._refuse(entry.path, str(e))
             return None
-        rel = os.path.relpath(entry.path, self.root).replace(os.sep, "/")
+        rel = self._rel(entry.path)
         self._resolved[rel] = resolved
         return rel
 
     def _add_version_file(self, prefix: PatchKey, entry: os.DirEntry[str]) -> None:
-        if not entry.name.endswith(PATCH_SUFFIX) or entry.name.endswith(EXCLUSIONS_SUFFIX):
+        skip = _not_a_version_file(entry.name)
+        if skip:
             log.debug("tool patches: ignoring %s", entry.path)
+            self._skip(entry.path, skip)
             return
         version = self._segment(entry, entry.name[: -len(PATCH_SUFFIX)])
         if version is not None and (rel := self._register(entry)):
@@ -290,16 +384,18 @@ class PatchCollection:
 
     def _add_overrides(self, key: PatchKey, directory: os.DirEntry[str]) -> None:
         for entry in self._files_in(directory.path):
-            match = _OVERRIDE_NAME.match(entry.name)
-            if not match:
+            changeset = _override_changeset(entry.name)
+            if changeset is None:
                 if entry.name.endswith(PATCH_SUFFIX) or entry.is_dir(follow_symlinks=False):
-                    self._refuse(entry.path, "override names are @<12 or 40 hex digits>.yml")
+                    self._refuse(entry.path, _OVERRIDE_NAMES)
+                else:
+                    self._skip(entry.path, "not a patch file")
                 continue
             if rel := self._register(entry):
-                self._overrides.setdefault(key, {})[match.group(1)] = rel
+                self._overrides.setdefault(key, {})[changeset] = rel
 
     def _walk(self) -> None:
-        patches = os.path.join(self.root, "patches")
+        patches = os.path.join(self.root, PATCHES_DIR)
         if not os.path.isdir(patches):
             return
         for owner in self._dirs(patches):
@@ -307,6 +403,7 @@ class PatchCollection:
                 self._walk_local(owner)
             elif owner.name == LOST_AND_FOUND:
                 log.debug("tool patches: %s: skipping %s", self.name, os.path.relpath(owner.path, self.root))
+                self._skip(owner.path, "Galaxy doesn't read _lost_and_found")
             elif (owner_name := self._segment(owner)) is not None:
                 self._walk_shed_owner(owner_name, owner)
 
@@ -315,10 +412,9 @@ class PatchCollection:
             tool_id = self._segment(tool)
             if tool_id is None:
                 continue
-            if tool_id.startswith(REFUSED_LOCAL_PREFIXES):
-                self._refuse(
-                    tool.path, "tool ids starting with CONVERTER_ or __ are reserved for Galaxy's internal tools"
-                )
+            reserved = _local_tool_problem(tool_id)
+            if reserved:
+                self._refuse(tool.path, reserved)
                 continue
             self._walk_tool((LOCAL, tool_id), tool)
 
