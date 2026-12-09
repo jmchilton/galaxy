@@ -290,11 +290,64 @@ def parameter_model_changed(before: ElementTree, after: ElementTree) -> bool:
     return compare_parameter_models(before, after) is ParameterModelComparison.CHANGED
 
 
+class MismatchReason(str, Enum):
+    """Why a unit of ops is a mismatch (:class:`UnitMismatch`)."""
+
+    # on the unpatched tool, an op classifies as neither pre nor post, or the unit's ops are partly applied
+    OP_DOES_NOT_APPLY = "op_does_not_apply"
+    # an op no longer applies once the unit's earlier ops have
+    NO_LONGER_APPLIES = "no_longer_applies"
+    # once the unit applied, an op doesn't read as applied
+    NOT_IDEMPOTENT = "not_idempotent"
+    # once the unit applied, an op's selector matches another number of elements than it should
+    SELECTOR_COUNT_CHANGED = "selector_count_changed"
+    # the unit changes the tool's parameter model
+    PARAMETER_MODEL_CHANGED = "parameter_model_changed"
+    # the installed script the file's script_sha256 names can't be confirmed (every unit of the file mismatches)
+    SCRIPT_GUARD = "script_guard"
+
+
+@dataclass(frozen=True)
+class UnitMismatch:
+    """Why a unit is a mismatch, as data: :class:`UnitResult` ``detail`` says the same in words."""
+
+    reason: MismatchReason
+    # the op it is about, as an index into the unit's ops; None when it is about the unit as a whole
+    op_index: Optional[int] = None
+    # op_does_not_apply: each op's classification on the unpatched tool, in the unit's order
+    classifications: Tuple[Classification, ...] = ()
+    # selector_count_changed: the elements the op's selector matched before and after the unit applied
+    matched_before: Optional[int] = None
+    matched_after: Optional[int] = None
+
+    @property
+    def classification(self) -> Optional[Classification]:
+        """op_does_not_apply: the classification of the op ``op_index`` names; None otherwise."""
+        if self.op_index is None or not self.classifications:
+            return None
+        return self.classifications[self.op_index]
+
+
 @dataclass
 class UnitResult:
+    """The outcome of one unit of ops on a tool (:func:`evaluate_unit`)."""
+
     state: UnitStateName
+    # the patched tree, when the unit applied
     tree: Optional[ElementTree] = None
+    # a mismatch, in words (as logged and shown in patch states)
     detail: Optional[str] = None
+    # a mismatch, as data
+    mismatch: Optional[UnitMismatch] = None
+
+
+def _misfit(classes: Sequence[Classification]) -> int:
+    """The op a mismatch on the unpatched tool is about: the first that classifies as neither, else the first
+    already applied (the unit is partly applied)."""
+    for i, c in enumerate(classes):
+        if c == NEITHER:
+            return i
+    return next(i for i, c in enumerate(classes) if c != PRE)
 
 
 def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody]) -> UnitResult:
@@ -304,26 +357,46 @@ def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody]) -> UnitResult:
     if all(c == POST for c in classes):
         return UnitResult(ALREADY_APPLIED)
     if any(c != PRE for c in classes):
-        return UnitResult(MISMATCH, detail=", ".join(f"op {i}: {c}" for i, c in enumerate(classes)))
+        return UnitResult(
+            MISMATCH,
+            detail=", ".join(f"op {i}: {c}" for i, c in enumerate(classes)),
+            mismatch=UnitMismatch(
+                MismatchReason.OP_DOES_NOT_APPLY, op_index=_misfit(classes), classifications=tuple(classes)
+            ),
+        )
     work = copy.deepcopy(tree)
     work_root = work.getroot()
     for i, body in enumerate(bodies):
         if classify(work_root, body) != PRE:
-            return UnitResult(MISMATCH, detail=f"op {i} no longer applies after the earlier ops")
+            return UnitResult(
+                MISMATCH,
+                detail=f"op {i} no longer applies after the earlier ops",
+                mismatch=UnitMismatch(MismatchReason.NO_LONGER_APPLIES, op_index=i),
+            )
         apply_op(work_root, body)
     for i, body in enumerate(bodies):
         if classify(work_root, body) != POST:
-            return UnitResult(MISMATCH, detail=f"op {i} is not idempotent")
+            return UnitResult(
+                MISMATCH,
+                detail=f"op {i} is not idempotent",
+                mismatch=UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=i),
+            )
     before = selector_counts(root, bodies)
     after = selector_counts(work_root, bodies)
     for i, body in enumerate(bodies):
         expected = before[i] - body.occurrences if isinstance(body, RemoveElement) else before[i]
         if after[i] != expected:
             return UnitResult(
-                MISMATCH, detail=f"op {i} selector matched {before[i]} elements before and {after[i]} after"
+                MISMATCH,
+                detail=f"op {i} selector matched {before[i]} elements before and {after[i]} after",
+                mismatch=UnitMismatch(
+                    MismatchReason.SELECTOR_COUNT_CHANGED, op_index=i, matched_before=before[i], matched_after=after[i]
+                ),
             )
     if parameter_model_changed(tree, work):
-        return UnitResult(MISMATCH, detail=PARAMETER_MODEL_CHANGED)
+        return UnitResult(
+            MISMATCH, detail=PARAMETER_MODEL_CHANGED, mismatch=UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED)
+        )
     return UnitResult(APPLIED, tree=work)
 
 

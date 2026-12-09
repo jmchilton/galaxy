@@ -31,6 +31,7 @@ from galaxy.tool_util.patches import (
     expanded_sha256_problem,
     failed_checks,
     key_for_path,
+    MismatchReason,
     parameter_model_changed,
     ParameterModelComparison,
     parse_patch_yaml,
@@ -40,13 +41,16 @@ from galaxy.tool_util.patches import (
     script_sha256_problem,
     selector_problems,
     SkippedPath,
+    UnitMismatch,
     validate_patch_bytes,
     validate_patch_data,
 )
 from galaxy.tool_util.patches.checks import CHECK_HIT_TEXT_LENGTH
+from galaxy.tool_util.patches.engine import evaluate_unit
 from galaxy.tool_util.patches.model import (
     _check_selector,
     PatchCheck,
+    PatchOp,
 )
 from galaxy.tool_util.patches.xmlutil import (
     invalid_selector_attributes,
@@ -82,6 +86,7 @@ from .test_tool_patches import (
     PROBE_TOOL,
     QUOTE_LABEL,
     root_selector_docs,
+    ROUND_TRIP_OPS,
     run,
     SCRIPT_GUARD,
     security_doc,
@@ -1011,3 +1016,165 @@ def test_param_model_unknown_is_ignored_at_load(tmp_path: Path, caplog: pytest.L
     (state,) = patch_states(tool)
     assert (state.state, state.detail) == ("mismatch", "parameter model changed")
     assert ignored_warnings(caplog) == [("WARNING", ignored_line(f"patches/{LOCAL_PROBE}", "param_model"))]
+
+
+# --- mismatch reasons ---
+
+RETYPE_A = {
+    "replace_element": {
+        "path": ".//param[@name='a']",
+        "old": '<param name="a" type="integer" value="1"/>',
+        "new": '<param name="a" type="text" value="1"/>',
+        "occurrences": 1,
+    }
+}
+SANITIZER_GROWS = [
+    {
+        "add_element": {
+            "parent": ".//param[@name='label']/sanitizer",
+            "new": '<mapping initial="none"/>',
+            "occurrences": 1,
+        }
+    },
+    {
+        "replace_element": {
+            "path": ".//param[@name='label']/sanitizer/*",
+            "old": '<valid initial="string.ascii_letters"/>',
+            "new": '<valid initial="string.digits"/>',
+            "occurrences": 1,
+        }
+    },
+]
+UNQUOTE = text_op("cat -- '$input1'", "cat '$input1'")
+NO_ANCHOR = text_op("echo $label |", "echo '$label' |")
+MISMATCHES = {
+    "neither": (
+        [NO_ANCHOR],
+        UnitMismatch(MismatchReason.OP_DOES_NOT_APPLY, op_index=0, classifications=("neither",)),
+        "op 0: neither",
+    ),
+    "wrong_count": (
+        [QUOTE_LABEL, text_op("cat '$input1'", "cat -- '$input1'", occurrences=2)],
+        UnitMismatch(MismatchReason.OP_DOES_NOT_APPLY, op_index=1, classifications=("pre", "neither")),
+        "op 0: pre, op 1: neither",
+    ),
+    "partly_applied": (
+        [QUOTE_LABEL, UNQUOTE],
+        UnitMismatch(MismatchReason.OP_DOES_NOT_APPLY, op_index=1, classifications=("pre", "post")),
+        "op 0: pre, op 1: post",
+    ),
+    "neither_beats_applied": (
+        [UNQUOTE, QUOTE_LABEL, NO_ANCHOR],
+        UnitMismatch(MismatchReason.OP_DOES_NOT_APPLY, op_index=2, classifications=("post", "pre", "neither")),
+        "op 0: post, op 1: pre, op 2: neither",
+    ),
+    "no_longer_applies": (
+        [QUOTE_LABEL, text_op("$label >>", "${label} >>")],
+        UnitMismatch(MismatchReason.NO_LONGER_APPLIES, op_index=1),
+        "op 1 no longer applies after the earlier ops",
+    ),
+    "not_idempotent": (
+        # the second op rewrites the first one's new text
+        [QUOTE_LABEL, text_op("echo", "printf")],
+        UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=0),
+        "op 0 is not idempotent",
+    ),
+    "selector_count_changed": (
+        SANITIZER_GROWS,
+        UnitMismatch(MismatchReason.SELECTOR_COUNT_CHANGED, op_index=1, matched_before=1, matched_after=2),
+        "op 1 selector matched 1 elements before and 2 after",
+    ),
+    "parameter_model_changed": (
+        [RETYPE_A],
+        UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED),
+        "parameter model changed",
+    ),
+}
+
+
+@pytest.mark.parametrize("ops,mismatch,detail", MISMATCHES.values(), ids=MISMATCHES.keys())
+def test_every_mismatch_has_its_reason(
+    tmp_path: Path, ops: List[Dict[str, Any]], mismatch: UnitMismatch, detail: str
+) -> None:
+    result = run(write_tool(tmp_path / "probe.xml"), *ops)
+    assert (result.state, result.tree) == ("mismatch", None)
+    assert result.mismatch == mismatch
+    assert result.detail == detail
+
+
+def test_a_mismatch_names_the_classification_of_its_op() -> None:
+    partly = MISMATCHES["partly_applied"][1]
+    assert partly.classification == "post"
+    assert MISMATCHES["neither_beats_applied"][1].classification == "neither"
+    assert MISMATCHES["no_longer_applies"][1].classification is None
+    assert MISMATCHES["parameter_model_changed"][1].classification is None
+
+
+def test_mismatch_reasons_are_strings() -> None:
+    assert [reason.value for reason in MismatchReason] == [
+        "op_does_not_apply",
+        "no_longer_applies",
+        "not_idempotent",
+        "selector_count_changed",
+        "parameter_model_changed",
+        "script_guard",
+    ]
+    assert isinstance(MismatchReason.SCRIPT_GUARD, str)
+    assert f"{MismatchReason.SCRIPT_GUARD.value}" == "script_guard"
+    assert MismatchReason("not_idempotent") is MismatchReason.NOT_IDEMPOTENT
+
+
+def detail_of(mismatch: UnitMismatch) -> str:
+    """The detail text evaluate_unit writes, rebuilt from the mismatch alone."""
+    i = mismatch.op_index
+    if mismatch.reason is MismatchReason.OP_DOES_NOT_APPLY:
+        return ", ".join(f"op {n}: {c}" for n, c in enumerate(mismatch.classifications))
+    if mismatch.reason is MismatchReason.NO_LONGER_APPLIES:
+        return f"op {i} no longer applies after the earlier ops"
+    if mismatch.reason is MismatchReason.NOT_IDEMPOTENT:
+        return f"op {i} is not idempotent"
+    if mismatch.reason is MismatchReason.SELECTOR_COUNT_CHANGED:
+        return f"op {i} selector matched {mismatch.matched_before} elements before and {mismatch.matched_after} after"
+    assert mismatch.reason is MismatchReason.PARAMETER_MODEL_CHANGED
+    return "parameter model changed"
+
+
+def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
+    """Over every pair of the ops above, on the probe and on the probe with each op applied: a unit mismatches exactly
+    when it has a UnitMismatch, whose fields give its detail."""
+    ops = [
+        *ROUND_TRIP_OPS.values(),
+        QUOTE_LABEL,
+        UNQUOTE,
+        NO_ANCHOR,
+        RETYPE_A,
+        text_op("echo", "printf"),
+        text_op("$label >>", "${label} >>"),
+        *SANITIZER_GROWS,
+    ]
+    probe = write_tool(tmp_path / "probe.xml")
+    trees = [probe.xml_tree]
+    for op in ops:
+        applied = run(probe, op)
+        if applied.tree is not None:
+            trees.append(applied.tree)
+    reasons = set()
+    for tree in trees:
+        for first in ops:
+            for second in ops:
+                bodies = [PatchOp.model_validate(op).body for op in (first, second)]
+                result = evaluate_unit(tree, bodies)
+                assert (result.state == "mismatch") is (result.mismatch is not None)
+                if result.mismatch is None:
+                    continue
+                reasons.add(result.mismatch.reason)
+                assert result.detail == detail_of(result.mismatch)
+                classes = result.mismatch.classifications
+                if result.mismatch.reason is MismatchReason.OP_DOES_NOT_APPLY:
+                    i = result.mismatch.op_index
+                    assert i is not None
+                    first_neither = classes.index("neither") if "neither" in classes else None
+                    assert i == (first_neither if first_neither is not None else classes.index("post"))
+                else:
+                    assert classes == ()
+    assert reasons == set(MismatchReason) - {MismatchReason.SCRIPT_GUARD}
