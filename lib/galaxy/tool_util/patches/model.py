@@ -899,6 +899,8 @@ def validate_patch_data(data: Any) -> PatchValidation:
 
 
 class CodeEntry(_MetadataModel):
+    """One entry of a collection's ``codes.yml``: what an advisory with its code tells admins."""
+
     level: AdvisoryLevel
     message: StrictStr
     url: StrictStr | None = None
@@ -931,6 +933,8 @@ class CodesFile(_MetadataFile):
 
 
 class CollectionRef(BaseModel):
+    """A patch collection as patch states name it: its ``collection.yml`` name and version."""
+
     name: str
     version: str
 

@@ -9760,7 +9760,10 @@ export interface components {
              */
             name?: string | null;
         };
-        /** CollectionRef */
+        /**
+         * CollectionRef
+         * @description A patch collection as patch states name it: its ``collection.yml`` name and version.
+         */
         CollectionRef: {
             /** Name */
             name: string;
