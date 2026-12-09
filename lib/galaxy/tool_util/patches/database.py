@@ -12,6 +12,7 @@ from dataclasses import (
     dataclass,
     field,
 )
+from enum import Enum
 from functools import partial
 from typing import (
     Any,
@@ -118,45 +119,66 @@ def _open_nonblocking(path: str, flags: int) -> int:
     return os.open(path, flags | os.O_NONBLOCK)
 
 
+class ScriptGuardOutcome(str, Enum):
+    """How the installed script a file's script_sha256 guard names compares with it (:class:`ScriptGuardResult`)."""
+
+    MATCH = "match"
+    # the script differs, is missing, isn't a regular file, resolves outside the tool directory or can't be read
+    MISMATCH = "mismatch"
+    # no tool directory is known, so the script can't be found
+    UNKNOWN = "unknown"
+
+
 @dataclass(frozen=True)
 class ScriptGuardResult:
-    """One script_sha256 check: why it failed (None when the script matches)."""
+    """One script_sha256 check: why it failed (None when the script matches), and its outcome.
+
+    A file's ops apply only on a match: an unknown outcome mismatches every unit, as a mismatch does.
+    """
 
     failure: Optional[str]
+    outcome: ScriptGuardOutcome
+
+
+def _guard_mismatch(failure: str) -> ScriptGuardResult:
+    return ScriptGuardResult(failure, ScriptGuardOutcome.MISMATCH)
 
 
 def check_script_guard(guard: ScriptGuard, tool_dir: Optional[str]) -> ScriptGuardResult:
-    """Check the installed script ``guard`` names under ``tool_dir``.
+    """Check the installed script ``guard`` names under ``tool_dir``, the tool's directory (None when unknown).
 
     The path is resolved with symlinks followed, and refused when it ends up outside the tool directory. Only a
     regular file is opened, and it is only read, never run.
     """
     script = f"the installed script {guard.path}"
     if tool_dir is None:
-        return ScriptGuardResult(f"no tool directory is known, so {script} can't be checked against script_sha256")
+        return ScriptGuardResult(
+            f"no tool directory is known, so {script} can't be checked against script_sha256",
+            ScriptGuardOutcome.UNKNOWN,
+        )
     root = os.path.realpath(tool_dir)
     resolved = os.path.realpath(os.path.join(root, guard.path))
     if os.path.commonpath([root, resolved]) != root:
-        return ScriptGuardResult(f"{script} resolves outside the tool directory")
+        return _guard_mismatch(f"{script} resolves outside the tool directory")
     try:
         st = os.stat(resolved)
         if not stat.S_ISREG(st.st_mode):
-            return ScriptGuardResult(f"{script} is not a regular file")
+            return _guard_mismatch(f"{script} is not a regular file")
         with open(resolved, "rb", opener=_open_nonblocking) as f:
             opened = os.fstat(f.fileno())
             if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino):
-                return ScriptGuardResult(f"{script} changed while it was checked")
+                return _guard_mismatch(f"{script} changed while it was checked")
             digest = hashlib.sha256()
             for chunk in iter(partial(f.read, 1 << 18), b""):
                 digest.update(chunk)
             sha256 = digest.hexdigest()
     except FileNotFoundError:
-        return ScriptGuardResult(f"{script} is missing")
+        return _guard_mismatch(f"{script} is missing")
     except OSError as e:
-        return ScriptGuardResult(f"can't read {script}: {e.strerror or e}")
+        return _guard_mismatch(f"can't read {script}: {e.strerror or e}")
     if sha256 != guard.sha256:
-        return ScriptGuardResult(f"{script} differs from the one in script_sha256 (sha256 {sha256})")
-    return ScriptGuardResult(None)
+        return _guard_mismatch(f"{script} differs from the one in script_sha256 (sha256 {sha256})")
+    return ScriptGuardResult(None, ScriptGuardOutcome.MATCH)
 
 
 @dataclass

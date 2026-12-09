@@ -21,7 +21,10 @@ from .collection import (
 )
 from .database import (
     BUILTIN,
+    check_script_guard,
     load_tool_patch_database,
+    ScriptGuardOutcome,
+    ScriptGuardResult,
     ToolPatchDatabase,
 )
 from .engine import (
@@ -45,6 +48,7 @@ from .model import (
     PatchProblem,
     PatchState,
     PatchValidation,
+    ScriptGuard,
     selector_problems,
     ToolPatchCollectionsSummary,
     ToolPatchInfo,
@@ -55,6 +59,7 @@ __all__ = (
     "AdvisoryInfo",
     "BUILTIN",
     "check_passes",
+    "check_script_guard",
     "CheckEvaluation",
     "CheckHit",
     "collection_digest",
@@ -81,6 +86,9 @@ __all__ = (
     "PatchState",
     "PatchValidation",
     "script_sha256_problem",
+    "ScriptGuard",
+    "ScriptGuardOutcome",
+    "ScriptGuardResult",
     "selector_problems",
     "SkippedPath",
     "ToolPatchCollectionsSummary",
