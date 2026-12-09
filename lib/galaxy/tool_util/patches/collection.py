@@ -157,8 +157,9 @@ def validate_patch_bytes(data: bytes, *, override: bool) -> PatchValidation:
 
     Parses with ``parse_patch_yaml``, validates the result (``validate_patch_data``), then runs the rules that need
     the file's place and bytes (``expanded_sha256_problem``, ``script_sha256_problem``) on a file that validates.
-    ``override``: the file is a per-changeset override. Logs nothing; ``PatchCollection`` loads each file with it and
-    logs ``error``.
+    ``override``: the file is a per-changeset override, ``patches/<owner>/<repo>/<tool>/<version>/@<changeset>.yml``;
+    ``PatchCollection`` passes True for a file whose name starts with ``@``. Logs nothing; ``PatchCollection`` loads
+    each file with it and logs ``error``.
     """
     try:
         raw = parse_patch_yaml(data)

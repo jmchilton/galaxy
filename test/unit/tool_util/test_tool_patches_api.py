@@ -344,6 +344,7 @@ def invalid_file_cases() -> List[Any]:
     cases += [
         pytest.param("format_version: [1\n", id="yaml_error"),
         pytest.param("format_version: 1\nkind: security\nkind: compat\n", id="duplicate_key"),
+        pytest.param("format_version: 1\nkind: security\n? [a]\n: b\n", id="unhashable_key"),
         pytest.param("format_version: 1\nkind: security\nwhen: 2026-02-30\n", id="yaml_value_error"),
         pytest.param("", id="empty"),
         pytest.param("- a\n", id="not_a_mapping"),
