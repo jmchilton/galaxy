@@ -145,9 +145,20 @@ def selector_has_whitespace_outside_quotes(path: str) -> bool:
 
 
 def _tokens(path: str) -> List[Tuple[str, str]]:
-    """ElementPath's tokens of ``path``, without white space; raises SyntaxError (or KeyError, ValueError) on one it
-    can't tokenize, such as a prefix without a namespace map."""
-    return [t for t in xpath_tokenizer(path) if t != ("", "")]
+    """ElementPath's tokens of ``path``, without white space, as Python 3.10+ reads ``!=``; raises SyntaxError (or
+    KeyError, ValueError) on one it can't tokenize, such as a prefix without a namespace map."""
+    raw = list(xpath_tokenizer(path))
+    tokens: List[Tuple[str, str]] = []
+    for i, (op, tag) in enumerate(raw):
+        if tag.endswith("!") and i + 1 < len(raw) and raw[i + 1][0] == "=":
+            # Python 3.8 and 3.9 read "[@type!='x']" as the name "type!" then "=" (see selector_uses_not_equal):
+            # read it as 3.10+ does, the name "type" then "!=", so no name ends in that "!"
+            if tag != "!":
+                tokens.append((op, tag[:-1]))
+            raw[i + 1] = ("!=", raw[i + 1][1])
+        elif (op, tag) != ("", ""):
+            tokens.append((op, tag))
+    return tokens
 
 
 def selector_tags(path: str) -> List[str]:

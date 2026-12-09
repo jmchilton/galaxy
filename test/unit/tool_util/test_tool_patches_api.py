@@ -37,9 +37,11 @@ from galaxy.tool_util.patches.model import _check_selector
 from galaxy.tool_util.patches.xmlutil import (
     invalid_selector_attributes,
     invalid_selector_tags,
+    selector_attributes,
     selector_has_brace_outside_quotes,
     selector_has_whitespace_outside_quotes,
     selector_is_valid,
+    selector_tags,
     selector_uses_not_equal,
     selects_root,
     targets_root_identity,
@@ -196,6 +198,30 @@ def test_the_first_selector_problem_is_the_one_load_gives(selector: str, element
 )
 def test_selector_problems_lists_every_problem(selector: str, element_op: bool, expected: List[str]) -> None:
     assert selector_problems(selector, element_op=element_op) == expected
+
+
+@pytest.mark.parametrize(
+    "selector,tags,attributes",
+    [
+        pytest.param("inputs/param[@type!='data']/9x", ["inputs", "param", "9x"], ["type"], id="attribute"),
+        pytest.param("inputs/param[tag!='x']", ["inputs", "param", "tag"], [], id="tag"),
+        pytest.param("inputs/param[@a!='x'][@1b!='y']", ["inputs", "param"], ["a", "1b"], id="two"),
+    ],
+)
+def test_names_beside_not_equal_read_alike_on_every_python(
+    selector: str, tags: List[str], attributes: List[str]
+) -> None:
+    # Python 3.8 and 3.9 tokenize "type!=" as the name "type!" then "="; the names are those 3.10+ reads
+    assert selector_tags(selector) == tags
+    assert selector_attributes(selector) == attributes
+    problems = selector_problems(selector)
+    assert problems[0] == NOT_EQUAL + selector
+    # a name only 3.8 and 3.9 read, ending in "!", is no problem; an invalid one is
+    assert [p for p in problems[1:] if " name " in p] == [
+        f"invalid {'tag' if name in tags else 'attribute'} name {name!r} in selector {selector!r}"
+        for name in [*tags, *attributes]
+        if name[0].isdigit()
+    ]
 
 
 def test_selector_problems_reads_a_selector_as_not_an_element_op_by_default() -> None:
@@ -605,12 +631,12 @@ def test_key_for_path_of_paths_the_walk_doesnt_index(rel: str) -> None:
 
 
 def test_collection_files_digest_formula() -> None:
-    # sha256(b"patches/_local/a/1.0.yml\\0" + 32 zero bytes + b"patches/o/r/t/1.0.yml\\0" + b"\\0codes.yml\\0" + b"ab" * 32),
+    # sha256(b"patches/_local/a/1.0.yml\0" + 32 zero bytes + b"patches/o/r/t/1.0.yml\0" + b"\0codes.yml\0" + b"ab" * 32),
     # the files in path order and the unreadable one without content bytes
     files = [("patches/o/r/t/1.0.yml", None), ("patches/_local/a/1.0.yml", "00" * 32)]
     digest = "bdccae440060ba5b440ecd1974a1440c6ff040da8f05378450271a919c80f446"
     assert collection_files_digest(files, "ab" * 32) == digest
-    # an empty collection without codes.yml: sha256(b"\\0codes.yml\\0")
+    # an empty collection without codes.yml: sha256(b"\0codes.yml\0")
     empty = "3cdf5e50bc4c4f27dbd2df1721951116ebff412b0a5208d09a67595d7c7055d5"
     assert collection_files_digest([], "") == empty
 
