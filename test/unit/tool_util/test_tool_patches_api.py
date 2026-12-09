@@ -11,8 +11,10 @@ import yaml
 from lxml import etree
 from pydantic import ValidationError
 
+from galaxy.tool_util.parser import get_tool_source
 from galaxy.tool_util.patches import (
     check_passes,
+    check_script_guard,
     CheckEvaluation,
     CheckHit,
     checks as patch_checks,
@@ -32,6 +34,9 @@ from galaxy.tool_util.patches import (
     PatchFile,
     PatchProblem,
     script_sha256_problem,
+    ScriptGuard,
+    ScriptGuardOutcome,
+    ScriptGuardResult,
     selector_problems,
     SkippedPath,
     UnitMismatch,
@@ -91,6 +96,7 @@ from .test_tool_patches import (
     SELECTORS_WITH_A_TAG_LXML_REJECTS,
     SELECTORS_WITH_AN_ATTRIBUTE_LXML_REJECTS,
     SELECTORS_WITH_WHITESPACE_OUTSIDE_QUOTES,
+    sha256_text,
     SPACED_NOT_EQUAL_SELECTOR,
     text_op,
     unvalidated_check,
@@ -1171,3 +1177,100 @@ def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
                 else:
                     assert classes == ()
     assert reasons == set(MismatchReason) - {MismatchReason.SCRIPT_GUARD}
+
+
+# --- script guards ---
+
+GUARD = ScriptGuard.model_validate(SCRIPT_GUARD)
+SCRIPT = "print('installed')\n"
+SCRIPT_NAME = "the installed script scripts/probe.py"
+FIXED = "print('fixed')\n"
+FIXED_SHA256 = sha256_text(FIXED)
+
+
+def tool_dir_with(tmp_path: Path, script: str | None = SCRIPT) -> Path:
+    tool_dir = tmp_path / "tools"
+    (tool_dir / "scripts").mkdir(parents=True)
+    if script is not None:
+        (tool_dir / "scripts" / "probe.py").write_text(script)
+    return tool_dir
+
+
+def test_script_guard_match(tmp_path: Path) -> None:
+    assert GUARD.sha256 == sha256_text(SCRIPT)
+    result = check_script_guard(GUARD, str(tool_dir_with(tmp_path)))
+    assert result == ScriptGuardResult(None, ScriptGuardOutcome.MATCH)
+
+
+def test_script_guard_unknown_without_a_tool_directory() -> None:
+    assert check_script_guard(GUARD, None) == ScriptGuardResult(
+        f"no tool directory is known, so {SCRIPT_NAME} can't be checked against script_sha256",
+        ScriptGuardOutcome.UNKNOWN,
+    )
+
+
+def make_differing(tool_dir: Path, outside: Path) -> None:
+    (tool_dir / "scripts" / "probe.py").write_text(FIXED)
+
+
+def make_missing(tool_dir: Path, outside: Path) -> None:
+    pass
+
+
+def make_directory(tool_dir: Path, outside: Path) -> None:
+    (tool_dir / "scripts" / "probe.py").mkdir()
+
+
+def make_fifo(tool_dir: Path, outside: Path) -> None:
+    os.mkfifo(tool_dir / "scripts" / "probe.py")
+
+
+def make_outside(tool_dir: Path, outside: Path) -> None:
+    (outside / "probe.py").write_text(SCRIPT)
+    (tool_dir / "scripts" / "probe.py").symlink_to(outside / "probe.py")
+
+
+def make_unreadable(tool_dir: Path, outside: Path) -> None:
+    script = tool_dir / "scripts" / "probe.py"
+    script.write_text(SCRIPT)
+    script.chmod(0)
+
+
+GUARD_MISMATCHES = {
+    "differs": (make_differing, f"{SCRIPT_NAME} differs from the one in script_sha256 (sha256 {FIXED_SHA256})"),
+    "missing": (make_missing, f"{SCRIPT_NAME} is missing"),
+    "directory": (make_directory, f"{SCRIPT_NAME} is not a regular file"),
+    "fifo": (make_fifo, f"{SCRIPT_NAME} is not a regular file"),
+    "outside": (make_outside, f"{SCRIPT_NAME} resolves outside the tool directory"),
+    "unreadable": (make_unreadable, f"can't read {SCRIPT_NAME}: Permission denied"),
+}
+
+
+@pytest.mark.parametrize("make,failure", GUARD_MISMATCHES.values(), ids=GUARD_MISMATCHES.keys())
+def test_script_guard_mismatch(tmp_path: Path, make: Any, failure: str) -> None:
+    tool_dir = tool_dir_with(tmp_path, script=None)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    make(tool_dir, outside)
+    if make is make_unreadable and os.access(tool_dir / "scripts" / "probe.py", os.R_OK):
+        pytest.skip("this user reads files without read permission")
+    assert check_script_guard(GUARD, str(tool_dir)) == ScriptGuardResult(failure, ScriptGuardOutcome.MISMATCH)
+
+
+def test_script_guard_outcomes_are_strings() -> None:
+    assert [outcome.value for outcome in ScriptGuardOutcome] == ["match", "mismatch", "unknown"]
+    assert isinstance(ScriptGuardOutcome.UNKNOWN, str)
+
+
+def test_an_unknown_script_guard_still_mismatches_at_load(tmp_path: Path) -> None:
+    tool_dir = tool_dir_with(tmp_path)
+    write_tool(tool_dir / "probe.xml")
+    doc = security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD)
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
+    # the same tool, read from its tree: no file, so no tool directory
+    from_tree = get_tool_source(xml_tree=write_tool(tool_dir / "probe.xml").xml_tree)
+    assert db.apply_patches(from_tree) is from_tree
+    (state,) = patch_states(from_tree)
+    assert (state.state, state.detail) == ("mismatch", check_script_guard(GUARD, None).failure)
+    applied = db.apply_patches(write_tool(tool_dir / "probe.xml"))
+    assert [s.state for s in patch_states(applied)] == ["applied"]
