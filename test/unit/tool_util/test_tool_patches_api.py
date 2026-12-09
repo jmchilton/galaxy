@@ -12,6 +12,7 @@ from lxml import etree
 from pydantic import ValidationError
 
 from galaxy.tool_util.parser import get_tool_source
+from galaxy.tool_util.parser.xml import XmlToolSource
 from galaxy.tool_util.patches import (
     check_passes,
     check_script_guard,
@@ -21,17 +22,23 @@ from galaxy.tool_util.patches import (
     collection_digest,
     collection_files_digest,
     CollectionError,
+    CollectionRef,
     compare_parameter_models,
+    database as patch_database,
     evaluate_check,
+    evaluate_patch_file,
     expanded_sha256_problem,
     failed_checks,
+    FileEvaluation,
     key_for_path,
     MismatchReason,
     parameter_model_changed,
     ParameterModelComparison,
     parse_patch_yaml,
+    patch_key,
     PatchCollection,
     PatchFile,
+    PatchPolicy,
     PatchProblem,
     script_sha256_problem,
     ScriptGuard,
@@ -39,6 +46,8 @@ from galaxy.tool_util.patches import (
     ScriptGuardResult,
     selector_problems,
     SkippedPath,
+    ToolPatchDatabase,
+    UnitEvaluation,
     UnitMismatch,
     validate_patch_bytes,
     validate_patch_data,
@@ -62,12 +71,22 @@ from galaxy.tool_util.patches.xmlutil import (
     selects_root,
     targets_root_identity,
 )
-from galaxy.tool_util.unittest_utils.tool_patches import write_collection
+from galaxy.tool_util.unittest_utils import functional_test_tool_path
+from galaxy.tool_util.unittest_utils.tool_patches import (
+    UPSTREAM,
+    write_collection,
+)
 from .test_tool_patches import (
     ABSENT_BODY,
+    ABSENT_REASON,
     ADVISORY,
+    ADVISORY_ONLY,
     CHECK_TOOL,
+    CHECKS,
+    CODES,
+    compat_doc,
     FRAGMENTS_WITH_A_DOCTYPE,
+    GALAXY_CHANGE,
     GUARD_FIXTURES,
     ignored_line,
     ignored_warnings,
@@ -77,12 +96,23 @@ from .test_tool_patches import (
     load_db,
     LOCAL_PROBE,
     make_check,
+    MIXED_SECURITY_APPLIED_COMPAT_MISMATCH,
+    NE_OP,
     NOT_EQUAL,
     NOT_EQUAL_SELECTOR,
+    OTHERWISE_FIXED_TOOL,
+    PARTIAL_FIX_ADVISORY,
+    PASSING_CHECKS,
     patch_states,
     PRESENT_BODY,
+    PRESENT_REASON,
+    PROBE_SCRIPT,
     PROBE_TOOL,
+    PY2_TOOL,
+    python2to3_doc,
     QUOTE_LABEL,
+    REQUIREMENT_OP,
+    REQUIREMENT_TOOL,
     root_selector_docs,
     ROUND_TRIP_OPS,
     run,
@@ -99,6 +129,7 @@ from .test_tool_patches import (
     sha256_text,
     SPACED_NOT_EQUAL_SELECTOR,
     text_op,
+    TWICE_TOOL,
     unvalidated_check,
     VALID_PATCH_FILES,
     VALID_SELECTORS,
@@ -1274,3 +1305,275 @@ def test_an_unknown_script_guard_still_mismatches_at_load(tmp_path: Path) -> Non
     assert (state.state, state.detail) == ("mismatch", check_script_guard(GUARD, None).failure)
     applied = db.apply_patches(write_tool(tool_dir / "probe.xml"))
     assert [s.state for s in patch_states(applied)] == ["applied"]
+
+
+# --- one patch file without a database ---
+
+EVALUATION_CONFIGS = {
+    "default": {},
+    "identical_cap": {"reproducibility": "identical"},
+    "no_requirement_changes": {"reproducibility": "rejects_inputs", "requirement_changes": False},
+    "series_26_0": {"galaxy_series": "26.0"},
+    "series_26_1": {"galaxy_series": "26.1", "requirement_changes": False},
+}
+
+
+def with_guard_script(tool_path: Path) -> Path:
+    (tool_path.parent / "scripts").mkdir(parents=True, exist_ok=True)
+    (tool_path.parent / "scripts" / "probe.py").write_text(PROBE_SCRIPT)
+    return tool_path
+
+
+def xml_source(tool_path: Path) -> XmlToolSource:
+    tool = get_tool_source(str(tool_path))
+    assert isinstance(tool, XmlToolSource)
+    return tool
+
+
+def evaluate_like_the_database(
+    root: Path, tool_path: Path, config: dict[str, Any], tool_dir: bool = True
+) -> tuple[FileEvaluation, Any, Any]:
+    """The file's evaluation, and the tool before and after ToolPatchDatabase.apply_patches with the same collection."""
+    tool = get_tool_source(str(tool_path))
+    if not tool_dir:
+        tool = get_tool_source(xml_tree=xml_source(tool_path).xml_tree)
+    db = load_db(root, **config)
+    patched = db.apply_patches(tool)
+    collection = PatchCollection(str(root))
+    key = patch_key(tool, None)
+    assert key is not None
+    rel = collection.version_file(key)
+    assert rel is not None
+    loaded = collection.load(rel)
+    assert loaded is not None
+    tree = xml_source(tool_path).xml_tree
+    before = etree.tostring(tree)
+    evaluation = evaluate_patch_file(
+        loaded.patch,
+        tree,
+        key=key,
+        collection=CollectionRef(name=collection.name, version=collection.version),
+        path=rel,
+        sha256=loaded.sha256,
+        policy=db.policy,
+        galaxy_series=db.galaxy_series,
+        tool_dir=str(tool_path.parent) if tool_dir else None,
+        code=collection.code,
+    )
+    assert etree.tostring(tree) == before
+    return evaluation, tool, patched
+
+
+def assert_same_as_the_database(evaluation: FileEvaluation, tool: Any, patched: Any) -> None:
+    assert patched.patch_state is not None
+    assert evaluation.states == patched.patch_state.states
+    if evaluation.tree is None:
+        assert patched is tool
+    else:
+        assert patched is not tool
+        assert etree.tostring(evaluation.tree) == etree.tostring(patched.xml_tree)
+
+
+@pytest.mark.parametrize("config", EVALUATION_CONFIGS.values(), ids=EVALUATION_CONFIGS.keys())
+@pytest.mark.parametrize("variant", ["installed", "other_content", "no_tool_directory"])
+@pytest.mark.parametrize("collection", sorted(GUARD_FIXTURES.iterdir()), ids=lambda p: p.name)
+def test_evaluate_patch_file_on_galaxys_fixtures(
+    tmp_path: Path, collection: Path, variant: str, config: dict[str, Any]
+) -> None:
+    (key,) = PatchCollection(str(collection)).keys()
+    tool_path = Path(functional_test_tool_path(f"{key[1]}.xml"))
+    if variant == "other_content":
+        copy = tmp_path / tool_path.name
+        copy.write_text(tool_path.read_text() + "<!-- installed from another revision -->\n")
+        tool_path = copy
+    evaluation, tool, patched = evaluate_like_the_database(
+        collection, tool_path, config, tool_dir=variant != "no_tool_directory"
+    )
+    assert_same_as_the_database(evaluation, tool, patched)
+
+
+RETYPE_A_DOC = security_doc(RETYPE_A)
+EVALUATED_FILES = {
+    **{f"valid_{param.id}": (param.values[0], PROBE_TOOL) for param in VALID_PATCH_FILES},
+    **{f"mismatch_{name}": (security_doc(*ops), PROBE_TOOL) for name, (ops, _, _) in MISMATCHES.items()},
+    "already_applied": (security_doc(QUOTE_LABEL, checks=CHECKS), PROBE_TOOL.replace("echo $label", "echo '$label'")),
+    "failing_checks": (security_doc(QUOTE_LABEL, checks=CHECKS), PROBE_TOOL),
+    "passing_checks": (security_doc(QUOTE_LABEL, checks=PASSING_CHECKS), PROBE_TOOL),
+    "checks_fixed_otherwise": (security_doc(QUOTE_LABEL, checks=CHECKS), OTHERWISE_FIXED_TOOL),
+    "checks_twice": (security_doc(QUOTE_LABEL, checks=CHECKS, advisory=PARTIAL_FIX_ADVISORY), TWICE_TOOL),
+    "checks_and_cap": (security_doc(QUOTE_LABEL, checks=CHECKS, reproducibility="ordinary_inputs"), PROBE_TOOL),
+    "guard": (security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD), PROBE_TOOL),
+    "guard_checks_advisory": (
+        security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD, checks=CHECKS, advisory=PARTIAL_FIX_ADVISORY),
+        PROBE_TOOL,
+    ),
+    "guard_differs": (
+        security_doc(QUOTE_LABEL, script_sha256={**SCRIPT_GUARD, "sha256": FIXED_SHA256}),
+        PROBE_TOOL,
+    ),
+    "requirements": (security_doc(REQUIREMENT_OP, changes_requirements=True), REQUIREMENT_TOOL),
+    "mixed": (MIXED_SECURITY_APPLIED_COMPAT_MISMATCH, PROBE_TOOL),
+    "compat": (compat_doc(text_op("cat '$input1' >", "cat -- '$input1' >")), PROBE_TOOL),
+    "python2to3": (python2to3_doc(NE_OP), PY2_TOOL),
+    "python2to3_guard": (python2to3_doc(NE_OP, script_sha256=SCRIPT_GUARD), PY2_TOOL),
+    "advisory_only": (security_doc(**ADVISORY_ONLY, advisory=PARTIAL_FIX_ADVISORY), PROBE_TOOL),
+    "advisory_unknown_code": (security_doc(QUOTE_LABEL, advisory={**ADVISORY, "code": "not_in_codes"}), PROBE_TOOL),
+}
+
+
+@pytest.mark.parametrize("config", EVALUATION_CONFIGS.values(), ids=EVALUATION_CONFIGS.keys())
+@pytest.mark.parametrize("doc,tool", EVALUATED_FILES.values(), ids=EVALUATED_FILES.keys())
+def test_evaluate_patch_file_gives_the_database_states(
+    tmp_path: Path, doc: dict[str, Any], tool: str, config: dict[str, Any]
+) -> None:
+    tool_path = with_guard_script(tmp_path / "tools" / "probe.xml")
+    tool_path.write_text(tool)
+    key = patch_key(get_tool_source(str(tool_path)), None)
+    assert key is not None
+    root = write_collection(tmp_path / "c", {"/".join(key) + ".yml": doc}, codes=CODES)
+    evaluation, tool_source, patched = evaluate_like_the_database(root, tool_path, config)
+    assert_same_as_the_database(evaluation, tool_source, patched)
+
+
+def probe_evaluation(tmp_path: Path, doc: dict[str, Any], tool: str = PROBE_TOOL, **kwds: Any) -> FileEvaluation:
+    tool_path = with_guard_script(tmp_path / "tools" / "probe.xml")
+    tool_path.write_text(tool)
+    patch = PatchFile.model_validate(doc)
+    kwds.setdefault("tool_dir", str(tool_path.parent))
+    return evaluate_patch_file(
+        patch,
+        xml_source(tool_path).xml_tree,
+        key=("_local", "patch_probe", "1.0+galaxy0"),
+        collection=CollectionRef(name="mine", version="1"),
+        path="patches/_local/patch_probe/1.0+galaxy0.yml",
+        sha256="0" * 64,
+        **kwds,
+    )
+
+
+def test_evaluate_patch_file_names_the_file_in_its_states(tmp_path: Path) -> None:
+    evaluation = probe_evaluation(tmp_path, security_doc(QUOTE_LABEL))
+    (state,) = evaluation.states
+    assert (state.state, state.key, state.collection, state.path, state.digest) == (
+        "applied",
+        "_local/patch_probe/1.0+galaxy0",
+        CollectionRef(name="mine", version="1"),
+        "patches/_local/patch_probe/1.0+galaxy0.yml",
+        "0" * 64,
+    )
+    assert evaluation.tree is not None
+    assert "echo '$label' >>" in str(evaluation.tree.getroot().findtext("command"))
+    assert evaluation.script_guard is None
+    (unit,) = evaluation.units
+    assert (unit.kind, unit.ops) == ("security", [0])
+    assert unit.result is not None and unit.result.state == "applied"
+
+
+def test_evaluate_patch_file_units_index_the_files_ops(tmp_path: Path) -> None:
+    doc = security_doc(
+        {**text_op("cat '$input1' >", "cat -- '$input1' >"), "kind": "compat"},
+        {**NO_ANCHOR, "kind": "security"},
+        {**QUOTE_LABEL, "kind": "security"},
+        {**text_op("absent anchor", "x"), "kind": "compat", "needed_from": "26.2"},
+        kind="mixed",
+        needed_from="26.1",
+        galaxy_change=GALAXY_CHANGE,
+        upstream=[{**UPSTREAM, "kind": "security"}],
+    )
+    evaluation = probe_evaluation(tmp_path, doc, galaxy_series="26.1")
+    assert [(u.kind, u.ops) for u in evaluation.units] == [("security", [1, 2]), ("compat", [0])]
+    security, compat = (u.result for u in evaluation.units)
+    assert security is not None and security.mismatch == UnitMismatch(
+        MismatchReason.OP_DOES_NOT_APPLY, op_index=0, classifications=("neither", "pre")
+    )
+    # op_index 0 of the security unit is the file's op 1
+    assert evaluation.units[0].ops[security.mismatch.op_index or 0] == 1
+    assert compat is not None and compat.state == "applied"
+    # every compat op gated out: the unit is skipped, with no ops and no result
+    gated = probe_evaluation(tmp_path / "gated", doc, galaxy_series="26.0")
+    assert gated.units[1] == UnitEvaluation("compat", [], None)
+    assert [s.state for s in gated.states if s.kind == "compat"] == ["skipped"]
+
+
+@pytest.mark.parametrize("tool_dir", ["installed", "differs", "none"])
+def test_evaluate_patch_file_reports_the_script_guard(tmp_path: Path, tool_dir: str) -> None:
+    doc = security_doc(QUOTE_LABEL, script_sha256=SCRIPT_GUARD)
+    kwds: dict[str, Any] = {"tool_dir": None} if tool_dir == "none" else {}
+    if tool_dir == "differs":
+        doc = security_doc(QUOTE_LABEL, script_sha256={**SCRIPT_GUARD, "sha256": FIXED_SHA256})
+    evaluation = probe_evaluation(tmp_path, doc, **kwds)
+    guard = evaluation.script_guard
+    assert guard is not None
+    outcome = {"installed": "match", "differs": "mismatch", "none": "unknown"}[tool_dir]
+    assert guard.outcome is ScriptGuardOutcome(outcome)
+    (unit,) = evaluation.units
+    assert unit.result is not None
+    if outcome == "match":
+        assert unit.result.state == "applied" and unit.result.mismatch is None
+    else:
+        assert unit.result.state == "mismatch"
+        assert unit.result.mismatch == UnitMismatch(MismatchReason.SCRIPT_GUARD)
+        assert unit.result.detail == guard.failure == evaluation.states[0].detail
+        assert evaluation.tree is None
+
+
+def test_evaluate_patch_file_runs_the_checks_on_the_tool_as_it_loads(tmp_path: Path) -> None:
+    doc = security_doc(QUOTE_LABEL, checks=CHECKS)
+    evaluation = probe_evaluation(tmp_path, doc)
+    assert [(s.state, s.checks, s.failed_checks) for s in evaluation.states] == [
+        ("applied", "failed", [PRESENT_REASON]),
+        ("exposed", "failed", [PRESENT_REASON]),
+    ]
+    # the absent check reads the patched command, where the label is quoted
+    assert ABSENT_REASON not in evaluation.states[0].failed_checks
+    unchecked = probe_evaluation(tmp_path / "unchecked", doc, run_checks=False)
+    assert [(s.state, s.checks, s.failed_checks) for s in unchecked.states] == [("applied", None, [])]
+    assert unchecked.tree is not None and evaluation.tree is not None
+    assert etree.tostring(unchecked.tree) == etree.tostring(evaluation.tree)
+
+
+def test_evaluate_patch_file_reads_advisory_codes_through_its_lookup(tmp_path: Path) -> None:
+    doc = security_doc(**ADVISORY_ONLY, advisory=PARTIAL_FIX_ADVISORY)
+    (without,) = probe_evaluation(tmp_path, doc).states
+    assert without.advisory is not None
+    assert (without.advisory.level, without.advisory.message) == (None, None)
+    codes = PatchCollection(str(write_collection(tmp_path / "c", {}, codes=CODES)))
+    (with_codes,) = probe_evaluation(tmp_path / "with", doc, code=codes.code).states
+    assert with_codes.advisory is not None
+    assert (with_codes.advisory.level, with_codes.advisory.message) == ("must_fix", "Upgrade to 1.0+galaxy1 or later.")
+
+
+def test_evaluate_patch_file_applies_the_policy(tmp_path: Path) -> None:
+    doc = security_doc(QUOTE_LABEL, reproducibility="ordinary_inputs")
+    capped = probe_evaluation(tmp_path, doc, policy=PatchPolicy(reproducibility="identical"))
+    assert [(s.state, s.advisory.code if s.advisory else None) for s in capped.states] == [
+        ("advisory", "reproducibility_above_cap")
+    ]
+    assert capped.tree is None
+    # the unit itself applied; the policy kept it from the tool
+    (unit,) = capped.units
+    assert unit.result is not None and unit.result.state == "applied"
+    assert [s.state for s in probe_evaluation(tmp_path / "default", doc).states] == ["applied"]
+
+
+def test_evaluate_patch_file_refuses_a_series_that_isnt_one(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="galaxy_series must be a release series"):
+        probe_evaluation(tmp_path, security_doc(QUOTE_LABEL), galaxy_series="26")
+
+
+def test_the_database_evaluates_its_files_with_evaluate_patch_files_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    original = patch_database._evaluate_file
+
+    def counting(*args: Any, **kwargs: Any) -> FileEvaluation:
+        calls.append(kwargs["rel"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(patch_database, "_evaluate_file", counting)
+    root = write_collection(tmp_path / "c", {LOCAL_PROBE: security_doc(QUOTE_LABEL)})
+    db: ToolPatchDatabase = load_db(root)
+    db.apply_patches(write_tool(tmp_path / "tools" / "probe.xml"))
+    probe_evaluation(tmp_path / "direct", security_doc(QUOTE_LABEL))
+    assert calls == [f"patches/{LOCAL_PROBE}", "patches/_local/patch_probe/1.0+galaxy0.yml"]
