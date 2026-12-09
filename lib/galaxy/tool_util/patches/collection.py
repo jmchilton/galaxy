@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import threading
+from collections.abc import Hashable
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,6 +39,8 @@ log = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 PATCH_SUFFIX = ".yml"
+# a reserved name next to version files: a collection keeps its per-version exclusions there, not a patch
+EXCLUSIONS_SUFFIX = ".exclusions.yml"
 SCRIPT_GUARD_FIELD = b"script_sha256"
 REFUSED_LOCAL_PREFIXES = ("CONVERTER_", "__")
 _OVERRIDE_NAME = re.compile(r"^@([0-9a-f]{12}|[0-9a-f]{40})\.yml$")
@@ -92,6 +95,9 @@ class _UniqueKeyLoader(yaml.SafeLoader):
         seen = set()
         for key_node, _ in node.value:
             key = self.construct_object(key_node, deep=deep)
+            if not isinstance(key, Hashable):
+                # left to the base loader, which refuses it with its own "found unhashable key" error
+                continue
             if key in seen:
                 raise yaml.constructor.ConstructorError(None, None, f"duplicate key {key!r}", key_node.start_mark)
             seen.add(key)
@@ -230,7 +236,7 @@ class PatchCollection:
         return rel
 
     def _add_version_file(self, prefix: PatchKey, entry: os.DirEntry[str]) -> None:
-        if not entry.name.endswith(PATCH_SUFFIX):
+        if not entry.name.endswith(PATCH_SUFFIX) or entry.name.endswith(EXCLUSIONS_SUFFIX):
             log.debug("tool patches: ignoring %s", entry.path)
             return
         version = self._segment(entry, entry.name[: -len(PATCH_SUFFIX)])

@@ -61,8 +61,12 @@ from galaxy.tool_util.patches.model import (
     standalone_checks,
 )
 from galaxy.tool_util.patches.xmlutil import (
+    find,
+    fragment_has_doctype,
+    fragment_has_entity_reference,
     invalid_selector_attributes,
     invalid_selector_tags,
+    parse_fragment,
     selector_attributes,
     selector_has_brace_outside_quotes,
     selector_has_whitespace_outside_quotes,
@@ -70,6 +74,7 @@ from galaxy.tool_util.patches.xmlutil import (
     selector_outside_quotes,
     selector_tags,
     selector_uses_not_equal,
+    selects_root,
 )
 from galaxy.tool_util.unittest_utils import functional_test_tool_path
 from galaxy.tool_util.unittest_utils.tool_patches import (
@@ -522,6 +527,93 @@ def test_invalid_metadata_beside_an_invalid_op_still_rejects_the_file() -> None:
         PatchFile.model_validate(doc)
 
 
+def fragment_docs(fragment: str) -> dict[str, tuple[str, dict[str, Any]]]:
+    """``fragment`` in each fragment field of an op, with the field's name."""
+    other = "<help>Other help.</help>"
+    return {
+        "replace_element_old": (
+            "old",
+            security_doc({"replace_element": {"path": "help", "old": fragment, "new": other, "occurrences": 1}}),
+        ),
+        "replace_element_new": (
+            "new",
+            security_doc({"replace_element": {"path": "help", "old": other, "new": fragment, "occurrences": 1}}),
+        ),
+        "add_element_new": ("new", security_doc({"add_element": {"parent": ".", "new": fragment, "occurrences": 1}})),
+        "remove_element_old": (
+            "old",
+            security_doc({"remove_element": {"path": "help", "old": fragment, "occurrences": 1}}),
+        ),
+    }
+
+
+# The fragment parser resolves no declared entity: one stays an entity node, so the element's text reads empty and
+# the patched tool doesn't parse again.
+FRAGMENTS_WITH_A_DOCTYPE = [
+    pytest.param('<!DOCTYPE help [<!ENTITY e "x">]><help>&e;</help>', id="internal_entity"),
+    pytest.param('<!DOCTYPE help [<!ENTITY e SYSTEM "help.ent">]><help>&e;</help>', id="system_entity"),
+    pytest.param('<!DOCTYPE help [<!ENTITY e "x">]><help a="&e;"/>', id="entity_in_an_attribute"),
+    pytest.param('<!DOCTYPE help [<!ENTITY e "x">]><help/>', id="entity_declaration"),
+    pytest.param('<!DOCTYPE help [<!ENTITY % e "x">]><help/>', id="parameter_entity_declaration"),
+    pytest.param("<!DOCTYPE help><help/>", id="bare_doctype"),
+    pytest.param('<!DOCTYPE help SYSTEM "help.dtd"><help/>', id="external_dtd"),
+]
+# The predefined entities and character references are read as text.
+FRAGMENTS_WITH_PREDEFINED_ENTITIES = [
+    *[
+        pytest.param(f"<help>a {ref} b</help>", id=ref.strip("&;"))
+        for ref in ("&lt;", "&gt;", "&amp;", "&quot;", "&apos;")
+    ],
+    *[pytest.param(f"<help>a {ref} b</help>", id=ref.strip("&;")) for ref in ("&#36;", "&#10;", "&#x9;")],
+    pytest.param('<help a="&quot;&#36;">a &gt; b</help>', id="in_an_attribute"),
+    pytest.param("<help><![CDATA[<!DOCTYPE help> <!ENTITY e 'x'> &e;]]></help>", id="doctype_as_cdata_text"),
+    pytest.param("<help><!-- <!DOCTYPE help> --></help>", id="doctype_in_a_comment"),
+]
+
+
+@pytest.mark.parametrize("fragment", FRAGMENTS_WITH_A_DOCTYPE)
+def test_fragments_with_a_doctype_reject_the_file(fragment: str) -> None:
+    for field, doc in fragment_docs(fragment).values():
+        with pytest.raises(ValidationError, match=f"{field} may not hold a DOCTYPE or entity declarations"):
+            PatchFile.model_validate(doc)
+
+
+def test_an_undeclared_entity_is_not_an_xml_fragment() -> None:
+    for field, doc in fragment_docs("<help>&e;</help>").values():
+        with pytest.raises(ValidationError, match=f"{field} is not an XML fragment: Entity 'e' not defined"):
+            PatchFile.model_validate(doc)
+
+
+@pytest.mark.parametrize("fragment", FRAGMENTS_WITH_PREDEFINED_ENTITIES)
+def test_fragments_with_predefined_entities_and_character_references_load(fragment: str) -> None:
+    for _, doc in fragment_docs(fragment).values():
+        PatchFile.model_validate(doc)
+
+
+def test_entity_references_are_read_from_the_parsed_fragment() -> None:
+    assert fragment_has_doctype(parse_fragment("<!DOCTYPE help><help/>"))
+    assert not fragment_has_doctype(parse_fragment("<help><![CDATA[<!DOCTYPE help>]]></help>"))
+    declared = parse_fragment('<!DOCTYPE help [<!ENTITY e "x">]><help>&e;</help>')
+    assert declared.text is None and fragment_has_entity_reference(declared)
+    predefined = parse_fragment("<help>a &gt; b &#36;</help>")
+    assert predefined.text == "a > b $" and not fragment_has_entity_reference(predefined)
+    # an entity node, however it got there
+    element = etree.Element("help")
+    element.append(etree.Entity("e"))
+    assert fragment_has_entity_reference(element)
+
+
+def test_predefined_entities_in_command_text_apply(probe: XmlToolSource) -> None:
+    command = "<command>\ncat '$input1' &gt; '$output1' &amp;&amp;\necho %s &gt;&gt; '$output1'\n    </command>"
+    op = {
+        "replace_element": {"path": "command", "old": command % "$label", "new": command % "'$label'", "occurrences": 1}
+    }
+    applied = run(probe, op)
+    assert applied.state == APPLIED and applied.tree is not None
+    patched = etree.fromstring(etree.tostring(applied.tree))
+    assert "echo '$label' >> '$output1'" in (patched.findtext("command") or "")
+
+
 REVIEW_FINDING_ADVISORY = {**ADVISORY, "fixed_in": "none", "action": "info", "code": "review_finding"}
 ADVISORY_ONLY_NO_UPSTREAM: dict[str, Any] = {
     "ops": None,
@@ -581,6 +673,8 @@ PRESENT_BODY = {
     "reason": "The label has no validator.",
 }
 ABSENT_CHECK = {"absent": ABSENT_BODY}
+EMPTY_CHECK_PATH = "path must be non-empty (an ops selector such as command)"
+ROOT_PATTERN = "a pattern needs a path below the tool root, not "
 PRESENT_CHECK = {"present": PRESENT_BODY}
 CHECKS = [ABSENT_CHECK, PRESENT_CHECK]
 # QUOTE_LABEL's fix passes it; the probe tool without the fix fails it
@@ -628,6 +722,29 @@ def without(body: dict[str, Any], *keys: str) -> dict[str, Any]:
         pytest.param([{"present": {**PRESENT_BODY, "within": "x[0]"}}], "invalid selector", id="invalid_within"),
         pytest.param([{"present": {**PRESENT_BODY, "within": "@version"}}], "root identity", id="within_identity"),
         pytest.param([{"absent": {**ABSENT_BODY, "within": "inputs"}}], "within", id="within_on_absent"),
+        *[
+            pytest.param([{kind: {**body, "path": ""}}], re.escape(EMPTY_CHECK_PATH), id=f"empty_path_{id}")
+            for kind, body, id in (
+                ("absent", ABSENT_BODY, "absent"),
+                ("absent", without(ABSENT_BODY, "pattern"), "absent_without_pattern"),
+                ("present", PRESENT_BODY, "present_within"),
+                ("present", without(PRESENT_BODY, "within", "pattern"), "present"),
+            )
+        ],
+        # a check reads an element's own text, and the root's is only the white space before its first child
+        *[
+            pytest.param([{kind: {**body, "path": path}}], re.escape(f"{ROOT_PATTERN}{path!r}"), id=f"{id}_{path!r}")
+            for path in (".", ".[1]")
+            for kind, body, id in (
+                ("absent", ABSENT_BODY, "absent_pattern_on_the_root"),
+                ("present", without(PRESENT_BODY, "within"), "present_pattern_on_the_root"),
+            )
+        ],
+        pytest.param(
+            [{"present": {**PRESENT_BODY, "within": ".", "path": "."}}],
+            re.escape(f"{ROOT_PATTERN}'.' within '.'"),
+            id="present_pattern_on_the_root_within_the_root",
+        ),
         pytest.param([], "checks", id="empty_list"),
         pytest.param(ABSENT_CHECK, "checks", id="not_a_list"),
     ],
@@ -693,8 +810,8 @@ VALID_SELECTORS = [
     ".",
     "",
 ]
-# the selector_docs places that don't take the tool root
-ROOT_REFUSED_AT = {".": {"op_position"}, "": {"op_position", "check_within"}}
+# the selector_docs places that don't take the tool root (check_path's check has a pattern)
+ROOT_REFUSED_AT = {".": {"op_position", "check_path"}, "": {"op_position", "check_path", "check_within"}}
 # lxml reads a prefixed name ("x:y") only with a prefix map, and Python's ElementPath tokenizer refuses it without
 # one: an invalid selector on every Python.
 SELECTORS_PYTHON_MAY_NOT_TOKENIZE = ["inputs/param[@x:y]"]
@@ -922,6 +1039,147 @@ def test_add_element_positions_are_read(position: str) -> None:
     PatchFile.model_validate(add_element_at(position))
 
 
+# Selectors other than "." that select the tool root in lxml, or read as selecting it ("././.[1]": lxml's position
+# predicates never select the root, and the rule counts a predicate as true)
+SELECTORS_OF_THE_ROOT = [
+    "./.",
+    "././.[1]",
+    "inputs/..",
+    "./inputs/..",
+    "inputs/param/../..",
+    ".//command/..",
+]
+# Selectors that stay below the root, ".." steps and ".." in a quoted value included
+SELECTORS_BELOW_THE_ROOT = [
+    "inputs",
+    "inputs/param/..",
+    "./inputs",
+    "inputs/./param",
+    ".//param",
+    "inputs/param[@name='..']",
+]
+SELECTS_ROOT_TOOL = "<tool><inputs><param name='a'/></inputs><command/></tool>"
+
+
+def root_selector_docs(selector: str) -> dict[str, tuple[dict[str, Any], str]]:
+    """Each place the tool root is refused at, with ``selector`` there and the message refusing the root."""
+    pattern_check = {"pattern": "x", "reason": "r"}
+    position = f"before:{selector}"
+    return {
+        "replace_element": (
+            security_doc({"replace_element": {"path": selector, "old": "<x/>", "new": "<y/>", "occurrences": 1}}),
+            f"selector {selector!r} targets the tool root",
+        ),
+        "remove_element": (
+            security_doc({"remove_element": {"path": selector, "old": "<x/>", "occurrences": 1}}),
+            f"selector {selector!r} targets the tool root",
+        ),
+        "add_element_position": (
+            add_element_at(position),
+            f"position must be first, last, before:<path> or after:<path>, not {position!r}",
+        ),
+        "absent_pattern": (
+            security_doc(QUOTE_LABEL, checks=[{"absent": {"path": selector, **pattern_check}}]),
+            f"{ROOT_PATTERN}{selector!r}",
+        ),
+        "present_pattern": (
+            security_doc(QUOTE_LABEL, checks=[{"present": {"path": selector, **pattern_check}}]),
+            f"{ROOT_PATTERN}{selector!r}",
+        ),
+        "within_pattern_on_dot": (
+            security_doc(QUOTE_LABEL, checks=[{"present": {"within": selector, "path": ".", **pattern_check}}]),
+            f"{ROOT_PATTERN}'.' within {selector!r}",
+        ),
+    }
+
+
+@pytest.mark.parametrize("where", list(root_selector_docs(".")))
+@pytest.mark.parametrize("selector", SELECTORS_OF_THE_ROOT)
+def test_selectors_of_the_root_are_refused_where_the_root_is(selector: str, where: str) -> None:
+    doc, expected = root_selector_docs(selector)[where]
+    with pytest.raises(ValidationError, match=re.escape(expected)):
+        PatchFile.model_validate(doc)
+
+
+@pytest.mark.parametrize("selector", SELECTORS_BELOW_THE_ROOT)
+def test_selectors_below_the_root_are_read_where_the_root_is_refused(selector: str) -> None:
+    for doc, _ in root_selector_docs(selector).values():
+        PatchFile.model_validate(doc)
+
+
+@pytest.mark.parametrize("selector", SELECTORS_OF_THE_ROOT)
+def test_checks_without_a_pattern_may_select_the_root(selector: str) -> None:
+    checks = [
+        {"absent": {"path": selector, "reason": "r"}},
+        {"present": {"path": selector, "reason": "r"}},
+        {"present": {"within": "inputs", "path": selector, "reason": "r"}},
+        {"present": {"within": selector, "path": ".", "reason": "r"}},
+    ]
+    PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=checks))
+
+
+@pytest.mark.parametrize(
+    "within,path,refused",
+    [
+        pytest.param("inputs", ".", False, id="the_within_element"),
+        pytest.param("inputs", "..", True, id="parent_of_a_root_child"),
+        pytest.param("inputs/param", "..", False, id="parent_below_the_root"),
+        pytest.param("inputs/param", "../..", True, id="grandparent"),
+        pytest.param("./.", ".", True, id="root_within"),
+    ],
+)
+def test_a_pattern_under_within_needs_a_path_below_the_root(within: str, path: str, refused: bool) -> None:
+    doc = security_doc(
+        QUOTE_LABEL, checks=[{"present": {"within": within, "path": path, "pattern": "x", "reason": "r"}}]
+    )
+    if refused:
+        with pytest.raises(ValidationError, match=re.escape(f"{ROOT_PATTERN}{path!r} within {within!r}")):
+            PatchFile.model_validate(doc)
+    else:
+        PatchFile.model_validate(doc)
+
+
+@pytest.mark.parametrize(
+    "selector,expected",
+    [
+        *[pytest.param(s, True, id=f"root_{s}") for s in ["", ".", ".[1]", "[@name]", "*/..", *SELECTORS_OF_THE_ROOT]],
+        *[pytest.param(s, False, id=f"below_{s}") for s in ["..", "inputs/../..", "inputs/", "./", ".inputs"]],
+        *[pytest.param(s, False, id=f"below_{s}") for s in SELECTORS_BELOW_THE_ROOT],
+        # with "//", the root is selected when some element below it has the tag
+        pytest.param(".//*/../..", True, id="descendant_grandparent"),
+        pytest.param("inputs//param/../..", True, id="descendant_under_a_child"),
+        pytest.param("inputs//param/..", False, id="descendant_parent_under_a_child"),
+    ],
+)
+def test_selects_root(selector: str, expected: bool) -> None:
+    assert selects_root(selector) is expected
+
+
+@pytest.mark.parametrize(
+    "within,path,expected",
+    [
+        pytest.param("inputs", ".", False, id="the_within_element"),
+        pytest.param("inputs", "..", True, id="parent"),
+        pytest.param("inputs/", "..", False, id="trailing_slash_reads_as_star"),
+        pytest.param("./.", ".", True, id="root_within"),
+        pytest.param(".", "inputs", False, id="child_of_a_root_within"),
+        pytest.param(".//param", "../..", True, id="descendant"),
+    ],
+)
+def test_selects_root_within(within: str, path: str, expected: bool) -> None:
+    assert selects_root(path, within) is expected
+
+
+@pytest.mark.parametrize(
+    "selector", ["", ".", "..", "inputs/", "*/..", *SELECTORS_OF_THE_ROOT, *SELECTORS_BELOW_THE_ROOT]
+)
+def test_selects_root_agrees_with_lxml(selector: str) -> None:
+    tool = etree.fromstring(SELECTS_ROOT_TOOL)
+    selected = any(element is tool for element in find(tool, selector))
+    # lxml's position predicates never select the root; the rule reads ".[1]" as the root
+    assert selects_root(selector) is (selected or selector.endswith(".[1]"))
+
+
 @pytest.mark.parametrize(
     "selector,tags",
     [
@@ -1041,6 +1299,49 @@ def test_a_selector_the_model_refuses_leaves_the_tool_loading(
 
 
 @pytest.mark.parametrize(
+    "check,expected",
+    [
+        pytest.param({"absent": {**ABSENT_BODY, "path": ""}}, EMPTY_CHECK_PATH, id="empty_path"),
+        pytest.param({"absent": {**ABSENT_BODY, "path": "."}}, f"{ROOT_PATTERN}'.'", id="absent_pattern_on_the_root"),
+        pytest.param(
+            {"present": {**without(PRESENT_BODY, "within"), "path": "."}},
+            f"{ROOT_PATTERN}'.'",
+            id="present_pattern_on_the_root",
+        ),
+        pytest.param(
+            {"absent": {**ABSENT_BODY, "path": "inputs/.."}},
+            f"{ROOT_PATTERN}'inputs/..'",
+            id="absent_pattern_on_a_parent_of_the_root",
+        ),
+    ],
+)
+def test_a_check_reading_the_root_leaves_the_tool_loading(
+    tmp_path: Path, probe: XmlToolSource, caplog: pytest.LogCaptureFixture, check: dict[str, Any], expected: str
+) -> None:
+    root = write_collection(tmp_path / "c", {LOCAL_PROBE: security_doc(QUOTE_LABEL, checks=[check])})
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        patched = load_db(root).apply_patches(probe)
+    assert patched is probe and states_of(patched) == []
+    assert any("is invalid, skipped" in r.getMessage() and expected in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("fragment", FRAGMENTS_WITH_A_DOCTYPE)
+def test_a_fragment_with_a_doctype_leaves_the_tool_loading(
+    tmp_path: Path, probe: XmlToolSource, caplog: pytest.LogCaptureFixture, fragment: str
+) -> None:
+    for where, (field, doc) in fragment_docs(fragment).items():
+        root = write_collection(tmp_path / where, {LOCAL_PROBE: doc})
+        caplog.clear()
+        with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+            patched = load_db(root).apply_patches(probe)
+        assert patched is probe and states_of(patched) == [], where
+        expected = f"{field} may not hold a DOCTYPE or entity declarations"
+        assert any(
+            "is invalid, skipped" in r.getMessage() and expected in r.getMessage() for r in caplog.records
+        ), where
+
+
+@pytest.mark.parametrize(
     "doc,what",
     [
         pytest.param(compat_doc(QUOTE_LABEL), "a compat file", id="compat"),
@@ -1100,13 +1401,25 @@ def test_an_invalid_check_rejects_the_file_beside_droppable_metadata() -> None:
             )
             for keys in (("within",), ("pattern",), ("within", "pattern"))
         ],
+        # without a pattern, a check may select the tool root
         *[
-            pytest.param(
-                security_doc(QUOTE_LABEL, checks=[{"absent": {**ABSENT_BODY, "path": path}}]),
-                [{"absent": {**ABSENT_BODY, "path": path}}],
-                id=f"root_path_{path!r}",
+            pytest.param(security_doc(QUOTE_LABEL, checks=[check]), [check], id=f"root_path_{kind}_without_pattern")
+            for kind, check in (
+                ("absent", {"absent": {**without(ABSENT_BODY, "pattern"), "path": "."}}),
+                ("present", {"present": {**without(PRESENT_BODY, "within", "pattern"), "path": "."}}),
+                ("present_within", {"present": {**without(PRESENT_BODY, "pattern"), "path": "."}}),
             )
-            for path in (".", "")
+        ],
+        # under a within that selects elements below the root, "." reads each of them
+        *[
+            pytest.param(security_doc(QUOTE_LABEL, checks=[check]), [check], id=id)
+            for id, check in (
+                (
+                    "pattern_on_the_within_element",
+                    {"present": {**PRESENT_BODY, "within": ".//param[@name='label']/validator", "path": "."}},
+                ),
+                ("pattern_under_a_root_within", {"present": {**PRESENT_BODY, "within": "."}}),
+            )
         ],
         pytest.param(security_doc(QUOTE_LABEL, checks=CHECKS), CHECKS, id="both_types"),
         pytest.param({**MIXED_SECURITY_AND_COMPAT, "checks": CHECKS}, CHECKS, id="mixed_with_security_ops"),
@@ -1718,12 +2031,14 @@ def test_present_check_within_needs_a_match_under_every_element(pattern: str | N
     assert passes("present", tool, within=".//param[validator]", path="validator", pattern=pattern) is expected
 
 
-@pytest.mark.parametrize("root", [".", ""])
-def test_root_paths_select_the_tool_root(root: str) -> None:
-    assert passes("present", path=root)
-    # the root's own text is the whitespace before its first child
-    assert passes("present", path=root, pattern=r"^\s+$")
-    assert passes("absent", path=root, pattern=r"\S")
+def test_root_paths_select_the_tool_root() -> None:
+    assert passes("present", path=".")
+    assert not passes("absent", path=".")
+    # the root's own text is the white space before its first child: the model refuses a pattern there, and ''
+    for root in (".", ""):
+        assert check_passes(etree.fromstring(CHECK_TOOL), unvalidated_check("present", path=root))
+        assert check_passes(etree.fromstring(CHECK_TOOL), unvalidated_check("present", path=root, pattern=r"^\s+$"))
+        assert check_passes(etree.fromstring(CHECK_TOOL), unvalidated_check("absent", path=root, pattern=r"\S"))
 
 
 def test_an_element_without_text_reads_as_empty() -> None:
@@ -3121,6 +3436,27 @@ def test_walk_skips_lost_and_found_quietly(tmp_path: Path, caplog: pytest.LogCap
     assert summary.digest == load_db(plain).collections_summary().collections[0].digest
 
 
+def test_walk_skips_exclusions_files(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    doc = security_doc(QUOTE_LABEL)
+    kept = {LOCAL_PROBE: doc, f"{SHED_PROBE}.yml": doc}
+    plain = patch_collection.PatchCollection(str(write_collection(tmp_path / "plain", kept)))
+    # a collection keeps a version's exclusions beside its file; one without a version file beside it is skipped too
+    exclusions = {
+        "_local/patch_probe/1.0+galaxy0.exclusions.yml": {"excluded": ["x"]},
+        f"{SHED_PROBE}.exclusions.yml": {"excluded": ["x"]},
+        "_local/patch_probe/2.0.exclusions.yml": {"excluded": ["x"]},
+    }
+    root = write_collection(tmp_path / "c", {**kept, **exclusions})
+    with caplog.at_level(logging.INFO, logger="galaxy.tool_util.patches"):
+        collection = patch_collection.PatchCollection(str(root))
+    assert not caplog.records
+    assert collection.keys() == plain.keys() == {LOCAL_KEY, SHED_KEY}
+    assert collection.version_file(("_local", "patch_probe", "1.0+galaxy0.exclusions")) is None
+    assert collection.version_file(("_local", "patch_probe", "2.0.exclusions")) is None
+    assert collection.paths() == plain.paths() == [f"patches/{LOCAL_PROBE}", f"patches/{SHED_PROBE}.yml"]
+    assert collection.digest == plain.digest
+
+
 def test_unknown_collection_format_is_skipped(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     bad = write_collection(tmp_path / "bad", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, format_version=2)
     good = write_collection(tmp_path / "good", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, name="good")
@@ -3129,6 +3465,18 @@ def test_unknown_collection_format_is_skipped(tmp_path: Path, caplog: pytest.Log
     assert [c.name for c in db.collections_summary().collections] == ["good"]
     errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
     assert len(errors) == 2 and "format_version" in errors[0]
+
+
+def test_collection_file_with_an_unhashable_key_is_skipped(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    bad = write_collection(tmp_path / "bad", {LOCAL_PROBE: security_doc(QUOTE_LABEL)})
+    with open(bad / "collection.yml", "a") as f:
+        f.write("? [a]\n: b\n")
+    good = write_collection(tmp_path / "good", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, name="good")
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        db = load_db(bad, good)
+    assert [c.name for c in db.collections_summary().collections] == ["good"]
+    (error,) = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert "can't read collection.yml" in error and "found unhashable key" in error
 
 
 @pytest.mark.parametrize(
@@ -3170,6 +3518,7 @@ def test_codes_file_with_a_wrongly_typed_entry_leaves_out_only_that_entry(
         pytest.param(yaml.safe_dump({"format_version": 1}), id="no_codes"),
         pytest.param(yaml.safe_dump({"format_version": 1, "codes": ["partial_fix"]}), id="codes_not_a_mapping"),
         pytest.param(yaml.safe_dump({"format_version": 2, "codes": CODES}), id="format_version"),
+        pytest.param("format_version: 1\ncodes:\n  ? [partial_fix]\n  : {}\n", id="unhashable_key"),
     ],
 )
 def test_unusable_codes_file_reads_as_absent(tmp_path: Path, content: str, caplog: pytest.LogCaptureFixture) -> None:
@@ -3460,6 +3809,27 @@ def test_duplicate_yaml_keys_reject_the_file(tmp_path: Path, probe: XmlToolSourc
     db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
     patched = db.apply_patches(probe)
     assert patched is probe and patched.patch_state is not None and patched.patch_state.states == []
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param("[a]", id="sequence"),
+        pytest.param("{a: b}", id="mapping"),
+        pytest.param("!!set {a}", id="set"),
+    ],
+)
+def test_unhashable_yaml_keys_reject_the_file(
+    tmp_path: Path, probe: XmlToolSource, key: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    doc = yaml.safe_dump(security_doc(QUOTE_LABEL)) + f"metadata:\n  ? {key}\n  : b\n"
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
+        patched = db.apply_patches(probe)
+    assert patched is probe and patched.patch_state is not None and patched.patch_state.states == []
+    (error,) = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert error.startswith(f"tool patches: test-patches: patches/{LOCAL_PROBE} is invalid, skipped: ")
+    assert "found unhashable key" in error
 
 
 # --- script_sha256 guards and the advisories of applied units ---
