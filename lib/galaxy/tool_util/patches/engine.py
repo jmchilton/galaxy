@@ -6,6 +6,7 @@ from dataclasses import (
     dataclass,
     field,
 )
+from enum import Enum
 from typing import (
     Any,
     cast,
@@ -249,19 +250,44 @@ def _model_source(tree: ElementTree) -> Tuple[Optional[str], Optional[bytes]]:
     return root.get("profile"), etree.tostring(inputs, with_tail=False) if inputs is not None else None
 
 
-def parameter_model_changed(before: ElementTree, after: ElementTree) -> bool:
+class ParameterModelComparison(str, Enum):
+    """How a patched tool's parameter model compares with the unpatched tool's (:func:`compare_parameter_models`)."""
+
+    SAME = "same"
+    CHANGED = "changed"
+    # the unpatched tool's parameter model can't be built, so there is nothing to compare with
+    UNKNOWN = "unknown"
+
+
+def compare_parameter_models(before: ElementTree, after: ElementTree) -> ParameterModelComparison:
+    """Compare the parameter models of the unpatched tool ``before`` and the patched tool ``after`` as Galaxy does.
+
+    The models leave out validators and sanitizers (and ``<options sanitize>``), and options unknown before (such
+    as ``from_file`` ones) may be filled in after. A tool whose profile and ``<inputs>`` are unchanged has the same
+    model, without building either; otherwise both are built: ``unknown`` when the unpatched one can't be built,
+    ``changed`` when only the patched one can't.
+    """
     if _model_source(before) == _model_source(after):
-        return False
+        return ParameterModelComparison.SAME
     try:
         pre = _parameter_model(before)
     except Exception as e:
         log.debug("parameter model unavailable for the unpatched tool, not checking it: %s", e)
-        return False
+        return ParameterModelComparison.UNKNOWN
     try:
         post = _parameter_model(after)
     except Exception:
-        return True
-    return not _same_model(pre, post)
+        return ParameterModelComparison.CHANGED
+    return ParameterModelComparison.SAME if _same_model(pre, post) else ParameterModelComparison.CHANGED
+
+
+def parameter_model_changed(before: ElementTree, after: ElementTree) -> bool:
+    """Whether a patch changes the tool's parameter model, which makes its unit a mismatch.
+
+    :func:`compare_parameter_models` gives ``changed``; ``unknown`` (no model for the unpatched tool) reads as
+    unchanged.
+    """
+    return compare_parameter_models(before, after) is ParameterModelComparison.CHANGED
 
 
 @dataclass

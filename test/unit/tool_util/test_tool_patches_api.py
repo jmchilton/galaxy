@@ -26,10 +26,13 @@ from galaxy.tool_util.patches import (
     collection_digest,
     collection_files_digest,
     CollectionError,
+    compare_parameter_models,
     evaluate_check,
     expanded_sha256_problem,
     failed_checks,
     key_for_path,
+    parameter_model_changed,
+    ParameterModelComparison,
     parse_patch_yaml,
     PatchCollection,
     PatchFile,
@@ -64,15 +67,22 @@ from .test_tool_patches import (
     CHECK_TOOL,
     FRAGMENTS_WITH_A_DOCTYPE,
     GUARD_FIXTURES,
+    ignored_line,
+    ignored_warnings,
     INVALID_PATCH_FILES,
     LABEL_PATTERN,
     LABEL_VALIDATOR,
+    load_db,
+    LOCAL_PROBE,
     make_check,
     NOT_EQUAL,
     NOT_EQUAL_SELECTOR,
+    patch_states,
     PRESENT_BODY,
+    PROBE_TOOL,
     QUOTE_LABEL,
     root_selector_docs,
+    run,
     SCRIPT_GUARD,
     security_doc,
     selector_docs,
@@ -88,6 +98,7 @@ from .test_tool_patches import (
     unvalidated_check,
     VALID_PATCH_FILES,
     VALID_SELECTORS,
+    write_tool,
 )
 
 # --- selector problems ---
@@ -749,7 +760,9 @@ def test_a_present_check_within_has_hits_per_within_element() -> None:
     # the note's validator reads [a-z ], so it has no hit and fails the check
     assert not evaluation.passed
     assert evaluation.hits == [
-        CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6), within="/tool/inputs/param[1]"),
+        CheckHit(
+            path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6), within="/tool/inputs/param[1]"
+        ),
         CheckHit(
             path=FLIPPED_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6), within="/tool/inputs/param[4]"
         ),
@@ -781,9 +794,7 @@ def test_a_present_check_on_the_within_element_itself() -> None:
     evaluation = evaluate("present", within=LABEL_VALIDATOR, path=".", pattern=LABEL_PATTERN)
     assert evaluation.passed
     assert evaluation.hits == [
-        CheckHit(
-            path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="^[a-z]+$", span=(0, 8), within=LABEL_VALIDATOR_PATH
-        )
+        CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="^[a-z]+$", span=(0, 8), within=LABEL_VALIDATOR_PATH)
     ]
 
 
@@ -910,3 +921,93 @@ def test_evaluate_check_raises_what_lxml_raises() -> None:
         evaluate_check(root, check)
     with pytest.raises(ValueError):
         check_passes(root, check)
+
+
+# --- parameter models ---
+
+MODEL_TOOL = """<tool id="model_probe" name="Model Probe" version="1.0" profile="23.0">
+    <command>echo $a</command>
+    <inputs>%s</inputs>
+</tool>
+"""
+INTEGER_A = '<param name="a" type="integer" value="1"/>'
+# the parameter model of a tool with this param can't be built
+UNBUILDABLE_A = '<param name="a" type="integer" value="one"/>'
+
+
+def model_tree(inputs: str) -> Any:
+    return etree.ElementTree(etree.fromstring(MODEL_TOOL % inputs))
+
+
+@pytest.mark.parametrize(
+    "before,after,comparison",
+    [
+        pytest.param(INTEGER_A, INTEGER_A, "same", id="same_inputs"),
+        pytest.param(
+            INTEGER_A,
+            '<param name="a" type="integer" value="1"><validator type="in_range" min="0"/></param>',
+            "same",
+            id="validator_added",
+        ),
+        pytest.param(
+            '<param name="t" type="text"><sanitizer invalid_char=""/></param>',
+            '<param name="t" type="text"/>',
+            "same",
+            id="sanitizer_removed",
+        ),
+        pytest.param(INTEGER_A, '<param name="a" type="text" value="1"/>', "changed", id="type_changed"),
+        pytest.param(INTEGER_A, INTEGER_A + '<param name="b" type="integer" value="2"/>', "changed", id="param_added"),
+        pytest.param(INTEGER_A, UNBUILDABLE_A, "changed", id="patched_model_unbuildable"),
+        pytest.param(UNBUILDABLE_A, INTEGER_A, "unknown", id="unpatched_model_unbuildable"),
+        pytest.param(UNBUILDABLE_A, UNBUILDABLE_A + "<!-- x -->", "unknown", id="neither_buildable"),
+        # unchanged inputs aren't built at all
+        pytest.param(UNBUILDABLE_A, UNBUILDABLE_A, "same", id="unbuildable_but_unchanged"),
+    ],
+)
+def test_compare_parameter_models(before: str, after: str, comparison: str) -> None:
+    result = compare_parameter_models(model_tree(before), model_tree(after))
+    assert result is ParameterModelComparison(comparison)
+    assert result == comparison
+    assert parameter_model_changed(model_tree(before), model_tree(after)) is (comparison == "changed")
+
+
+def test_an_unknown_parameter_model_reads_as_unchanged_when_ops_apply(tmp_path: Path) -> None:
+    probe = write_tool(tmp_path / "probe.xml")
+    unbuildable = write_tool(tmp_path / "unbuildable.xml", PROBE_TOOL.replace(INTEGER_A, UNBUILDABLE_A))
+    retype = {
+        "replace_element": {
+            "path": ".//param[@name='b']",
+            "old": '<param name="b" type="integer" value="2"/>',
+            "new": '<param name="b" type="text" value="2"/>',
+            "occurrences": 1,
+        }
+    }
+    assert run(probe, retype).detail == "parameter model changed"
+    result = run(unbuildable, retype)
+    assert result.tree is not None
+    assert compare_parameter_models(unbuildable.xml_tree, result.tree) is ParameterModelComparison.UNKNOWN
+    assert result.state == "applied"
+
+
+def test_param_model_unknown_is_ignored_at_load(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """``param_model: unknown`` is the collections' own metadata: Galaxy doesn't read it, names it as ignored, and
+    still compares the parameter models."""
+    retype_a = {
+        "replace_element": {
+            "path": ".//param[@name='a']",
+            "old": '<param name="a" type="integer" value="1"/>',
+            "new": '<param name="a" type="text" value="1"/>',
+            "occurrences": 1,
+        }
+    }
+    doc = security_doc(retype_a, param_model="unknown")
+    validation = validate_patch_data(doc)
+    assert validation.patch is not None and validation.problems == []
+    assert validation.ignored == ["param_model"]
+    assert "param_model" not in PatchFile.model_fields
+    root = write_collection(tmp_path / "c", {LOCAL_PROBE: doc})
+    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
+        tool = load_db(root).apply_patches(write_tool(tmp_path / "tools" / "probe.xml"))
+    (state,) = patch_states(tool)
+    assert (state.state, state.detail) == ("mismatch", "parameter model changed")
+    assert ignored_warnings(caplog) == [("WARNING", ignored_line(f"patches/{LOCAL_PROBE}", "param_model"))]
