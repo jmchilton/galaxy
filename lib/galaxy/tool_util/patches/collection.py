@@ -30,8 +30,11 @@ from .model import (
     CodesFile,
     PatchCheck,
     PatchFile,
+    PatchProblem,
+    PatchValidation,
     ScriptGuard,
     standalone_checks,
+    validate_patch_data,
 )
 
 log = logging.getLogger(__name__)
@@ -101,7 +104,53 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 
 def parse_patch_yaml(data: bytes) -> Any:
+    """A patch file's YAML, read safely; duplicate mapping keys are an error."""
     return yaml.load(data, Loader=_UniqueKeyLoader)
+
+
+def expanded_sha256_problem(patch: PatchFile, *, override: bool) -> str | None:
+    """Why ``patch`` is invalid for its place in a collection, as load says it; None when it isn't. ``override``:
+    the file is a per-changeset override (``<version>/@<changeset>.yml``)."""
+    if patch.advisory and patch.advisory.expanded_sha256 and not override:
+        return "expanded_sha256 is only for per-changeset overrides"
+    return None
+
+
+def script_sha256_problem(patch: PatchFile, data: bytes) -> str | None:
+    """Why ``patch``, validated from the file content ``data``, is invalid for how it writes ``script_sha256``, as load
+    says it; None when it isn't. Digests find a guard by these bytes without parsing the file, so they must be
+    there."""
+    if patch.script_sha256 is not None and SCRIPT_GUARD_FIELD not in data:
+        return "script_sha256 must be written as a plain key"
+    return None
+
+
+def validate_patch_bytes(data: bytes, *, override: bool) -> PatchValidation:
+    """Validate one patch file's content as Galaxy does when a collection loads it, returning every problem.
+
+    Parses with ``parse_patch_yaml``, validates the result (``validate_patch_data``), then runs the rules that need
+    the file's place and bytes (``expanded_sha256_problem``, ``script_sha256_problem``) on a file that validates.
+    ``override``: the file is a per-changeset override. Logs nothing; ``PatchCollection`` loads each file with it and
+    logs ``error``.
+    """
+    try:
+        raw = parse_patch_yaml(data)
+    except (yaml.YAMLError, ValueError) as e:
+        return PatchValidation(data=None, patch=None, problems=[PatchProblem("", str(e))], error=str(e))
+    validation = validate_patch_data(raw)
+    if validation.patch is None:
+        return validation
+    problems = [
+        PatchProblem(location, message)
+        for location, message in (
+            ("advisory.expanded_sha256", expanded_sha256_problem(validation.patch, override=override)),
+            ("script_sha256", script_sha256_problem(validation.patch, data)),
+        )
+        if message is not None
+    ]
+    if problems:
+        return PatchValidation(data=raw, patch=None, problems=problems, error=problems[0].message)
+    return validation
 
 
 def _read_yaml(path: str) -> Any:
@@ -373,21 +422,13 @@ class PatchCollection:
         if self._sha256.setdefault(rel, sha256) != sha256:
             log.error("tool patches: %s: %s changed after it was hashed, skipped", self.name, rel)
             return None
-        raw: Any = None
-        try:
-            raw = parse_patch_yaml(data)
-            patch = PatchFile.model_validate(raw)
-            if patch.advisory and patch.advisory.expanded_sha256 and not os.path.basename(rel).startswith("@"):
-                raise ValueError("expanded_sha256 is only for per-changeset overrides")
-            if patch.script_sha256 is not None and SCRIPT_GUARD_FIELD not in data:
-                # Digests find guards by these bytes without parsing (script_guard), so they must be there.
-                raise ValueError("script_sha256 must be written as a plain key")
-        except (yaml.YAMLError, ValidationError, ValueError) as e:
-            log.error("tool patches: %s: %s is invalid, skipped: %s", self.name, rel, e)
-            self._unloaded[rel] = UnloadedPatch.read(raw, sha256)
+        validation = validate_patch_bytes(data, override=os.path.basename(rel).startswith("@"))
+        if validation.patch is None:
+            log.error("tool patches: %s: %s is invalid, skipped: %s", self.name, rel, validation.error)
+            self._unloaded[rel] = UnloadedPatch.read(validation.data, sha256)
             return None
-        self._warn_ignored(rel, patch.ignored + patch.dropped)
-        return LoadedPatch(patch=patch, path=rel, sha256=sha256)
+        self._warn_ignored(rel, validation.ignored + validation.dropped)
+        return LoadedPatch(patch=validation.patch, path=rel, sha256=sha256)
 
     def code(self, code: str) -> CodeEntry | None:
         return self._codes.get(code) if self._codes else None

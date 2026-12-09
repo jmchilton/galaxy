@@ -225,197 +225,190 @@ UPSTREAM_PROVENANCE_CASES: dict[str, dict[str, Any]] = {
 PROVENANCE = {"authored_against": {"repo": "owner1/tools", "commit": "0123456"}, "notes": ["first", {"nested": [1]}]}
 
 
-@pytest.mark.parametrize(
-    "doc",
-    [
-        pytest.param(security_doc({"set_attribute": {"path": "command", "name": "x", "value": "y"}}), id="unknown_op"),
-        pytest.param(security_doc(QUOTE_LABEL, {"kind": "security"}), id="op_without_op_type"),
-        pytest.param(
-            security_doc(
-                {**QUOTE_LABEL, "replace_element": {"path": "x", "old": "<x/>", "new": "<y/>", "occurrences": 1}}
-            ),
-            id="two_op_types",
-        ),
-        *[
-            pytest.param(security_doc(text_op("a", "b", path=f"./@{attr}")), id=f"root_{attr}")
-            for attr in ("id", "version", "profile", "tool_type")
-        ],
-        pytest.param(
-            security_doc({"replace_element": {"path": ".", "old": "<tool/>", "new": "<tool/>", "occurrences": 1}}),
-            id="replace_root",
-        ),
-        pytest.param(
-            security_doc({"remove_element": {"path": ".", "old": "<tool/>", "occurrences": 1}}), id="remove_root"
-        ),
-        pytest.param(
-            security_doc({"replace_element": {"path": "help", "old": "<help/>", "new": "<tool/>", "occurrences": 1}}),
-            id="tool_fragment",
-        ),
-        *[
-            pytest.param(security_doc(text_op("a", "b", occurrences=v)), id=f"occurrences_{v!r}")
-            for v in (True, 1.0, "1", 0)
-        ],
-        pytest.param(security_doc(text_op("a", "a")), id="old_equals_new"),
-        pytest.param(security_doc(text_op("", "b")), id="empty_old"),
-        pytest.param(security_doc(text_op("a", "")), id="empty_new_text"),
-        pytest.param(security_doc(text_op("a", "b", path="command[")), id="bad_selector"),
-        pytest.param(
-            security_doc({"add_element": {"parent": ".", "new": "<stdio/>", "position": "middle", "occurrences": 1}}),
-            id="bad_position",
-        ),
-        pytest.param(
-            security_doc({"replace_element": {"path": "help", "old": "<help>", "new": "<help/>", "occurrences": 1}}),
-            id="bad_fragment",
-        ),
-        pytest.param(security_doc(QUOTE_LABEL, reproducibility_doc=None), id="missing_doc"),
-        pytest.param(security_doc(QUOTE_LABEL, reproducibility_doc="  "), id="blank_doc"),
-        pytest.param(compat_doc(QUOTE_LABEL, reproducibility_doc=None), id="missing_doc_at_identical"),
-        pytest.param(security_doc(QUOTE_LABEL, reproducibility=None), id="missing_level"),
-        pytest.param(
-            security_doc(
-                {
-                    "replace_element": {
-                        "path": "requirements/requirement",
-                        "old": '<requirement type="package">a</requirement>',
-                        "new": '<requirement type="package" version="2">a</requirement>',
-                        "occurrences": 1,
-                    }
-                },
-                reproducibility="ordinary_inputs",
-            ),
-            id="requirements_op_without_flag",
-        ),
-        pytest.param(security_doc(QUOTE_LABEL, changes_requirements=True), id="flag_without_requirements_op"),
-        pytest.param({k: v for k, v in security_doc(QUOTE_LABEL).items() if k != "kind"}, id="missing_kind"),
-        pytest.param(security_doc(QUOTE_LABEL, kind="other"), id="unknown_kind"),
-        pytest.param(security_doc(QUOTE_LABEL, format_version=2), id="format_version"),
-        pytest.param(security_doc({**QUOTE_LABEL, "kind": "compat"}), id="op_kind_differs_from_file"),
-        pytest.param(
-            security_doc(
-                {**QUOTE_LABEL, "kind": "security"}, kind="mixed", upstream=[{**UPSTREAM, "kind": "security"}]
-            ),
-            id="mixed_without_compat",
-        ),
-        pytest.param(
-            security_doc(
-                QUOTE_LABEL,
-                {**text_op("cat", "cat -"), "kind": "compat", "needed_from": "26.1"},
-                kind="mixed",
-                galaxy_change=GALAXY_CHANGE,
-                upstream=[{**UPSTREAM, "kind": "security"}],
-            ),
-            id="mixed_op_without_kind",
-        ),
-        pytest.param(compat_doc(QUOTE_LABEL, needed_from=None), id="compat_op_without_needed_from"),
-        pytest.param(compat_doc(QUOTE_LABEL, reproducibility="unusual_inputs"), id="compat_not_identical"),
-        pytest.param(security_doc({**QUOTE_LABEL, "needed_from": "26.1"}), id="security_op_needed_from"),
-        pytest.param(security_doc(QUOTE_LABEL, needed_from="26.1"), id="security_file_needed_from"),
-        pytest.param(compat_doc(QUOTE_LABEL, needed_from=26.1), id="needed_from_float"),
-        pytest.param(compat_doc(QUOTE_LABEL, needed_from="26.1.2"), id="needed_from_point_release"),
-        pytest.param(security_doc(ops=None), id="neither_ops_nor_advisory"),
-        pytest.param(security_doc(ops=[]), id="empty_ops"),
-        pytest.param(
-            security_doc(ops=None, reproducibility=None, reproducibility_doc=None, advisory=ADVISORY, fixes=[]),
-            id="advisory_only_with_ops_field",
-        ),
-        pytest.param(
-            security_doc(
-                ops=None,
-                reproducibility=None,
-                reproducibility_doc=None,
-                advisory=ADVISORY,
-                changes_requirements=False,
-            ),
-            id="advisory_only_with_explicit_false_flag",
-        ),
-        pytest.param(
-            security_doc(
-                ops=None,
-                reproducibility=None,
-                reproducibility_doc=None,
-                upstream=[],
-                advisory={**ADVISORY, "fixed_in": ""},
-            ),
-            id="advisory_without_upstream_empty_fixed_in",
-        ),
-        pytest.param(python2to3_doc(NE_OP, reproducibility="unusual_inputs"), id="python2to3_not_identical"),
-        pytest.param(python2to3_doc({**NE_OP, "needed_from": "26.1"}), id="python2to3_op_needed_from"),
-        pytest.param(python2to3_doc(NE_OP, needed_from="26.1"), id="python2to3_file_needed_from"),
-        pytest.param(python2to3_doc(text_op("Old help.", "New help.", path="help")), id="python2to3_help_text"),
-        pytest.param(python2to3_doc(text_op("a", "b", path=".//command")), id="python2to3_loose_selector"),
-        pytest.param(python2to3_doc(text_op("a", "b", path="command\n")), id="python2to3_path_with_newline"),
-        pytest.param(
-            python2to3_doc(text_op("a", "b", path="configfiles/configfile")), id="python2to3_unnamed_configfile"
-        ),
-        pytest.param(
-            python2to3_doc(
-                {
-                    "replace_element": {
-                        "path": "command",
-                        "old": "<command/>",
-                        "new": "<command>x</command>",
-                        "occurrences": 1,
-                    }
-                }
-            ),
-            id="python2to3_element_op",
-        ),
-        pytest.param(python2to3_doc({**NE_OP, "kind": "python2to3"}, kind="mixed"), id="mixed_with_python2to3_only"),
-        pytest.param(
-            mixed_python2to3_doc({**QUOTE_LABEL, "kind": "security"}, NE_OP), id="mixed_python2to3_op_without_kind"
-        ),
-        pytest.param(
-            compat_doc(
-                {**QUOTE_LABEL, "kind": "compat"},
-                {**NE_OP, "kind": "python2to3"},
-                kind="mixed",
-                reproducibility="unusual_inputs",
-                reproducibility_reason=None,
-            ),
-            id="mixed_without_security_not_identical",
-        ),
-        pytest.param(
-            security_doc(
-                {**QUOTE_LABEL, "kind": "security"},
-                {**text_op("cat", "cat -"), "kind": "compat"},
-                kind="mixed",
-                needed_from="26.1",
-                galaxy_change=GALAXY_CHANGE,
-                upstream=[],
-                advisory=ADVISORY,
-            ),
-            id="mixed_advisory_without_kind",
-        ),
-        pytest.param(
-            security_doc({"replace_text": {**QUOTE_LABEL["replace_text"], "note": "x"}}), id="unknown_key_in_op_body"
-        ),
-        pytest.param(security_doc({**QUOTE_LABEL, "note": "x"}), id="unknown_key_beside_op_type"),
-        pytest.param(
-            security_doc(QUOTE_LABEL, script_sha256={"path": "s.py", "sha256": "0" * 64, "note": "x"}),
-            id="unknown_key_in_script_sha256",
-        ),
-        pytest.param(security_doc(QUOTE_LABEL, advisory={**ADVISORY, "kind": "other"}), id="advisory_unknown_kind"),
-        pytest.param(
-            security_doc(
-                {**QUOTE_LABEL, "kind": "security"},
-                {
-                    "replace_element": {
-                        "path": "requirements/requirement",
-                        "old": '<requirement type="package">a</requirement>',
-                        "new": '<requirement type="package" version="2">a</requirement>',
-                        "occurrences": 1,
-                    },
-                    "kind": "compat",
-                },
-                kind="mixed",
-                needed_from="26.1",
-                galaxy_change=GALAXY_CHANGE,
-                upstream=[],
-            ),
-            id="mixed_compat_op_touches_requirements",
-        ),
+# Files the model refuses, each for one reason
+INVALID_PATCH_FILES = [
+    pytest.param(security_doc({"set_attribute": {"path": "command", "name": "x", "value": "y"}}), id="unknown_op"),
+    pytest.param(security_doc(QUOTE_LABEL, {"kind": "security"}), id="op_without_op_type"),
+    pytest.param(
+        security_doc({**QUOTE_LABEL, "replace_element": {"path": "x", "old": "<x/>", "new": "<y/>", "occurrences": 1}}),
+        id="two_op_types",
+    ),
+    *[
+        pytest.param(security_doc(text_op("a", "b", path=f"./@{attr}")), id=f"root_{attr}")
+        for attr in ("id", "version", "profile", "tool_type")
     ],
-)
+    pytest.param(
+        security_doc({"replace_element": {"path": ".", "old": "<tool/>", "new": "<tool/>", "occurrences": 1}}),
+        id="replace_root",
+    ),
+    pytest.param(security_doc({"remove_element": {"path": ".", "old": "<tool/>", "occurrences": 1}}), id="remove_root"),
+    pytest.param(
+        security_doc({"replace_element": {"path": "help", "old": "<help/>", "new": "<tool/>", "occurrences": 1}}),
+        id="tool_fragment",
+    ),
+    *[
+        pytest.param(security_doc(text_op("a", "b", occurrences=v)), id=f"occurrences_{v!r}")
+        for v in (True, 1.0, "1", 0)
+    ],
+    pytest.param(security_doc(text_op("a", "a")), id="old_equals_new"),
+    pytest.param(security_doc(text_op("", "b")), id="empty_old"),
+    pytest.param(security_doc(text_op("a", "")), id="empty_new_text"),
+    pytest.param(security_doc(text_op("a", "b", path="command[")), id="bad_selector"),
+    pytest.param(
+        security_doc({"add_element": {"parent": ".", "new": "<stdio/>", "position": "middle", "occurrences": 1}}),
+        id="bad_position",
+    ),
+    pytest.param(
+        security_doc({"replace_element": {"path": "help", "old": "<help>", "new": "<help/>", "occurrences": 1}}),
+        id="bad_fragment",
+    ),
+    pytest.param(security_doc(QUOTE_LABEL, reproducibility_doc=None), id="missing_doc"),
+    pytest.param(security_doc(QUOTE_LABEL, reproducibility_doc="  "), id="blank_doc"),
+    pytest.param(compat_doc(QUOTE_LABEL, reproducibility_doc=None), id="missing_doc_at_identical"),
+    pytest.param(security_doc(QUOTE_LABEL, reproducibility=None), id="missing_level"),
+    pytest.param(
+        security_doc(
+            {
+                "replace_element": {
+                    "path": "requirements/requirement",
+                    "old": '<requirement type="package">a</requirement>',
+                    "new": '<requirement type="package" version="2">a</requirement>',
+                    "occurrences": 1,
+                }
+            },
+            reproducibility="ordinary_inputs",
+        ),
+        id="requirements_op_without_flag",
+    ),
+    pytest.param(security_doc(QUOTE_LABEL, changes_requirements=True), id="flag_without_requirements_op"),
+    pytest.param({k: v for k, v in security_doc(QUOTE_LABEL).items() if k != "kind"}, id="missing_kind"),
+    pytest.param(security_doc(QUOTE_LABEL, kind="other"), id="unknown_kind"),
+    pytest.param(security_doc(QUOTE_LABEL, format_version=2), id="format_version"),
+    pytest.param(security_doc({**QUOTE_LABEL, "kind": "compat"}), id="op_kind_differs_from_file"),
+    pytest.param(
+        security_doc({**QUOTE_LABEL, "kind": "security"}, kind="mixed", upstream=[{**UPSTREAM, "kind": "security"}]),
+        id="mixed_without_compat",
+    ),
+    pytest.param(
+        security_doc(
+            QUOTE_LABEL,
+            {**text_op("cat", "cat -"), "kind": "compat", "needed_from": "26.1"},
+            kind="mixed",
+            galaxy_change=GALAXY_CHANGE,
+            upstream=[{**UPSTREAM, "kind": "security"}],
+        ),
+        id="mixed_op_without_kind",
+    ),
+    pytest.param(compat_doc(QUOTE_LABEL, needed_from=None), id="compat_op_without_needed_from"),
+    pytest.param(compat_doc(QUOTE_LABEL, reproducibility="unusual_inputs"), id="compat_not_identical"),
+    pytest.param(security_doc({**QUOTE_LABEL, "needed_from": "26.1"}), id="security_op_needed_from"),
+    pytest.param(security_doc(QUOTE_LABEL, needed_from="26.1"), id="security_file_needed_from"),
+    pytest.param(compat_doc(QUOTE_LABEL, needed_from=26.1), id="needed_from_float"),
+    pytest.param(compat_doc(QUOTE_LABEL, needed_from="26.1.2"), id="needed_from_point_release"),
+    pytest.param(security_doc(ops=None), id="neither_ops_nor_advisory"),
+    pytest.param(security_doc(ops=[]), id="empty_ops"),
+    pytest.param(
+        security_doc(ops=None, reproducibility=None, reproducibility_doc=None, advisory=ADVISORY, fixes=[]),
+        id="advisory_only_with_ops_field",
+    ),
+    pytest.param(
+        security_doc(
+            ops=None,
+            reproducibility=None,
+            reproducibility_doc=None,
+            advisory=ADVISORY,
+            changes_requirements=False,
+        ),
+        id="advisory_only_with_explicit_false_flag",
+    ),
+    pytest.param(
+        security_doc(
+            ops=None,
+            reproducibility=None,
+            reproducibility_doc=None,
+            upstream=[],
+            advisory={**ADVISORY, "fixed_in": ""},
+        ),
+        id="advisory_without_upstream_empty_fixed_in",
+    ),
+    pytest.param(python2to3_doc(NE_OP, reproducibility="unusual_inputs"), id="python2to3_not_identical"),
+    pytest.param(python2to3_doc({**NE_OP, "needed_from": "26.1"}), id="python2to3_op_needed_from"),
+    pytest.param(python2to3_doc(NE_OP, needed_from="26.1"), id="python2to3_file_needed_from"),
+    pytest.param(python2to3_doc(text_op("Old help.", "New help.", path="help")), id="python2to3_help_text"),
+    pytest.param(python2to3_doc(text_op("a", "b", path=".//command")), id="python2to3_loose_selector"),
+    pytest.param(python2to3_doc(text_op("a", "b", path="command\n")), id="python2to3_path_with_newline"),
+    pytest.param(python2to3_doc(text_op("a", "b", path="configfiles/configfile")), id="python2to3_unnamed_configfile"),
+    pytest.param(
+        python2to3_doc(
+            {
+                "replace_element": {
+                    "path": "command",
+                    "old": "<command/>",
+                    "new": "<command>x</command>",
+                    "occurrences": 1,
+                }
+            }
+        ),
+        id="python2to3_element_op",
+    ),
+    pytest.param(python2to3_doc({**NE_OP, "kind": "python2to3"}, kind="mixed"), id="mixed_with_python2to3_only"),
+    pytest.param(
+        mixed_python2to3_doc({**QUOTE_LABEL, "kind": "security"}, NE_OP), id="mixed_python2to3_op_without_kind"
+    ),
+    pytest.param(
+        compat_doc(
+            {**QUOTE_LABEL, "kind": "compat"},
+            {**NE_OP, "kind": "python2to3"},
+            kind="mixed",
+            reproducibility="unusual_inputs",
+            reproducibility_reason=None,
+        ),
+        id="mixed_without_security_not_identical",
+    ),
+    pytest.param(
+        security_doc(
+            {**QUOTE_LABEL, "kind": "security"},
+            {**text_op("cat", "cat -"), "kind": "compat"},
+            kind="mixed",
+            needed_from="26.1",
+            galaxy_change=GALAXY_CHANGE,
+            upstream=[],
+            advisory=ADVISORY,
+        ),
+        id="mixed_advisory_without_kind",
+    ),
+    pytest.param(
+        security_doc({"replace_text": {**QUOTE_LABEL["replace_text"], "note": "x"}}), id="unknown_key_in_op_body"
+    ),
+    pytest.param(security_doc({**QUOTE_LABEL, "note": "x"}), id="unknown_key_beside_op_type"),
+    pytest.param(
+        security_doc(QUOTE_LABEL, script_sha256={"path": "s.py", "sha256": "0" * 64, "note": "x"}),
+        id="unknown_key_in_script_sha256",
+    ),
+    pytest.param(security_doc(QUOTE_LABEL, advisory={**ADVISORY, "kind": "other"}), id="advisory_unknown_kind"),
+    pytest.param(
+        security_doc(
+            {**QUOTE_LABEL, "kind": "security"},
+            {
+                "replace_element": {
+                    "path": "requirements/requirement",
+                    "old": '<requirement type="package">a</requirement>',
+                    "new": '<requirement type="package" version="2">a</requirement>',
+                    "occurrences": 1,
+                },
+                "kind": "compat",
+            },
+            kind="mixed",
+            needed_from="26.1",
+            galaxy_change=GALAXY_CHANGE,
+            upstream=[],
+        ),
+        id="mixed_compat_op_touches_requirements",
+    ),
+]
+
+
+@pytest.mark.parametrize("doc", INVALID_PATCH_FILES)
 def test_invalid_patch_files_are_rejected(doc: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         PatchFile.model_validate(doc)
@@ -1599,119 +1592,118 @@ def test_unknown_key_in_an_op_rejects_a_file_that_also_has_unknown_metadata(doc:
         PatchFile.model_validate(security_doc(doc, surprise=1))
 
 
-@pytest.mark.parametrize(
-    "doc",
-    [
-        pytest.param(
-            security_doc(
-                text_op("Old help.", "New help.", path="help"),
-                reproducibility="identical",
-                reproducibility_reason="help text only",
-            ),
-            id="help",
+# Files the model reads
+VALID_PATCH_FILES = [
+    pytest.param(
+        security_doc(
+            text_op("Old help.", "New help.", path="help"),
+            reproducibility="identical",
+            reproducibility_reason="help text only",
         ),
-        pytest.param(
-            security_doc(
-                {
-                    "replace_element": {
-                        "path": "requirements/requirement",
-                        "old": '<requirement type="package">a</requirement>',
-                        "new": '<requirement type="package" version="2">a</requirement>',
-                        "occurrences": 1,
-                    }
-                },
-                reproducibility="ordinary_inputs",
-                changes_requirements=True,
-            ),
-            id="requirements",
-        ),
-        pytest.param(
-            security_doc(
-                {
-                    "add_element": {
-                        "parent": ".//param[@name='label']",
-                        "new": '<validator type="regex">[a-z]+</validator>',
-                        "occurrences": 1,
-                    }
-                },
-                reproducibility="rejects_inputs",
-            ),
-            id="validator_proposes_rejects_inputs",
-        ),
-        pytest.param(security_doc(QUOTE_LABEL, advisory={**ADVISORY, "code": "partial_fix"}), id="ops_and_advisory"),
-        pytest.param(
-            security_doc(QUOTE_LABEL, reproducibility="rejects_inputs", reproducibility_reason="reviewed"),
-            id="lowered_with_reason",
-        ),
-        pytest.param(
-            security_doc(
-                {**QUOTE_LABEL, "kind": "security"},
-                {**text_op("cat", "cat -"), "kind": "compat"},
-                kind="mixed",
-                needed_from="26.1",
-                galaxy_change=GALAXY_CHANGE,
-                upstream=[{**UPSTREAM, "kind": "security"}],
-            ),
-            id="mixed",
-        ),
-        pytest.param(security_doc(QUOTE_LABEL), id="security_builder"),
-        pytest.param(compat_doc(QUOTE_LABEL), id="compat_builder"),
-        pytest.param(
-            compat_doc(
-                QUOTE_LABEL, advisory={**ADVISORY, "kind": "security"}, upstream=[{**UPSTREAM, "kind": "security"}]
-            ),
-            id="compat_with_security_advisory",
-        ),
-        pytest.param(
-            compat_doc(
-                {
-                    "remove_element": {
-                        "path": "tests/test",
-                        "old": '<test><param name="a" value="1"/></test>',
-                        "occurrences": 1,
-                    }
+        id="help",
+    ),
+    pytest.param(
+        security_doc(
+            {
+                "replace_element": {
+                    "path": "requirements/requirement",
+                    "old": '<requirement type="package">a</requirement>',
+                    "new": '<requirement type="package" version="2">a</requirement>',
+                    "occurrences": 1,
                 }
-            ),
-            id="remove_element",
+            },
+            reproducibility="ordinary_inputs",
+            changes_requirements=True,
         ),
-        pytest.param(python2to3_doc(NE_OP), id="python2to3"),
-        pytest.param(python2to3_doc({**NE_OP, "kind": "python2to3"}), id="python2to3_op_kind"),
-        pytest.param(
-            python2to3_doc(text_op("#if $a <> 1", "#if $a != 1", path="configfiles/configfile[@name='script']")),
-            id="python2to3_configfile",
+        id="requirements",
+    ),
+    pytest.param(
+        security_doc(
+            {
+                "add_element": {
+                    "parent": ".//param[@name='label']",
+                    "new": '<validator type="regex">[a-z]+</validator>',
+                    "occurrences": 1,
+                }
+            },
+            reproducibility="rejects_inputs",
         ),
-        pytest.param(
-            python2to3_doc(NE_OP, upstream=[{**UPSTREAM, "kind": "python2to3"}]), id="python2to3_with_upstream_pr"
+        id="validator_proposes_rejects_inputs",
+    ),
+    pytest.param(security_doc(QUOTE_LABEL, advisory={**ADVISORY, "code": "partial_fix"}), id="ops_and_advisory"),
+    pytest.param(
+        security_doc(QUOTE_LABEL, reproducibility="rejects_inputs", reproducibility_reason="reviewed"),
+        id="lowered_with_reason",
+    ),
+    pytest.param(
+        security_doc(
+            {**QUOTE_LABEL, "kind": "security"},
+            {**text_op("cat", "cat -"), "kind": "compat"},
+            kind="mixed",
+            needed_from="26.1",
+            galaxy_change=GALAXY_CHANGE,
+            upstream=[{**UPSTREAM, "kind": "security"}],
         ),
-        pytest.param(
-            mixed_python2to3_doc({**QUOTE_LABEL, "kind": "security"}, {**NE_OP, "kind": "python2to3"}),
-            id="mixed_security_python2to3",
+        id="mixed",
+    ),
+    pytest.param(security_doc(QUOTE_LABEL), id="security_builder"),
+    pytest.param(compat_doc(QUOTE_LABEL), id="compat_builder"),
+    pytest.param(
+        compat_doc(QUOTE_LABEL, advisory={**ADVISORY, "kind": "security"}, upstream=[{**UPSTREAM, "kind": "security"}]),
+        id="compat_with_security_advisory",
+    ),
+    pytest.param(
+        compat_doc(
+            {
+                "remove_element": {
+                    "path": "tests/test",
+                    "old": '<test><param name="a" value="1"/></test>',
+                    "occurrences": 1,
+                }
+            }
         ),
-        pytest.param(
-            compat_doc(
-                {**QUOTE_LABEL, "kind": "compat"},
-                {**NE_OP, "kind": "python2to3"},
-                kind="mixed",
-            ),
-            id="mixed_compat_python2to3",
+        id="remove_element",
+    ),
+    pytest.param(python2to3_doc(NE_OP), id="python2to3"),
+    pytest.param(python2to3_doc({**NE_OP, "kind": "python2to3"}), id="python2to3_op_kind"),
+    pytest.param(
+        python2to3_doc(text_op("#if $a <> 1", "#if $a != 1", path="configfiles/configfile[@name='script']")),
+        id="python2to3_configfile",
+    ),
+    pytest.param(
+        python2to3_doc(NE_OP, upstream=[{**UPSTREAM, "kind": "python2to3"}]), id="python2to3_with_upstream_pr"
+    ),
+    pytest.param(
+        mixed_python2to3_doc({**QUOTE_LABEL, "kind": "security"}, {**NE_OP, "kind": "python2to3"}),
+        id="mixed_security_python2to3",
+    ),
+    pytest.param(
+        compat_doc(
+            {**QUOTE_LABEL, "kind": "compat"},
+            {**NE_OP, "kind": "python2to3"},
+            kind="mixed",
         ),
-        *[
-            pytest.param(security_doc(QUOTE_LABEL, upstream=[{**UPSTREAM, **fields}]), id=f"upstream_{name}")
-            for name, fields in UPSTREAM_PROVENANCE_CASES.items()
-        ],
-        pytest.param(security_doc(QUOTE_LABEL, provenance=PROVENANCE), id="provenance_nested"),
-        pytest.param(security_doc(QUOTE_LABEL, provenance={}), id="provenance_empty"),
-        pytest.param({**security_doc(QUOTE_LABEL), "provenance": None}, id="provenance_null"),
-        pytest.param(
-            security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=ADVISORY, provenance=PROVENANCE),
-            id="advisory_only_provenance",
-        ),
-        pytest.param(
-            compat_doc(QUOTE_LABEL, upstream=[{**UPSTREAM, **UPSTREAM_PROVENANCE}], provenance=PROVENANCE),
-            id="compat_with_every_provenance_field",
-        ),
+        id="mixed_compat_python2to3",
+    ),
+    *[
+        pytest.param(security_doc(QUOTE_LABEL, upstream=[{**UPSTREAM, **fields}]), id=f"upstream_{name}")
+        for name, fields in UPSTREAM_PROVENANCE_CASES.items()
     ],
-)
+    pytest.param(security_doc(QUOTE_LABEL, provenance=PROVENANCE), id="provenance_nested"),
+    pytest.param(security_doc(QUOTE_LABEL, provenance={}), id="provenance_empty"),
+    pytest.param({**security_doc(QUOTE_LABEL), "provenance": None}, id="provenance_null"),
+    pytest.param(
+        security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=ADVISORY, provenance=PROVENANCE),
+        id="advisory_only_provenance",
+    ),
+    pytest.param(
+        compat_doc(QUOTE_LABEL, upstream=[{**UPSTREAM, **UPSTREAM_PROVENANCE}], provenance=PROVENANCE),
+        id="compat_with_every_provenance_field",
+    ),
+]
+
+
+@pytest.mark.parametrize("doc", VALID_PATCH_FILES)
 def test_valid_patch_files_load(doc: dict[str, Any]) -> None:
     PatchFile.model_validate(doc)
 
