@@ -66,6 +66,7 @@ from galaxy.tool_util_models.tool_source import (
 )
 from galaxy.util import requests
 from galaxy.util.bunch import Bunch
+from galaxy.util.checkers import ZIP_LEADING_SIGNATURES
 from galaxy.util.compression_utils import CompressedFile
 from galaxy.util.hash_util import (
     memory_bound_hexdigest,
@@ -704,7 +705,7 @@ class GalaxyInteractorApi:
                     prefix = os.path.basename(filename)
                     path = tempfile.mkdtemp(prefix=prefix)
                     fileobj = io.BytesIO(response.content)
-                    if zipfile.is_zipfile(fileobj):
+                    if response.content[:4] in ZIP_LEADING_SIGNATURES and zipfile.is_zipfile(fileobj):
                         with zipfile.ZipFile(fileobj) as contents:
                             contents.extractall(path=path)
                     else:
@@ -1703,13 +1704,13 @@ def verify_collection(output_collection_def, data_collection, verify_dataset):
             raise AssertionError(message)
 
     actual_element_count = len(data_collection["elements"])
-    if output_collection_def.count and output_collection_def.count != actual_element_count:
+    if output_collection_def.count is not None and output_collection_def.count != actual_element_count:
         message = f"Output collection '{name}': expected to have {output_collection_def.count} elements, but it had {actual_element_count}."
         raise AssertionError(message)
-    if output_collection_def.min and output_collection_def.min > actual_element_count:
+    if output_collection_def.min is not None and output_collection_def.min > actual_element_count:
         message = f"Output collection '{name}': expected to have at least {output_collection_def.min} elements, but it had {actual_element_count}."
         raise AssertionError(message)
-    if output_collection_def.max and output_collection_def.max < actual_element_count:
+    if output_collection_def.max is not None and output_collection_def.max < actual_element_count:
         message = f"Output collection '{name}': expected to have at most {output_collection_def.max} elements, but it had {actual_element_count}."
         raise AssertionError(message)
     expected_name = output_collection_def.metadata.get("name")

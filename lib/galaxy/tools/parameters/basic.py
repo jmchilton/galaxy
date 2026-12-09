@@ -60,6 +60,7 @@ from galaxy.tool_util.parser.util import (
     multiple_select_value_split,
     ParameterParseException,
 )
+from galaxy.tool_util_models.parameters import ensure_color_valid
 from galaxy.tool_util_models.tool_source import DrillDownOptionsDict
 from galaxy.tool_util_models.untrusted import is_loading_untrusted_tools
 from galaxy.tools.parameters.options import ParameterOption
@@ -1029,6 +1030,24 @@ class ColorToolParameter(ToolParameter):
     (255, 255, 255)
     >>> with assert_throws_param_value_error("Parameter '_name': Failed to convert 'None' to RGB."):
     ...      p.to_param_dict_string(None)
+    >>> p = ColorToolParameter(None, XML('<param name="_name" type="color" value="#ffffff"/>'))
+    >>> print(p.from_json("#AABBCC", trans), p.from_json("grey", trans), p.from_json("ff0000", trans))
+    #AABBCC grey ff0000
+    >>> with assert_throws_param_value_error("Parameter '_name': a color in the format #RRGGBB or a color name is required"):
+    ...      p.from_json("#fff'; id; '", trans)
+    >>> with assert_throws_param_value_error("Parameter '_name': a color in the format #RRGGBB or a color name is required"):
+    ...      p.to_param_dict_string("#fff'; id; '")
+    >>> p = ColorToolParameter(None, XML('<param name="_name" type="color" value="#ffffff" optional="true"/>'))
+    >>> assert p.from_json(None, trans) is None
+    >>> p = ColorToolParameter(None, XML('<param name="_name" type="color" value=""/>'))
+    >>> assert p.from_json(p.get_initial_value(trans, {}), trans) == ""
+    >>> with assert_throws_param_value_error("Parameter '_name': a color is required"):
+    ...      p.from_json(None, trans)
+    >>> p = ColorToolParameter(None, XML('<param name="_name" type="color" value="#ffffff" rgb="True"/>'))
+    >>> print(p.from_json("#AABBCC", trans), p.from_json("ff0000", trans))
+    #AABBCC ff0000
+    >>> with assert_throws_param_value_error("Parameter '_name': a color in the format #RRGGBB is required"):
+    ...      p.from_json("grey", trans)
     """
 
     def __init__(self, tool: Optional["Tool"], input_source):
@@ -1041,7 +1060,34 @@ class ColorToolParameter(ToolParameter):
         if self.value is not None:
             return self.value.lower()
 
+    def _ensure_color(self, value: Any) -> None:
+        if value in ("", None):
+            return
+        if self.rgb:
+            # to_param_dict_string converts six hex digits, a color name has no RGB form.
+            if isinstance(value, str) and re.fullmatch(r"#?[0-9a-fA-F]{6}", value):
+                return
+            raise ParameterValueError("a color in the format #RRGGBB is required", self.name, value)
+        # Tools declare color names ("grey") and bare hex ("ff0000") as defaults.
+        if isinstance(value, str) and value.isascii() and value.isalnum():
+            return
+        try:
+            ensure_color_valid(value.lower() if isinstance(value, str) else value)
+        except ValueError:
+            raise ParameterValueError(
+                "a color in the format #RRGGBB or a color name is required", self.name, value
+            ) from None
+
+    def from_json(self, value, trans, other_values=None):
+        if contains_workflow_parameter(value) and trans.workflow_building_mode is workflow_building_modes.ENABLED:
+            return value
+        if value is None and not self.optional:
+            raise ParameterValueError("a color is required", self.name, value)
+        self._ensure_color(value)
+        return value
+
     def to_param_dict_string(self, value, other_values=None):
+        self._ensure_color(value)
         if self.rgb:
             try:
                 return str(tuple(int(value.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)))
@@ -1167,6 +1213,9 @@ class SelectToolParameter(ToolParameter):
     # A stored string is a single selected option. Subclasses that parse separated
     # strings in from_json leave stored strings to from_json instead.
     stored_string_is_single_option: bool = True
+    # A required single select with no option marked selected starts on its first option.
+    # Workflow parameter inputs turn this off: their only preselection is the declared default.
+    default_to_first_option: bool = True
 
     def __init__(self, tool: Optional["Tool"], input_source, context=None):
         input_source = ensure_input_source(input_source)
@@ -1408,7 +1457,7 @@ class SelectToolParameter(ToolParameter):
             return None
         value = [option.value for option in options if option.selected]
         if len(value) == 0:
-            if not self.optional and not self.multiple and options:
+            if self.default_to_first_option and not self.optional and not self.multiple and options:
                 # Nothing selected, but not optional and not a multiple select, with some values,
                 # so we have to default to something (the HTML form will anyway)
                 value2: str | list[str] | None = options[0].value
@@ -1472,6 +1521,8 @@ class SelectToolParameter(ToolParameter):
         d["display"] = self.display
         d["multiple"] = self.multiple
         d["textable"] = is_runtime_context(trans, other_values)
+        if not self.default_to_first_option:
+            d["default_to_first_option"] = False
         return d
 
     def validate(self, value, trans: "ProvidesHistoryContext | None" = None):
@@ -1790,12 +1841,8 @@ class ColumnListParameter(SelectToolParameter):
         if not datasets:
             return []
         column_list = None
-        for dataset in util.listify(datasets):
-            # Use representative dataset if a dataset collection is parsed
-            if isinstance(dataset, HistoryDatasetCollectionAssociation):
-                dataset = dataset.to_hda_representative()
-            if isinstance(dataset, DatasetCollectionElement):
-                dataset = dataset.first_dataset_instance()
+        for value in util.listify(datasets):
+            dataset = self._representative_dataset(value)
             if isinstance(dataset, HistoryDatasetAssociation) and self.ref_input and self.ref_input.formats:
                 direct_match, target_ext, converted_dataset = dataset.find_conversion_destination(
                     self.ref_input.formats
@@ -1806,7 +1853,7 @@ class ColumnListParameter(SelectToolParameter):
                     else:
                         dataset = converted_dataset
             # Columns can only be identified if the dataset is ready and metadata is available
-            if not hasattr(dataset, "metadata") or not dataset.metadata.get_if_set("columns"):
+            if not isinstance(dataset, DatasetInstance) or not dataset.metadata.get_if_set("columns"):
                 return []
             # Build up possible columns for this dataset
             this_column_list = []
@@ -1824,6 +1871,20 @@ class ColumnListParameter(SelectToolParameter):
                 column_list = [c for c in column_list if c in this_column_list]
         return column_list
 
+    @staticmethod
+    def _representative_dataset(
+        value: DatasetInstance | HistoryDatasetCollectionAssociation | DatasetCollectionElement | RuntimeValue | None,
+    ) -> DatasetInstance | RuntimeValue | None:
+        """
+        The dataset that stands for one value of the data reference: a dataset
+        collection or collection element is represented by its first dataset.
+        """
+        if isinstance(value, HistoryDatasetCollectionAssociation):
+            return value.to_hda_representative()
+        if isinstance(value, DatasetCollectionElement):
+            return value.first_dataset_instance()
+        return value
+
     def get_options(self, trans: "ProvidesHistoryContext", other_values) -> Sequence[ParameterOption]:
         """
         Show column labels rather than c1..cn if use_header_names=True
@@ -1838,19 +1899,17 @@ class ColumnListParameter(SelectToolParameter):
         # if available use column_names metadata for option names
         # otherwise read first row - assume is a header with tab separated names
         if self.usecolnames:
-            dataset = other_values.get(self.data_ref, None)
-            if isinstance(dataset, HistoryDatasetCollectionAssociation):
-                dataset = dataset.to_hda_representative()
-            if isinstance(dataset, DatasetCollectionElement):
-                dataset = dataset.first_dataset_instance()
-            column_names = getattr(dataset, "metadata", None) and dataset.metadata.get_if_set("column_names")
+            # a data parameter with multiple="true" references a list of datasets,
+            # the first one names the columns
+            dataset = self._representative_dataset(util.listify(other_values[self.data_ref])[0])
+            column_names = isinstance(dataset, DatasetInstance) and dataset.metadata.get_if_set("column_names")
             if column_names:
                 try:
                     options = [ParameterOption(f"c{c}: {column_names[int(c) - 1]}", c, False) for c in column_list]
                 except IndexError:
                     # ignore and rely on fallback
                     pass
-            else:
+            elif isinstance(dataset, DatasetInstance):
                 try:
                     with open(dataset.get_file_name()) as f:
                         head = f.readline()
@@ -1885,16 +1944,11 @@ class ColumnListParameter(SelectToolParameter):
         return set(legal_values)
 
     def is_file_empty(self, trans: "ProvidesHistoryContext", other_values):
-        for dataset in util.listify(other_values.get(self.data_ref)):
-            # Use representative dataset if a dataset collection is parsed
-            if isinstance(dataset, HistoryDatasetCollectionAssociation):
-                if dataset.populated:
-                    dataset = dataset.to_hda_representative()
-                else:
-                    # That's fine, we'll check again on execution
-                    return True
-            if isinstance(dataset, DatasetCollectionElement):
-                dataset = dataset.first_dataset_instance()
+        for value in util.listify(other_values.get(self.data_ref)):
+            if isinstance(value, HistoryDatasetCollectionAssociation) and not value.populated:
+                # That's fine, we'll check again on execution
+                return True
+            dataset = self._representative_dataset(value)
             if isinstance(dataset, DatasetInstance):
                 return not dataset.has_data()
             if is_runtime_value(dataset):
@@ -3392,14 +3446,7 @@ class DataCollectionToolParameter(BaseDataToolParameter):
                 column_definitions_ok = column_definitions_compatible(collection_cols, self._column_definitions)
             if column_definitions_ok:
                 entries.append(("direct", hdca, match.implicit_conversion, None))
-        if can_map := history_query.can_map_over(hdca):
-            subcollection_type = can_map.collection_type
-            collection_type = hdca.collection.collection_type
-            if subcollection_type == "paired_or_unpaired" and not collection_type.endswith("paired_or_unpaired"):
-                if collection_type.endswith("paired"):
-                    subcollection_type = "paired"
-                else:
-                    subcollection_type = "single_datasets"
+        if subcollection_type := history_query.map_over_type(hdca):
             entries.append(("multirun", hdca, match.implicit_conversion, subcollection_type))
         return entries or None
 

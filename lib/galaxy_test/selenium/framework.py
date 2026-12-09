@@ -7,6 +7,7 @@ import logging
 import os
 import traceback
 import unittest
+from contextlib import contextmanager
 from functools import (
     partial,
     wraps,
@@ -21,17 +22,13 @@ import pytest
 import requests
 import yaml
 from requests.models import Response
-from selenium.common.exceptions import (
-    NoSuchElementException,
-    StaleElementReferenceException,
-)
+from selenium.common.exceptions import StaleElementReferenceException
 
 from galaxy.selenium import driver_factory
 from galaxy.selenium.axe_results import assert_baseline_accessible
 from galaxy.selenium.context import GalaxySeleniumContext
 from galaxy.selenium.has_driver import (
     DEFAULT_AXE_SCRIPT_URL,
-    SeleniumTimeoutException,
 )
 from galaxy.selenium.has_driver_protocol import (
     BackendType,
@@ -445,6 +442,9 @@ class TestWithSeleniumMixin(GalaxyTestSeleniumContext, UsesApiTestCaseMixin, Use
     # GALAXY_TEST_SELENIUM_ADMIN_USER_PASSWORD
     run_as_admin = False
 
+    # Set once a driver is allocated and cleared by tear_down_driver.
+    _driver_allocated = False
+
     # where we pull axe from if enabled
     axe_script_url = GALAXY_TEST_AXE_SCRIPT_URL
 
@@ -502,21 +502,25 @@ class TestWithSeleniumMixin(GalaxyTestSeleniumContext, UsesApiTestCaseMixin, Use
         self.target_url_from_selenium = self._target_url_from_selenium()
         self.snapshots = []
         self.setup_driver_and_session()
+        if self.run_as_admin and GALAXY_TEST_SELENIUM_ADMIN_USER_EMAIL == DEFAULT_ADMIN_USER:
+            self._setup_interactor()
+            self._setup_user(GALAXY_TEST_SELENIUM_ADMIN_USER_EMAIL)
+        self._try_setup_with_driver()
+
+    @contextmanager
+    def _tear_down_driver_on_error(self):
         # Once the driver is allocated, any subsequent failure must still
         # tear it down: pytest does not call tearDown when setUp raises, so
         # without this the Playwright asyncio loop would stay registered as
         # "running" on the main thread and cascade every subsequent test's
         # setUp with "Sync API inside the asyncio loop".
         try:
-            if self.run_as_admin and GALAXY_TEST_SELENIUM_ADMIN_USER_EMAIL == DEFAULT_ADMIN_USER:
-                self._setup_interactor()
-                self._setup_user(GALAXY_TEST_SELENIUM_ADMIN_USER_EMAIL)
-            self._try_setup_with_driver()
-        except Exception:
+            yield
+        except BaseException:
             try:
                 self.tear_down_driver()
             except Exception:
-                logger.exception("Error tearing down driver after setup_selenium failure")
+                logger.exception("Error tearing down driver after setup failure")
             raise
 
     def _try_setup_with_driver(self):
@@ -587,13 +591,23 @@ class TestWithSeleniumMixin(GalaxyTestSeleniumContext, UsesApiTestCaseMixin, Use
         self.tear_down_driver()
         self.target_url_from_selenium = self._target_url_from_selenium()
         self.setup_driver_and_session()
-        self._try_setup_with_driver()
+        with self._tear_down_driver_on_error():
+            self._try_setup_with_driver()
 
     def setup_driver_and_session(self):
         virtual_display_enabled = use_virtual_display()
         self.display = driver_factory.virtual_display_if_enabled(virtual_display_enabled)
-        self.configured_driver = get_configured_driver()
-        self._setup_galaxy_logging()
+        try:
+            self.configured_driver = get_configured_driver()
+        except BaseException:
+            try:
+                self.display.stop()
+            except Exception:
+                logger.exception("Error stopping virtual display after driver allocation failure")
+            raise
+        self._driver_allocated = True
+        with self._tear_down_driver_on_error():
+            self._setup_galaxy_logging()
 
     def _setup_galaxy_logging(self):
         self.home()
@@ -614,6 +628,10 @@ class TestWithSeleniumMixin(GalaxyTestSeleniumContext, UsesApiTestCaseMixin, Use
             self.register()
 
     def tear_down_driver(self):
+        # A setup failure already tore the driver down; tearDown must not quit it again.
+        if not self._driver_allocated:
+            return
+        self._driver_allocated = False
         exception = None
         if self.backend_type == "playwright":
             try:
@@ -675,6 +693,16 @@ class TestWithSeleniumMixin(GalaxyTestSeleniumContext, UsesApiTestCaseMixin, Use
         text = modal_element.text
         assert expected_text in text, f"Failed to find expected text [{expected_text}] in modal text [{text}]"
 
+    def assert_rule_builder_source(
+        self,
+        source: dict[str, Any],
+        expected_rules: list[dict[str, Any]],
+        expected_mapping: list[tuple[str, list[int]]],
+    ) -> None:
+        """Check rule builder source JSON: full ``rules`` list and ordered ``(type, columns)`` of ``mapping``."""
+        assert source["rules"] == expected_rules, source
+        assert [(m["type"], m["columns"]) for m in source["mapping"]] == expected_mapping, source
+
     def ensure_visualization_available(self, hid, visualization_name):
         """Skip or fail a test if visualization for file doesn't appear.
 
@@ -689,6 +717,12 @@ class TestWithSeleniumMixin(GalaxyTestSeleniumContext, UsesApiTestCaseMixin, Use
 
 class SeleniumTestCase(FunctionalTestCase, TestWithSeleniumMixin):
     galaxy_driver_class = GalaxyTestDriver
+
+    def setup_method(self):
+        # pytest skips teardown_method when setup_method raises, so tear the
+        # driver down here when a subclass setUp fails after allocating it.
+        with self._tear_down_driver_on_error():
+            super().setup_method()
 
     def setUp(self):
         super().setUp()
@@ -953,117 +987,24 @@ class RunsToolTests(NavigatesGalaxyMixin):
         required_filenames: set,
         collection_hid_map: dict | None = None,
     ):
-        """Fill tool form inputs from test definition.
-
-        Two-pass approach for conditionals: set shallow params first so
-        conditionals reveal nested params, then retry deferred ones.
-        Data/collection params set last.
-        """
-        inputs = test_def.get("inputs", {})
-        if not inputs:
-            return
+        """Fill the tool form from a test definition's inputs, selecting staged data by hid."""
         collection_hid_map = collection_hid_map or {}
-
-        data_params = []
-        collection_params = []
-        non_data_params = []
-        repeat_counts: dict[str, int] = {}
-
-        for key, value in inputs.items():
+        values: dict = {}
+        data: dict[str, int | str] = {}
+        collections: dict[str, int | str] = {}
+        for key, value in test_def.get("inputs", {}).items():
             raw_value = value[0] if isinstance(value, list) and len(value) == 1 else value
-
-            repeat_match = self._parse_repeat_key(key)
-            if repeat_match:
-                repeat_name, repeat_index, _child_key = repeat_match
-                if repeat_name not in repeat_counts:
-                    repeat_counts[repeat_name] = 0
-                repeat_counts[repeat_name] = max(repeat_counts[repeat_name], repeat_index + 1)
-
             if isinstance(raw_value, dict) and raw_value.get("model_class") == "TestCollectionDef":
-                collection_params.append((key, raw_value))
+                hid = collection_hid_map.get(key)
+                assert hid is not None, f"No staged collection for param {key}"
+                collections[key] = f"{hid}: {raw_value.get('name', '')}"
             elif isinstance(raw_value, str) and raw_value in required_filenames:
-                data_params.append((key, value))
+                hid = hid_map.get(raw_value)
+                assert hid is not None, f"No staged file for data param {key}={raw_value}"
+                data[key] = f"{hid}: {raw_value}"
             else:
-                non_data_params.append((key, value))
-
-        for repeat_name, count in repeat_counts.items():
-            self._add_repeat_instances(repeat_name, count)
-
-        self._expand_collapsed_sections()
-
-        non_data_params.sort(key=lambda kv: kv[0].count("|"))
-
-        deferred = []
-        for key, value in non_data_params:
-            try:
-                self._set_tool_form_value(key, value, required_filenames)
-                self.sleep_for(self.wait_types.UX_RENDER)
-            except (NoSuchElementException, SeleniumTimeoutException, AssertionError):
-                deferred.append((key, value))
-
-        if deferred:
-            self.sleep_for(self.wait_types.UX_RENDER)
-            for key, value in deferred:
-                expanded_id = key.replace("|", "-")
-                if self.components.tool_form.parameter_div(parameter=expanded_id).is_absent:
-                    continue
-                self._set_tool_form_value(key, value, required_filenames)
-
-        for key, value in data_params:
-            if isinstance(value, list) and len(value) == 1:
-                value = value[0]
-            hid = hid_map.get(value)
-            assert hid is not None, f"No staged file for data param {key}={value}"
-            is_multiple = self._is_multi_data_param(key)
-            if is_multiple:
-                self._clear_multiselect_tags(key)
-            self.tool_set_value(key, f"{hid}: {value}", expected_type="data", multiple=is_multiple)
-
-        for key, coll_def in collection_params:
-            hid = collection_hid_map.get(key)
-            assert hid is not None, f"No staged collection for param {key}"
-            coll_name = coll_def.get("name", "")
-            self.tool_set_value(key, f"{hid}: {coll_name}", expected_type="data")
-
-    def _is_multi_data_param(self, expanded_id: str) -> bool:
-        return not self.components.tool_form.parameter_form_selection(parameter=expanded_id).is_absent
-
-    def _clear_multiselect_tags(self, expanded_id: str):
-        tag_close = self.components.tool_form.parameter_multiselect_tag_close(parameter=expanded_id)
-        for _ in range(20):
-            close_buttons = tag_close.all()
-            if not close_buttons:
-                break
-            close_buttons[0].click()
-            self.sleep_for(self.wait_types.UX_RENDER)
-
-    @staticmethod
-    def _parse_repeat_key(key: str):
-        import re
-
-        if match := re.match(r"^(.+?)_(\d+)\|(.+)$", key):
-            return match.group(1), int(match.group(2)), match.group(3)
-        return None
-
-    def _add_repeat_instances(self, repeat_name: str, count: int):
-        for _ in range(count):
-            self.components.tool_form.repeat_insert_named(name=repeat_name).wait_for_and_click()
-            self.sleep_for(self.wait_types.UX_RENDER)
-
-    def _expand_collapsed_sections(self):
-        self.components.tool_form.execute.wait_for_visible()
-        for header in self.components.tool_form.section_header.all():
-            header.click()
-            self.sleep_for(self.wait_types.UX_RENDER)
-
-    # -- Value setting --
-
-    def _set_tool_form_value(self, key: str, value, required_filenames: set):
-        if isinstance(value, list) and len(value) == 1:
-            value = value[0]
-        if isinstance(value, str) and value in required_filenames:
-            return
-        self.form_element_set_value(key, value)
+                values[key] = value
+        self.tool_form_fill(values, {**data, **collections})
 
     # -- Output verification --
 
