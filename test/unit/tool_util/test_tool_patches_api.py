@@ -8,13 +8,20 @@ from typing import Any
 
 import pytest
 import yaml
+from lxml import etree
 from pydantic import ValidationError
 
 from galaxy.tool_util.patches import (
+    check_passes,
+    CheckEvaluation,
+    CheckHit,
+    checks as patch_checks,
     collection_digest,
     collection_files_digest,
     CollectionError,
+    evaluate_check,
     expanded_sha256_problem,
+    failed_checks,
     key_for_path,
     parse_patch_yaml,
     PatchCollection,
@@ -26,7 +33,11 @@ from galaxy.tool_util.patches import (
     validate_patch_bytes,
     validate_patch_data,
 )
-from galaxy.tool_util.patches.model import _check_selector
+from galaxy.tool_util.patches.checks import CHECK_HIT_TEXT_LENGTH
+from galaxy.tool_util.patches.model import (
+    _check_selector,
+    PatchCheck,
+)
 from galaxy.tool_util.patches.xmlutil import (
     invalid_selector_attributes,
     invalid_selector_tags,
@@ -43,9 +54,13 @@ from galaxy.tool_util.unittest_utils.tool_patches import write_collection
 from .test_tool_patches import (
     ABSENT_BODY,
     ADVISORY,
+    CHECK_TOOL,
     FRAGMENTS_WITH_A_DOCTYPE,
     GUARD_FIXTURES,
     INVALID_PATCH_FILES,
+    LABEL_PATTERN,
+    LABEL_VALIDATOR,
+    make_check,
     NOT_EQUAL,
     NOT_EQUAL_SELECTOR,
     PRESENT_BODY,
@@ -63,6 +78,7 @@ from .test_tool_patches import (
     SELECTORS_WITH_WHITESPACE_OUTSIDE_QUOTES,
     SPACED_NOT_EQUAL_SELECTOR,
     text_op,
+    unvalidated_check,
     VALID_PATCH_FILES,
     VALID_SELECTORS,
 )
@@ -658,3 +674,232 @@ def test_collection_digest_of_galaxys_fixtures(collection: Path) -> None:
 def test_collection_digest_of_an_unusable_collection_raises(tmp_path: Path) -> None:
     with pytest.raises(CollectionError):
         collection_digest(str(write_collection(tmp_path / "c", {}, format_version=2)))
+
+
+# --- checks with what they matched ---
+
+LABEL_VALIDATOR_PATH = "/tool/inputs/param[1]/validator"
+NOTE_VALIDATOR_PATH = "/tool/inputs/param[2]/validator"
+FLIPPED_VALIDATOR_PATH = "/tool/inputs/param[4]/validator"
+
+
+def evaluate(kind: str, tool: str = CHECK_TOOL, **body: str | None) -> CheckEvaluation:
+    return evaluate_check(etree.fromstring(tool), make_check(kind, **body))
+
+
+def test_an_absent_check_fails_on_the_elements_its_pattern_matches() -> None:
+    evaluation = evaluate("absent", path=".//param/validator", pattern=r"\[a-z ?\]")
+    assert not evaluation.passed
+    assert evaluation.hits == [
+        CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6)),
+        CheckHit(path=NOTE_VALIDATOR_PATH, text="^[a-z ]+$", match="[a-z ]", span=(1, 7)),
+        # absent checks count negated elements
+        CheckHit(path=FLIPPED_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6)),
+    ]
+    assert evaluation.unmatched_within == []
+
+
+def test_an_absent_check_passes_without_hits() -> None:
+    assert evaluate("absent", path="command", pattern="rm ") == CheckEvaluation(
+        passed=True, hits=[], unmatched_within=[]
+    )
+    assert evaluate("absent", path=".//param[@name='missing']") == CheckEvaluation(
+        passed=True, hits=[], unmatched_within=[]
+    )
+
+
+def test_an_absent_check_without_a_pattern_fails_on_every_element_it_selects() -> None:
+    evaluation = evaluate("absent", path=".//param[@name='bare']")
+    assert not evaluation.passed
+    assert evaluation.hits == [CheckHit(path="/tool/inputs/param[3]", text="")]
+    root = evaluate("absent", path=".")
+    assert [hit.path for hit in root.hits] == ["/tool"]
+    assert root.hits[0].match is None and root.hits[0].span is None
+
+
+def test_a_present_check_passes_on_the_elements_it_counts() -> None:
+    evaluation = evaluate("present", path=".//param/validator", pattern=r"\[a-z\]")
+    assert evaluation.passed
+    # the negated validator doesn't count
+    assert evaluation.hits == [CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6))]
+    without_pattern = evaluate("present", path=".//param/validator")
+    assert [hit.path for hit in without_pattern.hits] == [LABEL_VALIDATOR_PATH, NOTE_VALIDATOR_PATH]
+    assert {(hit.match, hit.span, hit.within) for hit in without_pattern.hits} == {(None, None, None)}
+
+
+def test_a_present_check_fails_without_hits() -> None:
+    assert evaluate("present", path=LABEL_VALIDATOR, pattern=r"\[0-9\]") == CheckEvaluation(
+        passed=False, hits=[], unmatched_within=[]
+    )
+    assert evaluate("present", path=".//param[@name='flipped']/validator") == CheckEvaluation(
+        passed=False, hits=[], unmatched_within=[]
+    )
+
+
+def test_a_present_check_within_has_hits_per_within_element() -> None:
+    tool = CHECK_TOOL.replace(' negate="true"', "")
+    evaluation = evaluate("present", tool, within=".//param[validator]", path="validator", pattern=r"\[a-z\]")
+    # the note's validator reads [a-z ], so it has no hit and fails the check
+    assert not evaluation.passed
+    assert evaluation.hits == [
+        CheckHit(
+            path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6), within="/tool/inputs/param[1]"
+        ),
+        CheckHit(
+            path=FLIPPED_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6), within="/tool/inputs/param[4]"
+        ),
+    ]
+    assert evaluation.unmatched_within == ["/tool/inputs/param[2]"]
+    passing = evaluate("present", tool, within=".//param[validator]", path="validator")
+    assert passing.passed and passing.unmatched_within == []
+    assert [(hit.within, hit.path) for hit in passing.hits] == [
+        ("/tool/inputs/param[1]", LABEL_VALIDATOR_PATH),
+        ("/tool/inputs/param[2]", NOTE_VALIDATOR_PATH),
+        ("/tool/inputs/param[4]", FLIPPED_VALIDATOR_PATH),
+    ]
+
+
+def test_a_present_check_within_a_negated_element() -> None:
+    evaluation = evaluate("present", within=".//param[validator]", path="validator")
+    assert not evaluation.passed
+    assert evaluation.unmatched_within == ["/tool/inputs/param[4]"]
+    assert [hit.within for hit in evaluation.hits] == ["/tool/inputs/param[1]", "/tool/inputs/param[2]"]
+
+
+def test_a_present_check_within_nothing_passes_without_hits() -> None:
+    assert evaluate("present", within=".//param[@name='missing']", path="validator") == CheckEvaluation(
+        passed=True, hits=[], unmatched_within=[]
+    )
+
+
+def test_a_present_check_on_the_within_element_itself() -> None:
+    evaluation = evaluate("present", within=LABEL_VALIDATOR, path=".", pattern=LABEL_PATTERN)
+    assert evaluation.passed
+    assert evaluation.hits == [
+        CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="^[a-z]+$", span=(0, 8), within=LABEL_VALIDATOR_PATH)
+    ]
+
+
+def long_command_tool(before: int, after: int) -> str:
+    return f"<tool><command>{'a' * before}echo $label{'b' * after}</command></tool>"
+
+
+@pytest.mark.parametrize(
+    "before,after,start",
+    [
+        pytest.param(10, 10, 0, id="short"),
+        pytest.param(10, 1000, 0, id="match_near_the_start"),
+        pytest.param(1000, 1000, 1000 - CHECK_HIT_TEXT_LENGTH // 4, id="match_in_the_middle"),
+        pytest.param(1000, 10, 1021 - CHECK_HIT_TEXT_LENGTH, id="match_near_the_end"),
+    ],
+)
+def test_a_hit_keeps_a_bounded_snippet_around_the_match(before: int, after: int, start: int) -> None:
+    text = f"{'a' * before}echo $label{'b' * after}"
+    (hit,) = evaluate("absent", long_command_tool(before, after), path="command", pattern=r"echo \$label").hits
+    assert hit.text == text[start : start + CHECK_HIT_TEXT_LENGTH]
+    assert len(hit.text) == min(len(text), CHECK_HIT_TEXT_LENGTH)
+    assert hit.match == "echo $label" and hit.match in hit.text
+    assert hit.span == (before, before + len("echo $label"))
+    # the match itself is never cut
+    long_match = evaluate("absent", long_command_tool(before, after), path="command", pattern="a*echo.*").hits[0]
+    assert long_match.match == text and long_match.span == (0, len(text))
+
+
+SWEEP_TOOLS = [
+    CHECK_TOOL,
+    CHECK_TOOL.replace(' negate="true"', ""),
+    CHECK_TOOL.replace(' negate="true"', "").replace("<validator", '<validator negate="yes"'),
+]
+SWEEP_PATHS = [
+    "command",
+    ".",
+    "inputs",
+    ".//param",
+    ".//param/validator",
+    LABEL_VALIDATOR,
+    ".//param[@name='bare']/validator",
+    ".//param[@name='flipped']/validator",
+    "validator",
+    "outputs/data",
+]
+SWEEP_PATTERNS = [None, r"echo", r"\[a-z", r"^$", r"x", r"\$$", r"\["]
+SWEEP_WITHINS = [None, ".//param", "inputs", ".//param[validator]", ".//param[@name='missing']", LABEL_VALIDATOR, "."]
+
+
+def sweep_checks() -> list[PatchCheck]:
+    checks = []
+    for path in SWEEP_PATHS:
+        for pattern in SWEEP_PATTERNS:
+            for kind, within in [("absent", None), *(("present", within) for within in SWEEP_WITHINS)]:
+                try:
+                    checks.append(make_check(kind, path=path, pattern=pattern, within=within))
+                except ValidationError:
+                    pass  # a pattern on the root, refused at load
+    return checks
+
+
+def test_evaluate_check_agrees_with_check_passes() -> None:
+    checks = sweep_checks()
+    assert len(checks) > 400
+    outcomes = set()
+    for tool in SWEEP_TOOLS:
+        root = etree.fromstring(tool)
+        for check in checks:
+            evaluation = evaluate_check(root, check)
+            assert evaluation.passed is check_passes(root, check), check
+            outcomes.add((check.absent is not None, evaluation.passed, bool(evaluation.hits)))
+            body = check.body
+            if check.absent is not None:
+                assert evaluation.passed is not bool(evaluation.hits)
+            elif check.present is not None and check.present.within is not None:
+                assert evaluation.passed is not bool(evaluation.unmatched_within)
+            else:
+                assert evaluation.passed is bool(evaluation.hits)
+            for hit in evaluation.hits:
+                assert root.getroottree().xpath(hit.path)
+                assert (hit.match is None) is (body.pattern is None)
+    # each kind both passes and fails, with and without hits where it can
+    assert outcomes == {
+        (True, True, False),
+        (True, False, True),
+        (False, True, True),
+        (False, True, False),
+        (False, False, False),
+        (False, False, True),
+    }
+
+
+def test_failed_checks_follow_evaluate_check() -> None:
+    checks = sweep_checks()
+    root = etree.fromstring(CHECK_TOOL)
+    assert failed_checks(root, checks) == [
+        check.body.reason for check in checks if not evaluate_check(root, check).passed
+    ]
+
+
+# within elements without children under the path stop check_passes before one where lxml raises
+LAZY_TOOL = '<tool><inputs><param name="a"/></inputs><outputs><data><filter/></data></outputs></tool>'
+
+
+def test_check_passes_stops_at_the_first_element_that_decides(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(patch_checks, "_unevaluable", set())
+    check = unvalidated_check("present", within="*", path="* x")
+    root = etree.fromstring(LAZY_TOOL)
+    # inputs has no hit, so check_passes stops there, as it did before evaluate_check; evaluate_check reads on
+    assert check_passes(root, check) is False
+    with pytest.raises(ValueError, match="Empty tag name"):
+        evaluate_check(root, check)
+    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
+        assert failed_checks(root, [check]) == ["r"]
+    assert not [r for r in caplog.records if "can't be evaluated" in r.getMessage()]
+
+
+def test_evaluate_check_raises_what_lxml_raises() -> None:
+    check = unvalidated_check("absent", path="inputs/param x", pattern="x")
+    root = etree.fromstring(CHECK_TOOL)
+    with pytest.raises(ValueError):
+        evaluate_check(root, check)
+    with pytest.raises(ValueError):
+        check_passes(root, check)
