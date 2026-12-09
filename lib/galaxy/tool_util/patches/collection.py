@@ -10,9 +10,11 @@ from dataclasses import dataclass
 from typing import (
     Any,
     Dict,
+    Iterable,
     List,
     Optional,
     Set,
+    Tuple,
 )
 
 import yaml
@@ -55,7 +57,8 @@ SCRIPT_GUARD_FIELD = b"script_sha256"
 REFUSED_LOCAL_PREFIXES = ("CONVERTER_", "__")
 _OVERRIDE_NAMES = "override names are @<12 or 40 hex digits>.yml"
 _OVERRIDE_NAME = re.compile(r"^@([0-9a-f]{12}|[0-9a-f]{40})\.yml$")
-# collection.yml keys Galaxy knows but doesn't read: the collection's own digest (Galaxy computes its own)
+# collection.yml keys Galaxy knows but doesn't read: the collection's own digest, which a collection computes with
+# collection_digest (Galaxy computes its own)
 _UNREAD_COLLECTION_KEYS = frozenset({"digest"})
 
 
@@ -236,6 +239,31 @@ def key_for_path(rel: str) -> Optional[PatchKey]:
         if not is_shed_key(prefix) or _override_changeset(rest[1]) is None:
             return None
     return None if _segment_problem(version) else (*prefix, version)
+
+
+def collection_files_digest(files: Iterable[Tuple[str, Optional[str]]], codes_sha256: str) -> str:
+    """Galaxy's collection digest, from its patch files and ``codes.yml``.
+
+    ``files`` are (path relative to the collection root with "/" separators, content sha256 in hex or None when the
+    file can't be read) for every file the walk indexes (``PatchCollection.paths``). The digest is the sha256 over,
+    for each file in path order, the path in UTF-8, a NUL byte and the content sha256's 32 bytes (none when it can't be
+    read), then a NUL byte, ``codes.yml``, a NUL byte and ``codes_sha256`` in ASCII: the hex sha256 of ``codes.yml``,
+    '' without one.
+    """
+    h = hashlib.sha256()
+    for rel, sha256 in sorted(files, key=lambda file: file[0]):
+        h.update(rel.encode("utf-8") + b"\0" + (bytes.fromhex(sha256) if sha256 else b""))
+    h.update(b"\0codes.yml\0" + codes_sha256.encode("ascii"))
+    return h.hexdigest()
+
+
+def collection_digest(root: str) -> str:
+    """The digest Galaxy computes for the collection at ``root`` (``PatchCollection.digest``), walking it as Galaxy
+    does: what a collection's ``collection.yml`` ``digest`` holds, when present. Galaxy doesn't read that field.
+
+    Raises ``CollectionError`` for a collection Galaxy can't use, and logs what the walk refuses, as a load does.
+    """
+    return PatchCollection(root).digest
 
 
 def _file_sha256(path: str) -> Optional[str]:
@@ -537,12 +565,10 @@ class PatchCollection:
 
     @property
     def digest(self) -> str:
-        """sha256 over every patch file (path, NUL, resolved content sha256) and ``codes.yml``."""
+        """sha256 over every patch file (path, NUL, resolved content sha256) and ``codes.yml``: see
+        ``collection_files_digest``."""
         if self._digest is None:
-            h = hashlib.sha256()
-            for rel in self.paths():
-                sha256 = self.file_sha256(rel)
-                h.update(rel.encode("utf-8") + b"\0" + (bytes.fromhex(sha256) if sha256 else b""))
-            h.update(b"\0codes.yml\0" + self.codes_sha256.encode("ascii"))
-            self._digest = h.hexdigest()
+            self._digest = collection_files_digest(
+                [(rel, self.file_sha256(rel)) for rel in self.paths()], self.codes_sha256
+            )
         return self._digest

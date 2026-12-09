@@ -1,5 +1,6 @@
 """Tests for the public tooling API of galaxy.tool_util.patches: what a patch collection's own tools read."""
 
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -17,6 +18,9 @@ import yaml
 from pydantic import ValidationError
 
 from galaxy.tool_util.patches import (
+    collection_digest,
+    collection_files_digest,
+    CollectionError,
     expanded_sha256_problem,
     key_for_path,
     parse_patch_yaml,
@@ -595,3 +599,43 @@ def test_key_for_path_cant_see_what_the_walk_refuses_by_looking_at_files(tmp_pat
 )
 def test_key_for_path_of_paths_the_walk_doesnt_index(rel: str) -> None:
     assert key_for_path(rel) is None
+
+
+# --- the collection digest ---
+
+
+def test_collection_files_digest_formula() -> None:
+    # sha256(b"patches/_local/a/1.0.yml\\0" + 32 zero bytes + b"patches/o/r/t/1.0.yml\\0" + b"\\0codes.yml\\0" + b"ab" * 32),
+    # the files in path order and the unreadable one without content bytes
+    files = [("patches/o/r/t/1.0.yml", None), ("patches/_local/a/1.0.yml", "00" * 32)]
+    digest = "bdccae440060ba5b440ecd1974a1440c6ff040da8f05378450271a919c80f446"
+    assert collection_files_digest(files, "ab" * 32) == digest
+    # an empty collection without codes.yml: sha256(b"\\0codes.yml\\0")
+    empty = "3cdf5e50bc4c4f27dbd2df1721951116ebff412b0a5208d09a67595d7c7055d5"
+    assert collection_files_digest([], "") == empty
+
+
+def test_collection_digest_is_galaxys(tmp_path: Path) -> None:
+    root = write_collection(
+        tmp_path / "c",
+        {"_local/patch_probe/1.0.yml": WALK_DOC, "owner1/repo_a/patch_probe/1.0.yml": WALK_DOC, "README.md": "x"},
+        codes={"partial_fix": {"level": "must_fix", "actions": ["upgrade"], "message": "m"}},
+    )
+    collection = PatchCollection(str(root))
+    files = [(rel, hashlib.sha256((root / rel).read_bytes()).hexdigest()) for rel in collection.paths()]
+    codes_sha256 = hashlib.sha256((root / "codes.yml").read_bytes()).hexdigest()
+    assert collection_digest(str(root)) == collection.digest == collection_files_digest(files, codes_sha256)
+    # a collection writing the digest into its collection.yml keeps it
+    metadata = yaml.safe_load((root / "collection.yml").read_text())
+    (root / "collection.yml").write_text(yaml.safe_dump({**metadata, "digest": collection.digest}))
+    assert collection_digest(str(root)) == collection.digest
+
+
+@pytest.mark.parametrize("collection", sorted(GUARD_FIXTURES.iterdir()), ids=lambda p: p.name)
+def test_collection_digest_of_galaxys_fixtures(collection: Path) -> None:
+    assert collection_digest(str(collection)) == PatchCollection(str(collection)).digest
+
+
+def test_collection_digest_of_an_unusable_collection_raises(tmp_path: Path) -> None:
+    with pytest.raises(CollectionError):
+        collection_digest(str(write_collection(tmp_path / "c", {}, format_version=2)))

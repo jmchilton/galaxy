@@ -1,6 +1,8 @@
 """Declarative patches for installed tool versions, applied to the macro-expanded XML."""
 
 from .collection import (
+    collection_digest,
+    collection_files_digest,
     CollectionError,
     expanded_sha256_problem,
     key_for_path,
@@ -37,6 +39,8 @@ from .model import (
 __all__ = (
     "AdvisoryInfo",
     "BUILTIN",
+    "collection_digest",
+    "collection_files_digest",
     "CollectionError",
     "expanded_sha256_problem",
     "key_for_path",
