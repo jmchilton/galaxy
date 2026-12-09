@@ -1,6 +1,7 @@
 """Tests for the public tooling API of galaxy.tool_util.patches: what a patch collection's own tools read."""
 
 import logging
+import os
 from pathlib import Path
 from typing import (
     Any,
@@ -17,12 +18,14 @@ from pydantic import ValidationError
 
 from galaxy.tool_util.patches import (
     expanded_sha256_problem,
+    key_for_path,
     parse_patch_yaml,
     PatchCollection,
     PatchFile,
     PatchProblem,
     script_sha256_problem,
     selector_problems,
+    SkippedPath,
     validate_patch_bytes,
     validate_patch_data,
 )
@@ -462,3 +465,133 @@ def test_validate_patch_data_needs_no_collection_and_logs_nothing(caplog: pytest
     assert len(validation.dropped) == 1 and validation.dropped[0].startswith("upstream[0] dropped")
     assert (invalid.ignored, invalid.dropped) == ([], [])
     assert invalid.problems == [PatchProblem("ops[0].replace_text", "old and new are equal")]
+
+
+# --- the collection walk: what it skips, and the key of a path ---
+
+WALK_DOC = security_doc(QUOTE_LABEL)
+CHANGESET = "0123456789ab"
+FULL_CHANGESET = "0123456789abcdef0123456789abcdef01234567"
+INDEXED = {
+    "_local/patch_probe/1.0.yml": ("_local", "patch_probe", "1.0"),
+    "_local/Patch Probe/1.0+galaxy0.yml": ("_local", "Patch Probe", "1.0+galaxy0"),
+    "owner1/repo_a/patch_probe/1.0.yml": ("owner1", "repo_a", "patch_probe", "1.0"),
+    f"owner1/repo_a/patch_probe/1.0/@{CHANGESET}.yml": ("owner1", "repo_a", "patch_probe", "1.0"),
+    f"owner1/repo_a/patch_probe/2.0/@{FULL_CHANGESET}.yml": ("owner1", "repo_a", "patch_probe", "2.0"),
+    "_lost_and_foundx/repo_a/patch_probe/1.0.yml": ("_lost_and_foundx", "repo_a", "patch_probe", "1.0"),
+}
+REFUSED = {
+    "stray.yml": "patch file at the wrong depth",
+    "owner1/stray.yml": "patch file at the wrong depth",
+    "owner1/repo_a/stray.yml": "patch file at the wrong depth",
+    "_local/stray.yml": "patch file at the wrong depth",
+    ".hidden/repo_a/patch_probe/1.0.yml": "'.hidden' is not a key segment",
+    "owner1/.repo/patch_probe/1.0.yml": "'.repo' is not a key segment",
+    "owner1/repo_a/.tool/1.0.yml": "'.tool' is not a key segment",
+    "owner1/repo_a/patch_probe/.1.0.yml": "'.1.0' is not a key segment",
+    "owner1/repo_a/patch_probe/.v/@0123456789ab.yml": "'.v' is not a key segment",
+    "_local/CONVERTER_x/1.0.yml": "tool ids starting with CONVERTER_ or __ are reserved for Galaxy's internal tools",
+    "_local/__x/1.0.yml": "tool ids starting with CONVERTER_ or __ are reserved for Galaxy's internal tools",
+    "_local/patch_probe/1.0/@0123456789ab.yml": "per-changeset overrides need a Tool Shed key",
+    "owner1/repo_a/patch_probe/3.0/@0123.yml": "override names are @<12 or 40 hex digits>.yml",
+    "owner1/repo_a/patch_probe/3.0/0123456789ab.yml": "override names are @<12 or 40 hex digits>.yml",
+    "owner1/repo_a/patch_probe/3.0/@0123456789ab/x.yml": "override names are @<12 or 40 hex digits>.yml",
+}
+SKIPPED = {
+    "README.md": "not a patch file",
+    "owner1/repo_a/notes.txt": "not a patch file",
+    "_lost_and_found/patch_probe/1.0.yml": "Galaxy doesn't read _lost_and_found",
+    "owner1/repo_a/patch_probe/1.0.exclusions.yml": "an exclusions file, not a patch file",
+    "owner1/repo_a/patch_probe/1.0.yaml": "not a patch file",
+    "owner1/repo_a/patch_probe/3.0/notes.txt": "not a patch file",
+}
+
+
+def walk_fixture(tmp_path: Path) -> Path:
+    return write_collection(tmp_path / "c", dict.fromkeys([*INDEXED, *REFUSED, *SKIPPED], WALK_DOC))
+
+
+def test_the_walk_reports_what_it_skips(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        collection = PatchCollection(str(walk_fixture(tmp_path)))
+    logged = [r.getMessage() for r in caplog.records]
+    skipped = collection.skipped
+    # a directory the walk refuses or skips is one entry
+    directories = {
+        ".hidden/repo_a/patch_probe/1.0.yml": "patches/.hidden",
+        "owner1/.repo/patch_probe/1.0.yml": "patches/owner1/.repo",
+        "owner1/repo_a/.tool/1.0.yml": "patches/owner1/repo_a/.tool",
+        "owner1/repo_a/patch_probe/.v/@0123456789ab.yml": "patches/owner1/repo_a/patch_probe/.v",
+        "_local/CONVERTER_x/1.0.yml": "patches/_local/CONVERTER_x",
+        "_local/__x/1.0.yml": "patches/_local/__x",
+        "_local/patch_probe/1.0/@0123456789ab.yml": "patches/_local/patch_probe/1.0",
+        "owner1/repo_a/patch_probe/3.0/@0123456789ab/x.yml": "patches/owner1/repo_a/patch_probe/3.0/@0123456789ab",
+        "_lost_and_found/patch_probe/1.0.yml": "patches/_lost_and_found",
+    }
+    expected = {
+        SkippedPath(directories.get(rel, f"patches/{rel}"), reason, refused=rel in REFUSED)
+        for rel, reason in [*REFUSED.items(), *SKIPPED.items()]
+    }
+    assert set(skipped) == expected
+    assert len(skipped) == len(expected)
+    # in walk order: a directory's files, then its subdirectories, each in name order
+    assert [s.path for s in skipped[:3]] == ["patches/README.md", "patches/stray.yml", "patches/.hidden"]
+    assert PatchCollection(collection.root).skipped == skipped
+    # every refusal is logged, as before
+    assert logged == [f"tool patches: test-patches: refusing {s.path}: {s.reason}" for s in skipped if s.refused]
+    assert collection.skipped is not collection.skipped
+
+
+def test_key_for_path_agrees_with_the_walk(tmp_path: Path) -> None:
+    root = walk_fixture(tmp_path)
+    collection = PatchCollection(str(root))
+    files = sorted(str(p.relative_to(root)) for p in (root / "patches").rglob("*") if p.is_file())
+    assert len(files) == len(INDEXED) + len(REFUSED) + len(SKIPPED)
+    indexed = set(collection.paths())
+    assert indexed == {f"patches/{rel}" for rel in INDEXED}
+    for rel in files:
+        key = key_for_path(rel)
+        if rel not in indexed:
+            assert key is None, rel
+        elif "/@" in rel:
+            changeset = rel.rsplit("@", 1)[1][: -len(".yml")]
+            assert key is not None and collection.override_for(key, changeset) == rel
+        else:
+            assert key is not None and collection.version_file(key) == rel
+    assert {key_for_path(f"patches/{rel}") for rel in INDEXED} == set(INDEXED.values()) == collection.keys()
+
+
+def test_key_for_path_cant_see_what_the_walk_refuses_by_looking_at_files(tmp_path: Path) -> None:
+    root = walk_fixture(tmp_path)
+    outside = tmp_path / "outside.yml"
+    outside.write_text(yaml.safe_dump(WALK_DOC))
+    os.symlink(outside, root / "patches" / "_local" / "patch_probe" / "4.0.yml")
+    (root / "patches" / "_local" / "patch_probe" / "5.0.yml").mkdir()
+    collection = PatchCollection(str(root))
+    refused = {s.path: s.reason for s in collection.skipped if s.refused}
+    assert refused["patches/_local/patch_probe/4.0.yml"] == "it resolves outside the collection"
+    assert refused["patches/_local/patch_probe/5.0.yml"] == "per-changeset overrides need a Tool Shed key"
+    assert key_for_path("patches/_local/patch_probe/4.0.yml") == ("_local", "patch_probe", "4.0")
+    assert key_for_path("patches/_local/patch_probe/5.0.yml") == ("_local", "patch_probe", "5.0")
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "patches",
+        "patches/",
+        "other/_local/patch_probe/1.0.yml",
+        "patches/_local/patch_probe/1.0",
+        "patches/_local/patch_probe/.yml",
+        "patches/_local/patch_probe/1.0.exclusions.yml",
+        "patches/_local//1.0.yml",
+        "patches/_local/../1.0.yml",
+        "patches/owner1/repo_a/patch_probe/1.0/@0123456789ab.yaml",
+        "patches/owner1/repo_a/patch_probe/1.0/@0123456789AB.yml",
+        "patches/owner1/repo_a/patch_probe/1.0/x/@0123456789ab.yml",
+        "patches/_lost_and_found/repo_a/patch_probe/1.0.yml",
+        "./patches/_local/patch_probe/1.0.yml",
+    ],
+)
+def test_key_for_path_of_paths_the_walk_doesnt_index(rel: str) -> None:
+    assert key_for_path(rel) is None
