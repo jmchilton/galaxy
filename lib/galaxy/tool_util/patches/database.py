@@ -13,7 +13,6 @@ from dataclasses import (
     field,
     replace,
 )
-from enum import Enum
 from functools import partial
 from typing import (
     Any,
@@ -49,6 +48,7 @@ from .collection import (
     PatchCollection,
 )
 from .engine import (
+    _StrEnum,
     ALREADY_APPLIED,
     APPLIED,
     evaluate_unit,
@@ -121,7 +121,7 @@ def _open_nonblocking(path: str, flags: int) -> int:
     return os.open(path, flags | os.O_NONBLOCK)
 
 
-class ScriptGuardOutcome(str, Enum):
+class ScriptGuardOutcome(_StrEnum):
     """How the installed script a file's script_sha256 guard names compares with it (:class:`ScriptGuardResult`)."""
 
     MATCH = "match"

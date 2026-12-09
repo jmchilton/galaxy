@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import os
+from enum import Enum
 from pathlib import Path
 from typing import (
     Any,
@@ -10,6 +11,7 @@ from typing import (
     List,
     Optional,
     Tuple,
+    Type,
     Union,
 )
 
@@ -1298,6 +1300,14 @@ def test_script_guard_mismatch(tmp_path: Path, make: Any, failure: str) -> None:
 def test_script_guard_outcomes_are_strings() -> None:
     assert [outcome.value for outcome in ScriptGuardOutcome] == ["match", "mismatch", "unknown"]
     assert isinstance(ScriptGuardOutcome.UNKNOWN, str)
+
+
+@pytest.mark.parametrize("enum", [ParameterModelComparison, MismatchReason, ScriptGuardOutcome])
+def test_result_enums_print_their_values(enum: Type[Enum]) -> None:
+    for member in enum:
+        logged = logging.makeLogRecord({"msg": "%s", "args": (member,)}).getMessage()
+        assert str(member) == f"{member}" == logged == member.value
+        assert f"{member:>30}" == f"{member.value:>30}"
 
 
 def test_an_unknown_script_guard_still_mismatches_at_load(tmp_path: Path) -> None:

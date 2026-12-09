@@ -250,7 +250,18 @@ def _model_source(tree: ElementTree) -> Tuple[Optional[str], Optional[bytes]]:
     return root.get("profile"), etree.tostring(inputs, with_tail=False) if inputs is not None else None
 
 
-class ParameterModelComparison(str, Enum):
+class _StrEnum(str, Enum):
+    """A string enum whose members print as their value under ``str()`` and ``format()``, as ``enum.StrEnum`` does
+    from Python 3.11, so the result enums print the same on every Python."""
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    def __format__(self, format_spec: str) -> str:
+        return format(str(self.value), format_spec)
+
+
+class ParameterModelComparison(_StrEnum):
     """How a patched tool's parameter model compares with the unpatched tool's (:func:`compare_parameter_models`)."""
 
     SAME = "same"
@@ -290,7 +301,7 @@ def parameter_model_changed(before: ElementTree, after: ElementTree) -> bool:
     return compare_parameter_models(before, after) is ParameterModelComparison.CHANGED
 
 
-class MismatchReason(str, Enum):
+class MismatchReason(_StrEnum):
     """Why a unit of ops is a mismatch (:class:`UnitMismatch`)."""
 
     # on the unpatched tool, an op classifies as neither pre nor post, or the unit's ops are partly applied
