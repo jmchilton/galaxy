@@ -117,25 +117,43 @@ def level_index(level: ReproducibilityLevel) -> int:
     return REPRODUCIBILITY_LEVELS.index(level)
 
 
-def _check_selector(path: str, *, element_op: bool) -> None:
+def selector_problems(path: str, *, element_op: bool = False) -> List[str]:
+    """Every problem with ``path`` as a patch selector, with the messages and in the order a patch file's validation
+    gives them; empty for a selector Galaxy reads. The first is the one that makes a file invalid at load.
+
+    ``element_op`` is for the path of a replace_element or remove_element op, which may not select the tool root.
+    The rules that read the selector's tokens (``!=``, tag and attribute names, the tool root) run only when lxml and
+    Python's tokenizer read it; every invalid tag or attribute name gets its own message.
+    """
+    problems: List[str] = []
     if selector_has_whitespace_outside_quotes(path):
-        raise ValueError(f"whitespace outside a quoted value in selector {path!r}")
+        problems.append(f"whitespace outside a quoted value in selector {path!r}")
     if selector_has_brace_outside_quotes(path):
-        raise ValueError(f"namespaced name outside a quoted value in selector {path!r}")
+        problems.append(f"namespaced name outside a quoted value in selector {path!r}")
     if targets_root_identity(path):
-        raise ValueError(f"selector {path!r} targets a root identity attribute")
+        problems.append(f"selector {path!r} targets a root identity attribute")
     if not selector_is_valid(path):
-        raise ValueError(f"invalid selector {path!r}")
+        problems.append(f"invalid selector {path!r}")
+        return problems
     if selector_uses_not_equal(path):
-        raise ValueError(f"'!=' is not supported by lxml's ElementPath (it matches nothing): {path}")
-    invalid_tags = invalid_selector_tags(path)
-    if invalid_tags:
-        raise ValueError(f"invalid tag name {invalid_tags[0]!r} in selector {path!r}")
-    invalid_attributes = invalid_selector_attributes(path)
-    if invalid_attributes:
-        raise ValueError(f"invalid attribute name {invalid_attributes[0]!r} in selector {path!r}")
+        problems.append(f"'!=' is not supported by lxml's ElementPath (it matches nothing): {path}")
+    problems.extend(f"invalid tag name {name!r} in selector {path!r}" for name in _unique(invalid_selector_tags(path)))
+    problems.extend(
+        f"invalid attribute name {name!r} in selector {path!r}" for name in _unique(invalid_selector_attributes(path))
+    )
     if element_op and selects_root(path):
-        raise ValueError(f"selector {path!r} targets the tool root")
+        problems.append(f"selector {path!r} targets the tool root")
+    return problems
+
+
+def _unique(names: List[str]) -> List[str]:
+    return list(dict.fromkeys(names))
+
+
+def _check_selector(path: str, *, element_op: bool) -> None:
+    problems = selector_problems(path, element_op=element_op)
+    if problems:
+        raise ValueError(problems[0])
 
 
 def _check_fragment(text: str, field: str) -> None:

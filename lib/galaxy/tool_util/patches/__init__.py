@@ -20,6 +20,7 @@ from .model import (
     PatchFile,
     PatchPolicy,
     PatchState,
+    selector_problems,
     ToolPatchCollectionsSummary,
     ToolPatchInfo,
 )
@@ -37,6 +38,7 @@ __all__ = (
     "patches_as_dicts",
     "PatchPolicy",
     "PatchState",
+    "selector_problems",
     "ToolPatchCollectionsSummary",
     "ToolPatchDatabase",
     "ToolPatchInfo",
