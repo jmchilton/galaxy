@@ -280,7 +280,7 @@ const peakMemory: ComputedRef<boxplotData> = computed(() => {
 
 function itemToBarChartSpec(item: barChartData) {
     const spec: VisualizationSpec = {
-        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        $schema: "https://vega.github.io/schema/vega-lite/v6.json",
         description: "Aggregate data.",
         data: {
             values: item.values!,
@@ -316,7 +316,7 @@ function itemToBarChartSpec(item: barChartData) {
 
 function itemToSpec(item: boxplotData) {
     const spec: VisualizationSpec = {
-        $schema: "https://vega.github.io/schema/vega-lite/v5.json",
+        $schema: "https://vega.github.io/schema/vega-lite/v6.json",
         description: "A boxplot with jittered points.",
         data: {
             values: item.values!,
