@@ -24,6 +24,11 @@ from .database import (
     load_tool_patch_database,
     ToolPatchDatabase,
 )
+from .engine import (
+    compare_parameter_models,
+    parameter_model_changed,
+    ParameterModelComparison,
+)
 from .keys import (
     key_from_ids,
     patch_key,
@@ -52,12 +57,15 @@ __all__ = (
     "collection_digest",
     "collection_files_digest",
     "CollectionError",
+    "compare_parameter_models",
     "evaluate_check",
     "expanded_sha256_problem",
     "failed_checks",
     "key_for_path",
     "key_from_ids",
     "load_tool_patch_database",
+    "parameter_model_changed",
+    "ParameterModelComparison",
     "parse_patch_yaml",
     "patch_key",
     "PatchCollection",
