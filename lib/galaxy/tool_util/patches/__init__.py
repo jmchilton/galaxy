@@ -22,10 +22,13 @@ from .collection import (
 from .database import (
     BUILTIN,
     check_script_guard,
+    evaluate_patch_file,
+    FileEvaluation,
     load_tool_patch_database,
     ScriptGuardOutcome,
     ScriptGuardResult,
     ToolPatchDatabase,
+    UnitEvaluation,
 )
 from .engine import (
     compare_parameter_models,
@@ -42,6 +45,8 @@ from .keys import (
 )
 from .model import (
     AdvisoryInfo,
+    CodeEntry,
+    CollectionRef,
     patches_as_dicts,
     PatchFile,
     PatchPolicy,
@@ -62,13 +67,17 @@ __all__ = (
     "check_script_guard",
     "CheckEvaluation",
     "CheckHit",
+    "CodeEntry",
     "collection_digest",
     "collection_files_digest",
     "CollectionError",
+    "CollectionRef",
     "compare_parameter_models",
     "evaluate_check",
+    "evaluate_patch_file",
     "expanded_sha256_problem",
     "failed_checks",
+    "FileEvaluation",
     "key_for_path",
     "key_from_ids",
     "load_tool_patch_database",
@@ -94,6 +103,7 @@ __all__ = (
     "ToolPatchCollectionsSummary",
     "ToolPatchDatabase",
     "ToolPatchInfo",
+    "UnitEvaluation",
     "UnitMismatch",
     "UnitResult",
     "validate_patch_bytes",

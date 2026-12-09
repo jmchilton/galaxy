@@ -15,8 +15,10 @@ from collections.abc import (
 from dataclasses import (
     dataclass,
     field,
+    replace,
 )
 from enum import StrEnum
+from functools import partial
 from typing import (
     Any,
     Final,
@@ -68,6 +70,7 @@ from .model import (
     AdvisoryInfo,
     CHANGE_KINDS,
     ChangeKind,
+    CodeEntry,
     CollectionRef,
     CollectionSummary,
     level_index,
@@ -183,11 +186,14 @@ class _ScriptCheck:
     tool_dir: str | None
     _results: dict[tuple[str, str], ScriptGuardResult] = field(default_factory=dict, init=False)
 
-    def failure(self, guard: ScriptGuard) -> str | None:
+    def check(self, guard: ScriptGuard) -> ScriptGuardResult:
         k = (guard.path, guard.sha256)
         if k not in self._results:
             self._results[k] = check_script_guard(guard, self.tool_dir)
-        return self._results[k].failure
+        return self._results[k]
+
+    def failure(self, guard: ScriptGuard) -> str | None:
+        return self.check(guard).failure
 
 
 def _dirstate_signature(repo_dir: str) -> tuple[int, int, int] | None:
@@ -240,6 +246,294 @@ class _CheckSource:
     checks: list[PatchCheck]
 
 
+# --- one patch file ---
+
+
+@dataclass(frozen=True)
+class UnitEvaluation:
+    """One unit of a patch file's ops (the ops of one kind) as :func:`evaluate_patch_file` evaluated it."""
+
+    kind: ChangeKind
+    # the unit's ops as indexes into the file's ops, in order (a UnitMismatch's op_index indexes this list); empty
+    # when needed_from gated out every op of the kind
+    ops: list[int]
+    # the engine's result; None when the unit is skipped (needed_from gated out every op)
+    result: UnitResult | None
+
+
+@dataclass(frozen=True)
+class FileEvaluation:
+    """What one patch file gives a tool (:func:`evaluate_patch_file`)."""
+
+    # the patch states, as ToolPatchDatabase reports them for the file
+    states: list[PatchState]
+    # the patched tree, when a unit applied; None when the tool loads as it is
+    tree: ElementTree | None
+    # the file's units, in the order they are evaluated (python2to3, security, compat)
+    units: list[UnitEvaluation]
+    # the outcome of the file's script_sha256 guard; None when it has none
+    script_guard: ScriptGuardResult | None
+
+
+def _check_series(galaxy_series: str | None) -> None:
+    if galaxy_series is not None and not re.match(NEEDED_FROM_PATTERN, galaxy_series):
+        raise ValueError(f"galaxy_series must be a release series like '26.1', not {galaxy_series!r}")
+
+
+def _state(
+    key: PatchKey,
+    collection: CollectionRef,
+    rel: str,
+    digest: str,
+    patch: PatchFile | None,
+    kind: ChangeKind,
+    name: PatchStateName,
+    **fields: Any,
+) -> PatchState:
+    unit_fields = _unit_fields(patch, kind) if patch is not None else {}
+    return PatchState(
+        state=name,
+        kind=kind,
+        key=key_string(key),
+        collection=collection,
+        path=rel,
+        digest=digest,
+        **{**unit_fields, **fields},
+    )
+
+
+def _unit_fields(patch: PatchFile, kind: ChangeKind) -> dict[str, Any]:
+    upstream = [u for u in patch.upstream if patch.upstream_kind(u) == kind]
+    if not patch.ops_of_kind(kind):
+        return {"upstream": upstream}
+    if not patch.policy_governs(kind):
+        return {"upstream": upstream, "reproducibility": "identical"}
+    return {
+        "upstream": upstream,
+        "reproducibility": patch.reproducibility,
+        "reproducibility_doc": patch.reproducibility_doc,
+        "changes_requirements": patch.changes_requirements,
+    }
+
+
+def _demotion(patch: PatchFile, unit: PatchUnit, policy: PatchPolicy) -> str | None:
+    """Generated code when site policy blocks an applicable unit."""
+    if not patch.policy_governs(unit.kind):
+        return None
+    level = patch.reproducibility
+    if level is not None and level_index(level) > level_index(policy.reproducibility):
+        return REPRODUCIBILITY_ABOVE_CAP
+    touches = any(op_touches_requirements(op.body) for op in unit.ops)
+    if patch.changes_requirements and touches and not policy.requirement_changes:
+        return REQUIREMENT_CHANGES_DISABLED
+    return None
+
+
+def _generated(code: str, kind: ChangeKind, patch: PatchFile, key: PatchKey) -> AdvisoryInfo:
+    entry = GENERATED_CODES[code]
+    level = entry.level if kind == SECURITY or entry.level == "info" else "consider"
+    fixed_in = patch.advisory.fixed_in if patch.advisory else None
+    vulnerable: Vulnerable | None = None
+    if kind == SECURITY:
+        vulnerable = "unknown" if code == REVISION_MISMATCH else True
+    message = render_message(entry.message, fixed_in=fixed_in, version=key[-1], reproducibility=patch.reproducibility)
+    return AdvisoryInfo(
+        code=code,
+        level=level,
+        action=entry.actions[0],
+        fixed_in=fixed_in,
+        vulnerable=vulnerable,
+        message=message,
+    )
+
+
+def _file_advisory(patch: PatchFile, key: PatchKey, code: Callable[[str], CodeEntry | None]) -> AdvisoryInfo | None:
+    advisory = patch.advisory
+    if advisory is None:
+        return None
+    entry = code(advisory.code)
+    message = None
+    if entry is not None:
+        message = render_message(
+            entry.message, fixed_in=advisory.fixed_in, version=key[-1], reproducibility=patch.reproducibility
+        )
+    return AdvisoryInfo(
+        code=advisory.code,
+        level=entry.level if entry else None,
+        action=advisory.action,
+        fixed_in=advisory.fixed_in,
+        vulnerable=advisory.vulnerable,
+        reason=advisory.reason,
+        message=message,
+    )
+
+
+def _exposed_state(
+    key: PatchKey,
+    collection: CollectionRef,
+    rel: str,
+    digest: str,
+    patch: PatchFile | None,
+    failed: list[str],
+    shadowed_by: PatchCollection | None = None,
+) -> PatchState:
+    details = []
+    if shadowed_by is not None:
+        details.append(f"shadowed by {_collection_label(shadowed_by)}")
+    if patch is None:
+        details.append("the file doesn't load, only its checks ran")
+    return _state(
+        key,
+        collection,
+        rel,
+        digest,
+        patch,
+        SECURITY,
+        EXPOSED,
+        detail="; ".join(details) or None,
+        **_checks_fields(failed),
+    )
+
+
+def _with_checks(
+    states: list[PatchState], failed: list[str], exposed: Callable[[list[str]], PatchState]
+) -> list[PatchState]:
+    """A file's states with the outcome of its checks on its security unit's states, then ``exposed`` when one
+    fails."""
+    states = [s.model_copy(update=_checks_fields(failed)) if s.kind == SECURITY else s for s in states]
+    if failed:
+        states.append(exposed(failed))
+    return states
+
+
+def _no_code(code: str) -> CodeEntry | None:
+    return None
+
+
+def _evaluate_file(
+    patch: PatchFile,
+    tree: ElementTree,
+    *,
+    key: PatchKey,
+    collection: CollectionRef,
+    rel: str,
+    sha256: str,
+    policy: PatchPolicy,
+    galaxy_series: str | None,
+    scripts: _ScriptCheck,
+    code: Callable[[str], CodeEntry | None],
+) -> FileEvaluation:
+    """The states of one file's units on ``tree``, without its checks."""
+
+    def state(kind: ChangeKind, name: PatchStateName, **fields: Any) -> PatchState:
+        return _state(key, collection, rel, sha256, patch, kind, name, **fields)
+
+    file_advisory = _file_advisory(patch, key, code)
+    # The ops are written for the installed script the guard names: any other script mismatches every unit.
+    guard = scripts.check(patch.script_sha256) if patch.script_sha256 else None
+    guard_failure = guard.failure if guard is not None else None
+    states: list[PatchState] = []
+    evaluated: list[UnitEvaluation] = []
+    patched = tree
+    units = plan_units(patch, galaxy_series)
+    for unit in units:
+        op_indexes = [i for op in unit.ops for i, file_op in enumerate(patch.ops or []) if file_op is op]
+        if unit.skipped:
+            evaluated.append(UnitEvaluation(unit.kind, op_indexes, None))
+            states.append(state(unit.kind, SKIPPED))
+            continue
+        if guard_failure is not None:
+            result = UnitResult(MISMATCH, detail=guard_failure, mismatch=UnitMismatch(MismatchReason.SCRIPT_GUARD))
+        else:
+            result = evaluate_unit(patched, [op.body for op in unit.ops])
+        evaluated.append(UnitEvaluation(unit.kind, op_indexes, result))
+        advisory = file_advisory if patch.advisory_kind == unit.kind else None
+        demotion = _demotion(patch, unit, policy) if result.state == APPLIED else None
+        if result.state == ALREADY_APPLIED:
+            states.append(state(unit.kind, ALREADY_APPLIED))
+        elif result.state == APPLIED and demotion is None:
+            assert result.tree is not None
+            patched = result.tree
+            states.append(state(unit.kind, APPLIED, advisory=advisory))
+        else:
+            # Demoted or mismatched: the generated advisory, then the file's own.
+            if demotion is not None:
+                states.append(state(unit.kind, ADVISORY, advisory=_generated(demotion, unit.kind, patch, key)))
+            else:
+                # A python2to3 mismatch leaves the tool on Galaxy's runtime path: nothing for an admin to do.
+                generated = None if unit.kind == PYTHON2TO3 else _generated(REVISION_MISMATCH, unit.kind, patch, key)
+                states.append(state(unit.kind, MISMATCH, advisory=generated, detail=result.detail))
+            if advisory is not None:
+                states.append(state(unit.kind, ADVISORY, advisory=advisory))
+    advisory_kind = patch.advisory_kind
+    if file_advisory is not None and advisory_kind is not None and advisory_kind not in {u.kind for u in units}:
+        states.append(state(advisory_kind, ADVISORY, advisory=file_advisory))
+    return FileEvaluation(states, patched if patched is not tree else None, evaluated, guard)
+
+
+def evaluate_patch_file(
+    patch: PatchFile,
+    tree: ElementTree,
+    *,
+    key: PatchKey,
+    collection: CollectionRef,
+    path: str,
+    sha256: str,
+    policy: PatchPolicy | None = None,
+    galaxy_series: str | None = None,
+    tool_dir: str | None = None,
+    code: Callable[[str], CodeEntry | None] | None = None,
+    run_checks: bool = True,
+) -> FileEvaluation:
+    """Evaluate one patch file on a tool as Galaxy does, without a :class:`ToolPatchDatabase`.
+
+    Gives the states :meth:`ToolPatchDatabase.apply_patches` reports when this file supplies the tool's patch and no
+    other collection holds its key: each unit's state (applied, already applied, mismatch, skipped), the generated
+    and the file's own advisories, policy demotions, the script_sha256 guard and, with ``run_checks``, the outcome
+    of the file's checks on the tool as it loads (patched when a unit applied, else ``tree``) and ``exposed`` when
+    one fails. The database computes its states with this function's code.
+
+    ``tree`` is the unpatched, macro-expanded tool; it is never changed. ``key`` is the tool's patch key, and
+    ``collection``, ``path`` (relative to the collection root) and ``sha256`` (of the file's content) name the file
+    in the states. ``policy`` defaults to Galaxy's default site policy. ``galaxy_series`` (``'26.1'``) gates compat
+    ops by needed_from; None evaluates every op. ``tool_dir`` is the tool's directory, where the script_sha256
+    guard's script is found; without one the guard's outcome is unknown and every unit mismatches, as at load.
+    ``code`` looks up a ``codes.yml`` entry for the file's advisory (``PatchCollection.code``); None reads as a
+    collection without codes.
+
+    Which file applies is the caller's choice: Galaxy uses a collection's override for the checked-out changeset
+    when its ``advisory.expanded_sha256``, if any, is the sha256 of the unpatched tool's text and its security unit
+    (or, without one, its compat unit) doesn't mismatch, else the version file. Shadowing by other collections and
+    their checks aren't evaluated here.
+
+    Logs only what evaluating logs at load: a check lxml can't evaluate counts as failing, with one warning per
+    selector in the process (:func:`failed_checks`), and a debug line when the unpatched tool's parameter model can't
+    be built. Raises ValueError for a ``galaxy_series`` that isn't a release series.
+    """
+    _check_series(galaxy_series)
+    evaluation = _evaluate_file(
+        patch,
+        tree,
+        key=key,
+        collection=collection,
+        rel=path,
+        sha256=sha256,
+        policy=policy or PatchPolicy(),
+        galaxy_series=galaxy_series,
+        scripts=_ScriptCheck(tool_dir),
+        code=code or _no_code,
+    )
+    if not (run_checks and patch.checks):
+        return evaluation
+    loaded = evaluation.tree if evaluation.tree is not None else tree
+    states = _with_checks(
+        evaluation.states,
+        failed_checks(loaded.getroot(), patch.checks),
+        lambda failed: _exposed_state(key, collection, path, sha256, patch, failed),
+    )
+    return replace(evaluation, states=states)
+
+
 class ToolPatchDatabase:
     """Ordered patch collections plus the site policy and the running Galaxy release series.
 
@@ -255,8 +549,7 @@ class ToolPatchDatabase:
         policy: PatchPolicy | None = None,
         galaxy_series: str | None = None,
     ) -> None:
-        if galaxy_series is not None and not re.match(NEEDED_FROM_PATTERN, galaxy_series):
-            raise ValueError(f"galaxy_series must be a release series like '26.1', not {galaxy_series!r}")
+        _check_series(galaxy_series)
         self.collections = list(collections)
         self.policy = policy or PatchPolicy()
         self.galaxy_series = galaxy_series
@@ -507,69 +800,19 @@ class ToolPatchDatabase:
             log.info("tool patches: %s override %s is for other content, ignored", key_string(key), rel)
             return None
 
-        def state(kind: ChangeKind, name: PatchStateName, **fields: Any) -> PatchState:
-            return self._state(c, key, rel, loaded.sha256, patch, kind, name, **fields)
-
-        file_advisory = self._file_advisory(c, patch, key)
-        # The ops are written for the installed script the guard names: any other script mismatches every unit.
-        guard_failure = scripts.failure(patch.script_sha256) if patch.script_sha256 else None
-        states: list[PatchState] = []
-        tree = current.tree
-        units = plan_units(patch, self.galaxy_series)
-        for unit in units:
-            if unit.skipped:
-                states.append(state(unit.kind, SKIPPED))
-                continue
-            if guard_failure is not None:
-                result = UnitResult(MISMATCH, detail=guard_failure, mismatch=UnitMismatch(MismatchReason.SCRIPT_GUARD))
-            else:
-                result = evaluate_unit(tree, [op.body for op in unit.ops])
-            advisory = file_advisory if patch.advisory_kind == unit.kind else None
-            demotion = self._demotion(patch, unit) if result.state == APPLIED else None
-            if result.state == ALREADY_APPLIED:
-                states.append(state(unit.kind, ALREADY_APPLIED))
-            elif result.state == APPLIED and demotion is None:
-                assert result.tree is not None
-                tree = result.tree
-                states.append(state(unit.kind, APPLIED, advisory=advisory))
-            else:
-                # Demoted or mismatched: the generated advisory, then the file's own.
-                if demotion is not None:
-                    states.append(state(unit.kind, ADVISORY, advisory=self._generated(demotion, unit.kind, patch, key)))
-                else:
-                    # A python2to3 mismatch leaves the tool on Galaxy's runtime path: nothing for an admin to do.
-                    generated = (
-                        None if unit.kind == PYTHON2TO3 else self._generated(REVISION_MISMATCH, unit.kind, patch, key)
-                    )
-                    states.append(state(unit.kind, MISMATCH, advisory=generated, detail=result.detail))
-                if advisory is not None:
-                    states.append(state(unit.kind, ADVISORY, advisory=advisory))
-        advisory_kind = patch.advisory_kind
-        if file_advisory is not None and advisory_kind is not None and advisory_kind not in {u.kind for u in units}:
-            states.append(state(advisory_kind, ADVISORY, advisory=file_advisory))
-        return _FileResult(states, tree if tree is not current.tree else None, _FileRef(rel, override))
-
-    def _state(
-        self,
-        c: PatchCollection,
-        key: PatchKey,
-        rel: str,
-        digest: str,
-        patch: PatchFile | None,
-        kind: ChangeKind,
-        name: PatchStateName,
-        **fields: Any,
-    ) -> PatchState:
-        unit_fields = self._unit_fields(patch, kind) if patch is not None else {}
-        return PatchState(
-            state=name,
-            kind=kind,
-            key=key_string(key),
-            collection=CollectionRef(name=c.name, version=c.version),
-            path=rel,
-            digest=digest,
-            **{**unit_fields, **fields},
+        evaluation = _evaluate_file(
+            patch,
+            current.tree,
+            key=key,
+            collection=_ref(c),
+            rel=rel,
+            sha256=loaded.sha256,
+            policy=self.policy,
+            galaxy_series=self.galaxy_series,
+            scripts=scripts,
+            code=c.code,
         )
+        return _FileResult(evaluation.states, evaluation.tree, _FileRef(rel, override))
 
     # --- checks ---
 
@@ -628,12 +871,11 @@ class ToolPatchDatabase:
         states = result.states
         source = self._check_source(c, result.source, current) if result.source else None
         if source is not None and source.checks:
-            failed = failed_checks(loaded_root, source.checks)
-            states = [s.model_copy(update=_checks_fields(failed)) if s.kind == SECURITY else s for s in states]
-            if failed:
-                states.append(self._exposed_state(key, source, failed))
+            states = _with_checks(
+                states, failed_checks(loaded_root, source.checks), partial(self._exposed_state, key, source)
+            )
         if others:
-            shadowed = [CollectionRef(name=other.name, version=other.version) for other in others]
+            shadowed = [_ref(other) for other in others]
             states = [s.model_copy(update={"shadowed": list(shadowed)}) for s in states]
         return states
 
@@ -665,21 +907,8 @@ class ToolPatchDatabase:
     def _exposed_state(
         self, key: PatchKey, source: _CheckSource, failed: list[str], shadowed_by: PatchCollection | None = None
     ) -> PatchState:
-        details = []
-        if shadowed_by is not None:
-            details.append(f"shadowed by {_collection_label(shadowed_by)}")
-        if source.patch is None:
-            details.append("the file doesn't load, only its checks ran")
-        return self._state(
-            source.collection,
-            key,
-            source.rel,
-            source.digest,
-            source.patch,
-            SECURITY,
-            EXPOSED,
-            detail="; ".join(details) or None,
-            **_checks_fields(failed),
+        return _exposed_state(
+            key, _ref(source.collection), source.rel, source.digest, source.patch, failed, shadowed_by=shadowed_by
         )
 
     def _shadowed_state(
@@ -691,9 +920,9 @@ class ToolPatchDatabase:
         if patch.advisory_kind is not None:
             kinds.append(patch.advisory_kind)
         kind = SECURITY if SECURITY in kinds else kinds[0]
-        return self._state(
-            source.collection,
+        return _state(
             key,
+            _ref(source.collection),
             source.rel,
             source.digest,
             patch,
@@ -727,69 +956,9 @@ class ToolPatchDatabase:
             ),
         )
 
-    def _unit_fields(self, patch: PatchFile, kind: ChangeKind) -> dict[str, Any]:
-        upstream = [u for u in patch.upstream if patch.upstream_kind(u) == kind]
-        if not patch.ops_of_kind(kind):
-            return {"upstream": upstream}
-        if not patch.policy_governs(kind):
-            return {"upstream": upstream, "reproducibility": "identical"}
-        return {
-            "upstream": upstream,
-            "reproducibility": patch.reproducibility,
-            "reproducibility_doc": patch.reproducibility_doc,
-            "changes_requirements": patch.changes_requirements,
-        }
 
-    def _demotion(self, patch: PatchFile, unit: PatchUnit) -> str | None:
-        """Generated code when site policy blocks an applicable unit."""
-        if not patch.policy_governs(unit.kind):
-            return None
-        level = patch.reproducibility
-        if level is not None and level_index(level) > level_index(self.policy.reproducibility):
-            return REPRODUCIBILITY_ABOVE_CAP
-        touches = any(op_touches_requirements(op.body) for op in unit.ops)
-        if patch.changes_requirements and touches and not self.policy.requirement_changes:
-            return REQUIREMENT_CHANGES_DISABLED
-        return None
-
-    def _generated(self, code: str, kind: ChangeKind, patch: PatchFile, key: PatchKey) -> AdvisoryInfo:
-        entry = GENERATED_CODES[code]
-        level = entry.level if kind == SECURITY or entry.level == "info" else "consider"
-        fixed_in = patch.advisory.fixed_in if patch.advisory else None
-        vulnerable: Vulnerable | None = None
-        if kind == SECURITY:
-            vulnerable = "unknown" if code == REVISION_MISMATCH else True
-        message = render_message(
-            entry.message, fixed_in=fixed_in, version=key[-1], reproducibility=patch.reproducibility
-        )
-        return AdvisoryInfo(
-            code=code,
-            level=level,
-            action=entry.actions[0],
-            fixed_in=fixed_in,
-            vulnerable=vulnerable,
-            message=message,
-        )
-
-    def _file_advisory(self, c: PatchCollection, patch: PatchFile, key: PatchKey) -> AdvisoryInfo | None:
-        advisory = patch.advisory
-        if advisory is None:
-            return None
-        entry = c.code(advisory.code)
-        message = None
-        if entry is not None:
-            message = render_message(
-                entry.message, fixed_in=advisory.fixed_in, version=key[-1], reproducibility=patch.reproducibility
-            )
-        return AdvisoryInfo(
-            code=advisory.code,
-            level=entry.level if entry else None,
-            action=advisory.action,
-            fixed_in=advisory.fixed_in,
-            vulnerable=advisory.vulnerable,
-            reason=advisory.reason,
-            message=message,
-        )
+def _ref(c: PatchCollection) -> CollectionRef:
+    return CollectionRef(name=c.name, version=c.version)
 
 
 def _collection_label(c: PatchCollection | CollectionRef) -> str:
