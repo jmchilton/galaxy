@@ -9,8 +9,11 @@ check without a pattern only asks whether its path selects an element: an ``abse
 
 import logging
 import threading
+from dataclasses import dataclass
 from typing import (
+    Iterator,
     List,
+    Match,
     Optional,
     Sequence,
     Set,
@@ -55,29 +58,132 @@ def _text(element: etree._Element) -> str:
     return element.text or ""
 
 
-def _absent_passes(root: etree._Element, check: AbsentCheck) -> bool:
+# an element a check counts, with what its pattern matched there (None for a check without a pattern)
+_Counted = Tuple[etree._Element, Optional[Match[str]]]
+
+
+def _absent_hits(root: etree._Element, check: AbsentCheck) -> Iterator[_Counted]:
+    """The elements that make an ``absent`` check fail, lazily, in document order."""
     pattern = check.compiled
-    return not any(pattern is None or pattern.search(_text(element)) for element in find(root, check.path))
+    for element in find(root, check.path):
+        if pattern is None:
+            yield element, None
+            continue
+        match = pattern.search(_text(element))
+        if match:
+            yield element, match
 
 
-def _present_under(base: etree._Element, check: PresentCheck) -> bool:
+def _present_hits(base: etree._Element, check: PresentCheck) -> Iterator[_Counted]:
+    """The elements under ``base`` that make a ``present`` check pass there, lazily, in document order."""
     pattern = check.compiled
     for element in find(base, check.path):
         if is_negated(element):
             continue
-        if pattern is None or pattern.search(_text(element)):
-            return True
-    return False
+        if pattern is None:
+            yield element, None
+            continue
+        match = pattern.search(_text(element))
+        if match:
+            yield element, match
 
 
 def check_passes(root: etree._Element, check: PatchCheck) -> bool:
-    """Whether ``check`` passes on the tool whose root element is ``root``."""
+    """Whether ``check`` passes on the tool whose root element is ``root``.
+
+    Reads as :func:`evaluate_check`, but stops at the first element that decides the outcome. Raises what lxml
+    raises for a selector it can't evaluate on this tool; :func:`failed_checks` counts such a check as failing.
+    """
     body = check.body
     if isinstance(body, AbsentCheck):
-        return _absent_passes(root, body)
+        return next(_absent_hits(root, body), None) is None
     if body.within is None:
-        return _present_under(root, body)
-    return all(_present_under(site, body) for site in find(root, body.within))
+        return next(_present_hits(root, body), None) is not None
+    return all(next(_present_hits(site, body), None) is not None for site in find(root, body.within))
+
+
+# how much of an element's text a CheckHit keeps
+CHECK_HIT_TEXT_LENGTH = 200
+
+
+@dataclass(frozen=True)
+class CheckHit:
+    """An element a check's outcome rests on: for an ``absent`` check one that makes it fail, for a ``present``
+    check one that makes it pass."""
+
+    # the element's path in its tree, as lxml's ``getpath`` writes it (``/tool/inputs/param[2]/validator``)
+    path: str
+    # up to CHECK_HIT_TEXT_LENGTH characters of the element's own text, from shortly before the match
+    text: str
+    # what the check's pattern matched in the element's text; None for a check without a pattern
+    match: Optional[str] = None
+    # where ``match`` lies in the element's whole text, as (start, end); None for a check without a pattern
+    span: Optional[Tuple[int, int]] = None
+    # for a present check with ``within``: the path of the within element the hit is under; None otherwise
+    within: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class CheckEvaluation:
+    """The outcome of one check on a tool, with the elements it rests on.
+
+    An ``absent`` check fails on its hits, and passes without any. A ``present`` check passes on its hits; with
+    ``within``, it fails on the within elements listed in ``unmatched_within``, those with no hit under them.
+    """
+
+    passed: bool
+    # every element that decides the outcome (see CheckHit), in document order; per within element for within
+    hits: List[CheckHit]
+    # present checks with within: the paths of the within elements without a hit, which make the check fail
+    unmatched_within: List[str]
+
+
+def _element_path(element: etree._Element) -> str:
+    return element.getroottree().getpath(element)
+
+
+def _snippet(text: str, match: Optional[Match[str]]) -> str:
+    if len(text) <= CHECK_HIT_TEXT_LENGTH:
+        return text
+    start = 0
+    if match is not None:
+        start = max(0, min(match.start() - CHECK_HIT_TEXT_LENGTH // 4, len(text) - CHECK_HIT_TEXT_LENGTH))
+    return text[start : start + CHECK_HIT_TEXT_LENGTH]
+
+
+def _hit(counted: _Counted, within: Optional[str] = None) -> CheckHit:
+    element, match = counted
+    return CheckHit(
+        path=_element_path(element),
+        text=_snippet(_text(element), match),
+        match=match.group(0) if match is not None else None,
+        span=match.span() if match is not None else None,
+        within=within,
+    )
+
+
+def evaluate_check(root: etree._Element, check: PatchCheck) -> CheckEvaluation:
+    """Evaluate ``check`` on the tool whose root element is ``root`` as Galaxy does, returning what it rests on.
+
+    ``passed`` is :func:`check_passes`'s answer. Unlike it, every selected element (and every within element) is
+    read, so a lint can name each one. Raises what lxml raises for a selector it can't evaluate on this tool.
+    """
+    body = check.body
+    if isinstance(body, AbsentCheck):
+        hits = [_hit(counted) for counted in _absent_hits(root, body)]
+        return CheckEvaluation(passed=not hits, hits=hits, unmatched_within=[])
+    if body.within is None:
+        hits = [_hit(counted) for counted in _present_hits(root, body)]
+        return CheckEvaluation(passed=bool(hits), hits=hits, unmatched_within=[])
+    hits = []
+    unmatched: List[str] = []
+    for site in find(root, body.within):
+        site_path = _element_path(site)
+        site_hits = [_hit(counted, within=site_path) for counted in _present_hits(site, body)]
+        if not site_hits:
+            unmatched.append(site_path)
+        hits.extend(site_hits)
+    return CheckEvaluation(passed=not unmatched, hits=hits, unmatched_within=unmatched)
 
 
 def _passes_on_tool(root: etree._Element, check: PatchCheck) -> bool:
