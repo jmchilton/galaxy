@@ -26,8 +26,11 @@ from .database import (
 )
 from .engine import (
     compare_parameter_models,
+    MismatchReason,
     parameter_model_changed,
     ParameterModelComparison,
+    UnitMismatch,
+    UnitResult,
 )
 from .keys import (
     key_from_ids,
@@ -64,6 +67,7 @@ __all__ = (
     "key_for_path",
     "key_from_ids",
     "load_tool_patch_database",
+    "MismatchReason",
     "parameter_model_changed",
     "ParameterModelComparison",
     "parse_patch_yaml",
@@ -82,6 +86,8 @@ __all__ = (
     "ToolPatchCollectionsSummary",
     "ToolPatchDatabase",
     "ToolPatchInfo",
+    "UnitMismatch",
+    "UnitResult",
     "validate_patch_bytes",
     "validate_patch_data",
 )

@@ -46,9 +46,11 @@ from .engine import (
     APPLIED,
     evaluate_unit,
     MISMATCH,
+    MismatchReason,
     PatchUnit,
     plan_units,
     SKIPPED,
+    UnitMismatch,
     UnitResult,
 )
 from .hg import (
@@ -497,7 +499,7 @@ class ToolPatchDatabase:
                 states.append(state(unit.kind, SKIPPED))
                 continue
             if guard_failure is not None:
-                result = UnitResult(MISMATCH, detail=guard_failure)
+                result = UnitResult(MISMATCH, detail=guard_failure, mismatch=UnitMismatch(MismatchReason.SCRIPT_GUARD))
             else:
                 result = evaluate_unit(tree, [op.body for op in unit.ops])
             advisory = file_advisory if patch.advisory_kind == unit.kind else None
