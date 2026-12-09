@@ -3,9 +3,11 @@
 from .collection import (
     CollectionError,
     expanded_sha256_problem,
+    key_for_path,
     parse_patch_yaml,
     PatchCollection,
     script_sha256_problem,
+    SkippedPath,
     validate_patch_bytes,
 )
 from .database import (
@@ -37,6 +39,7 @@ __all__ = (
     "BUILTIN",
     "CollectionError",
     "expanded_sha256_problem",
+    "key_for_path",
     "key_from_ids",
     "load_tool_patch_database",
     "parse_patch_yaml",
@@ -51,6 +54,7 @@ __all__ = (
     "PatchValidation",
     "script_sha256_problem",
     "selector_problems",
+    "SkippedPath",
     "ToolPatchCollectionsSummary",
     "ToolPatchDatabase",
     "ToolPatchInfo",
