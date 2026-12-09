@@ -1,5 +1,12 @@
 """Declarative patches for installed tool versions, applied to the macro-expanded XML."""
 
+from .checks import (
+    check_passes,
+    CheckEvaluation,
+    CheckHit,
+    evaluate_check,
+    failed_checks,
+)
 from .collection import (
     collection_digest,
     collection_files_digest,
@@ -39,10 +46,15 @@ from .model import (
 __all__ = (
     "AdvisoryInfo",
     "BUILTIN",
+    "check_passes",
+    "CheckEvaluation",
+    "CheckHit",
     "collection_digest",
     "collection_files_digest",
     "CollectionError",
+    "evaluate_check",
     "expanded_sha256_problem",
+    "failed_checks",
     "key_for_path",
     "key_from_ids",
     "load_tool_patch_database",
