@@ -33,8 +33,11 @@ from .database import (
     UnitEvaluation,
 )
 from .engine import (
+    classify_and_apply,
     compare_parameter_models,
     MismatchReason,
+    OpApplication,
+    OpsApplication,
     parameter_model_changed,
     ParameterModelComparison,
     UnitMismatch,
@@ -69,6 +72,7 @@ __all__ = (
     "check_script_guard",
     "CheckEvaluation",
     "CheckHit",
+    "classify_and_apply",
     "CodeEntry",
     "collection_digest",
     "collection_files_digest",
@@ -85,6 +89,8 @@ __all__ = (
     "key_from_ids",
     "load_tool_patch_database",
     "MismatchReason",
+    "OpApplication",
+    "OpsApplication",
     "OpsEvaluation",
     "parameter_model_changed",
     "ParameterModelComparison",

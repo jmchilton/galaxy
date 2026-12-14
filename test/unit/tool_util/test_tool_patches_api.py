@@ -1,5 +1,6 @@
 """Tests for the public tooling API of galaxy.tool_util.patches: what a patch collection's own tools read."""
 
+import copy
 import hashlib
 import logging
 import os
@@ -20,12 +21,14 @@ from galaxy.tool_util.patches import (
     CheckEvaluation,
     CheckHit,
     checks as patch_checks,
+    classify_and_apply,
     collection_digest,
     collection_files_digest,
     CollectionError,
     CollectionRef,
     compare_parameter_models,
     database as patch_database,
+    engine,
     evaluate_check,
     evaluate_ops,
     evaluate_patch_file,
@@ -34,6 +37,8 @@ from galaxy.tool_util.patches import (
     FileEvaluation,
     key_for_path,
     MismatchReason,
+    OpApplication,
+    OpsApplication,
     OpsEvaluation,
     parameter_model_changed,
     ParameterModelComparison,
@@ -2148,3 +2153,101 @@ def test_evaluate_ops_checks_the_script_guard(tmp_path: Path) -> None:
     (unit,) = unknown.units
     assert unit.result is not None and unit.result.mismatches == (UnitMismatch(MismatchReason.SCRIPT_GUARD),)
     assert unknown.tree is None
+
+
+# --- classifying and applying ops without the unit rules ---
+
+
+def bodies_of(*ops: dict[str, Any]) -> list[Any]:
+    return [PatchOp.model_validate(op).body for op in ops]
+
+
+def test_classify_and_apply_gives_the_tree_an_applied_unit_gives(tmp_path: Path) -> None:
+    tree = write_tool(tmp_path / "probe.xml").xml_tree
+    before = etree.tostring(tree)
+    bodies = bodies_of(QUOTE_LABEL, CAT_DASHES)
+    unit = evaluate_unit(tree, bodies)
+    assert unit.state == "applied" and unit.tree is not None
+    applied = classify_and_apply(tree, bodies)
+    assert isinstance(applied, OpsApplication) and isinstance(applied.ops, tuple)
+    assert etree.tostring(applied.tree) == etree.tostring(unit.tree)
+    assert applied.ops == (
+        OpApplication("pre", ("/tool/command",), 1),
+        OpApplication("pre", ("/tool/command",), 1),
+    )
+    assert all(op.applied for op in applied.ops)
+    assert etree.tostring(tree) == before
+
+
+@pytest.mark.parametrize("name", ["not_idempotent", "selector_count_changed", "parameter_model_changed"])
+def test_classify_and_apply_gives_the_tree_when_a_unit_rule_breaks(tmp_path: Path, name: str) -> None:
+    ops, mismatch, _ = MISMATCHES[name]
+    tree = write_tool(tmp_path / "probe.xml").xml_tree
+    bodies = bodies_of(*ops)
+    assert evaluate_unit(tree, bodies).mismatch == mismatch
+    applied = classify_and_apply(tree, bodies)
+    assert [op.classification for op in applied.ops] == ["pre"] * len(ops)
+    # the tree every op applied to, in turn
+    expected = copy.deepcopy(tree)
+    for body in bodies:
+        engine.apply_op(expected.getroot(), body)
+    assert etree.tostring(applied.tree) == etree.tostring(expected)
+
+
+def test_classify_and_apply_counts_what_each_selector_matches(tmp_path: Path) -> None:
+    tree = write_tool(tmp_path / "probe.xml").xml_tree
+    applied = classify_and_apply(tree, bodies_of(*SANITIZER_GROWS))
+    sanitizer = "/tool/inputs/param[2]/sanitizer"
+    assert applied.ops == (
+        OpApplication("pre", (sanitizer,), 1),
+        # the first op added the element the second op's selector also matches
+        OpApplication("pre", (f"{sanitizer}/valid", f"{sanitizer}/mapping"), 2),
+    )
+    sanitizer_element = applied.tree.getroot().find("inputs/param[2]/sanitizer")
+    assert sanitizer_element is not None and [e.tag for e in sanitizer_element] == ["valid", "mapping"]
+
+
+def test_classify_and_apply_passes_over_ops_that_dont_apply(tmp_path: Path) -> None:
+    tree = write_tool(tmp_path / "probe.xml").xml_tree
+    applied = classify_and_apply(tree, bodies_of(NO_ANCHOR, QUOTE_LABEL, UNQUOTE, text_op("$label >>", "${label} >>")))
+    assert [(op.classification, op.applied, op.matched_after) for op in applied.ops] == [
+        ("neither", False, None),
+        ("pre", True, 1),
+        # already applied
+        ("post", False, None),
+        # each op is classified on the tree the ops before it left: QUOTE_LABEL took away its anchor
+        ("neither", False, None),
+    ]
+    assert [op.matched for op in applied.ops] == [("/tool/command",)] * 4
+    assert "echo '$label' >>" in str(applied.tree.getroot().findtext("command"))
+    # a selector that matches nothing
+    (missing,) = classify_and_apply(tree, bodies_of(text_op("a", "b", path="stdio"))).ops
+    assert missing == OpApplication("neither", ())
+
+
+def test_classify_and_apply_returns_a_copy(tmp_path: Path) -> None:
+    tree = write_tool(tmp_path / "probe.xml").xml_tree
+    nothing = classify_and_apply(tree, [])
+    assert nothing.ops == () and nothing.tree is not tree
+    assert etree.tostring(nothing.tree) == etree.tostring(tree)
+    neither = classify_and_apply(tree, bodies_of(NO_ANCHOR))
+    assert neither.tree is not tree and etree.tostring(neither.tree) == etree.tostring(tree)
+    assert hash(neither.ops) == hash(classify_and_apply(tree, bodies_of(NO_ANCHOR)).ops)
+
+
+def test_classify_and_apply_and_units_apply_ops_with_the_same_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    original = engine._apply_if_pre
+
+    def counting(root: Any, body: Any) -> Any:
+        calls.append(body)
+        return original(root, body)
+
+    monkeypatch.setattr(engine, "_apply_if_pre", counting)
+    tree = write_tool(tmp_path / "probe.xml").xml_tree
+    bodies = bodies_of(QUOTE_LABEL, CAT_DASHES)
+    evaluate_unit(tree, bodies)
+    classify_and_apply(tree, bodies)
+    assert calls == bodies + bodies

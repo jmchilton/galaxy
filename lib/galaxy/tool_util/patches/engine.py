@@ -216,8 +216,71 @@ def apply_op(root: etree._Element, body: OpBody) -> None:
         assert_never(body)
 
 
+def _apply_if_pre(root: etree._Element, body: OpBody) -> Classification:
+    """Classify one op on ``root`` and, when it classifies as PRE, apply it in place: the classification."""
+    classification = classify(root, body)
+    if classification == PRE:
+        apply_op(root, body)
+    return classification
+
+
 def selector_counts(root: etree._Element, bodies: Sequence[OpBody]) -> list[int]:
     return [len(find(root, body.selector)) for body in bodies]
+
+
+def _element_path(element: etree._Element) -> str:
+    return element.getroottree().getpath(element)
+
+
+@dataclass(frozen=True)
+class OpApplication:
+    """One op as :func:`classify_and_apply` met it."""
+
+    # its classification on the tree the ops before it left
+    classification: Classification
+    # the elements its selector matched there, by their paths in that tree as lxml's getpath writes them
+    # (/tool/inputs/param[2]), in document order
+    matched: tuple[str, ...]
+    # how many elements its selector matched once it applied; None when it didn't apply
+    matched_after: int | None = None
+
+    @property
+    def applied(self) -> bool:
+        """Whether the op applied: it classified as pre."""
+        return self.classification == PRE
+
+
+@dataclass(frozen=True)
+class OpsApplication:
+    """What :func:`classify_and_apply` made of a sequence of ops."""
+
+    # the tool once every op that classified as pre applied; a copy of the tree given, even when no op applied
+    tree: ElementTree
+    # each op, in the order given
+    ops: tuple[OpApplication, ...]
+
+
+def classify_and_apply(tree: ElementTree, bodies: Sequence[OpBody]) -> OpsApplication:
+    """Classify each op in turn and apply the ones that classify as pre, without the unit rules.
+
+    Each op is classified on the tree the ops before it left, and applied there when it classifies as pre, with the
+    code a unit applies its ops with (:func:`evaluate_unit`); an op that classifies as post or neither is passed
+    over. Nothing is refused: the patched tree comes back even when an op didn't apply, isn't idempotent, changed
+    what a selector matches, undid an earlier op or changed the parameter model, so there are no mismatch states.
+    For tools that draft ops and want the tree they give; :func:`evaluate_unit` and :func:`evaluate_ops` say whether
+    Galaxy would take them.
+
+    ``tree`` is never changed. Pass a :class:`PatchOp`'s ``body``.
+    """
+    work = copy.deepcopy(tree)
+    root = work.getroot()
+    applications = []
+    for body in bodies:
+        matched = tuple(_element_path(e) for e in find(root, body.selector))
+        classification = _apply_if_pre(root, body)
+        after = len(find(root, body.selector)) if classification == PRE else None
+        applications.append(OpApplication(classification, matched, after))
+    return OpsApplication(work, tuple(applications))
 
 
 # What the tool form shows, not what a parameter accepts: a parameter's or an option's help and label.
@@ -462,11 +525,10 @@ def evaluate_unit(
     work = copy.deepcopy(tree)
     work_root = work.getroot()
     for i, body in enumerate(bodies):
-        if classify(work_root, body) != PRE:
+        if _apply_if_pre(work_root, body) != PRE:
             stale = UnitMismatch(MismatchReason.NO_LONGER_APPLIES, op_index=i)
             detail = f"op {i} no longer applies after the earlier ops"
             return UnitResult(MISMATCH, detail=detail, mismatch=stale, mismatches=(stale,))
-        apply_op(work_root, body)
     # (detail, mismatch) of each rule broken; without every_rule, checking stops at the first
     broken: list[tuple[str, UnitMismatch]] = []
 
