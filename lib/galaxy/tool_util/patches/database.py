@@ -278,7 +278,9 @@ class FileEvaluation:
 
     # the patch states, as ToolPatchDatabase reports them for the file
     states: tuple[PatchState, ...]
-    # the patched tree, when a unit applied; None when the tool loads as it is
+    # the patched tree, when a unit applied; None when the tool loads as it is. The same object as the result.tree of
+    # the last unit taken into the tool and any later unit's input_tree: shared with the units, so copy it before
+    # changing it
     tree: ElementTree | None
     # the file's units, in the order they are evaluated (python2to3, security, compat)
     units: tuple[UnitEvaluation, ...]
@@ -290,7 +292,9 @@ class FileEvaluation:
 class OpsEvaluation:
     """What a sequence of ops gives a tool, unit by unit (:func:`evaluate_ops`)."""
 
-    # the patched tree, when a unit applied; None when the tool loads as it is
+    # the patched tree, when a unit applied; None when the tool loads as it is. The same object as the result.tree of
+    # the last unit taken into the tool and any later unit's input_tree: shared with the units, so copy it before
+    # changing it
     tree: ElementTree | None
     # the units, in the order they are evaluated (python2to3, security, compat); a unit's ops index the ops given
     units: tuple[UnitEvaluation, ...]
