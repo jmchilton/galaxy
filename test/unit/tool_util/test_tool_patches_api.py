@@ -4,7 +4,10 @@ import copy
 import hashlib
 import logging
 import os
-from dataclasses import replace
+from dataclasses import (
+    FrozenInstanceError,
+    replace,
+)
 from enum import Enum
 from pathlib import Path
 from typing import (
@@ -1957,8 +1960,18 @@ def test_results_hold_tuples_and_hash_where_their_members_do(tmp_path: Path) -> 
     security, compat = evaluation.units
     assert isinstance(security.ops, tuple) and security.result is not None
     assert security.result.mismatch is not None and hash(security.result.mismatch)
-    # a skipped unit holds no result, so it hashes
+    # a unit's result is frozen and hashes, so the unit does too, with or without a result
+    assert hash(security.result) and hash(security)
+    with pytest.raises(FrozenInstanceError):
+        security.result.state = "applied"  # type: ignore[misc]
     assert compat == UnitEvaluation("compat", (), None, security.input_tree) and hash(compat)
+    applied = probe_evaluation(tmp_path / "applied", security_doc(QUOTE_LABEL)).units[0]
+    assert (
+        applied.result is not None
+        and applied.result.state == "applied"
+        and isinstance(applied.result.tree, etree._ElementTree)
+    )
+    assert hash(applied) == hash(applied) and {applied, applied} == {applied}
 
 
 # --- each unit's input tree ---
