@@ -1019,22 +1019,64 @@ def test_compare_parameter_models(before: str, after: str, comparison: str) -> N
     assert parameter_model_changed(model_tree(before), model_tree(after)) is (comparison == "changed")
 
 
+RETYPE_B = {
+    "replace_element": {
+        "path": ".//param[@name='b']",
+        "old": '<param name="b" type="integer" value="2"/>',
+        "new": '<param name="b" type="text" value="2"/>',
+        "occurrences": 1,
+    }
+}
+
+
 def test_an_unknown_parameter_model_reads_as_unchanged_when_ops_apply(tmp_path: Path) -> None:
     probe = write_tool(tmp_path / "probe.xml")
     unbuildable = write_tool(tmp_path / "unbuildable.xml", PROBE_TOOL.replace(INTEGER_A, UNBUILDABLE_A))
-    retype = {
-        "replace_element": {
-            "path": ".//param[@name='b']",
-            "old": '<param name="b" type="integer" value="2"/>',
-            "new": '<param name="b" type="text" value="2"/>',
-            "occurrences": 1,
-        }
-    }
+    retype = RETYPE_B
     assert run(probe, retype).detail == "parameter model changed"
     result = run(unbuildable, retype)
     assert result.tree is not None
     assert compare_parameter_models(unbuildable.xml_tree, result.tree) is ParameterModelComparison.UNKNOWN
     assert result.state == "applied"
+    assert result.parameter_model is ParameterModelComparison.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "ops,tool,state,comparison",
+    [
+        pytest.param([QUOTE_LABEL], PROBE_TOOL, "applied", "same", id="applied_outside_inputs"),
+        pytest.param([ROUND_TRIP_OPS["add_element"]], PROBE_TOOL, "applied", "same", id="applied_validator"),
+        pytest.param(
+            [RETYPE_B], PROBE_TOOL.replace(INTEGER_A, UNBUILDABLE_A), "applied", "unknown", id="applied_unknown"
+        ),
+        pytest.param([RETYPE_B], PROBE_TOOL, "mismatch", "changed", id="parameter_model_changed"),
+        pytest.param(
+            [QUOTE_LABEL], PROBE_TOOL.replace("echo $label", "echo '$label'"), "already_applied", None, id="already"
+        ),
+        pytest.param([text_op("echo $label |", "x")], PROBE_TOOL, "mismatch", None, id="another_mismatch"),
+    ],
+)
+def test_a_unit_result_carries_its_parameter_model_comparison(
+    tmp_path: Path, ops: list[dict[str, Any]], tool: str, state: str, comparison: str | None
+) -> None:
+    probe = write_tool(tmp_path / "probe.xml", tool)
+    result = run(probe, *ops)
+    assert result.state == state
+    if comparison is None:
+        assert result.parameter_model is None
+        return
+    assert result.parameter_model is ParameterModelComparison(comparison)
+    if result.tree is not None:
+        assert compare_parameter_models(probe.xml_tree, result.tree) is result.parameter_model
+
+
+def test_evaluate_patch_file_units_carry_their_parameter_model_comparison(tmp_path: Path) -> None:
+    applied = probe_evaluation(tmp_path, security_doc(QUOTE_LABEL))
+    assert [u.result.parameter_model if u.result else None for u in applied.units] == ["same"]
+    retyped = probe_evaluation(tmp_path / "retyped", security_doc(RETYPE_B))
+    (unit,) = retyped.units
+    assert unit.result is not None and unit.result.parameter_model is ParameterModelComparison.CHANGED
+    assert retyped.states[0].detail == "parameter model changed"
 
 
 def test_param_model_unknown_is_ignored_at_load(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

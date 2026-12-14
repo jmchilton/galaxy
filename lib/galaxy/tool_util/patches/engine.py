@@ -363,6 +363,10 @@ class UnitResult:
     detail: str | None = None
     # a mismatch, as data
     mismatch: UnitMismatch | None = None
+    # how the unit changes the tool's parameter model (compare_parameter_models on the tree the unit was evaluated on
+    # and the tree it leaves): same or unknown when the unit applied, changed for a parameter_model_changed mismatch;
+    # None when the comparison didn't run (already applied, or another rule made the unit a mismatch first)
+    parameter_model: ParameterModelComparison | None = None
 
 
 def _misfit(classes: Sequence[Classification]) -> int:
@@ -476,11 +480,15 @@ def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence
     undone = next(_undone(work_root, earlier), None)
     if undone is not None:
         return UnitResult(MISMATCH, detail=_undone_text(undone), mismatch=undone)
-    if parameter_model_changed(tree, work):
+    comparison = compare_parameter_models(tree, work)
+    if comparison is ParameterModelComparison.CHANGED:
         return UnitResult(
-            MISMATCH, detail=PARAMETER_MODEL_CHANGED, mismatch=UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED)
+            MISMATCH,
+            detail=PARAMETER_MODEL_CHANGED,
+            mismatch=UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED),
+            parameter_model=comparison,
         )
-    return UnitResult(APPLIED, tree=work)
+    return UnitResult(APPLIED, tree=work, parameter_model=comparison)
 
 
 def _series(value: str) -> tuple[int, int]:
