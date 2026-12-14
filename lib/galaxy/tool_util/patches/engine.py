@@ -427,9 +427,13 @@ class UnitMismatch:
         return self.classifications[index]
 
 
-@dataclass
+@dataclass(frozen=True)
 class UnitResult:
-    """The outcome of one unit of ops on a tool (:func:`evaluate_unit`)."""
+    """The outcome of one unit of ops on a tool (:func:`evaluate_unit`).
+
+    Frozen, like the other result types; it hashes (``tree`` by identity), so a :class:`UnitEvaluation` holding it
+    does too. ``tree`` itself is an lxml tree and can still be changed: copy it before changing it.
+    """
 
     state: UnitStateName
     # the patched tree, when the unit applied
