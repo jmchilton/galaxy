@@ -62,7 +62,11 @@ from galaxy.tool_util.patches import (
     validate_patch_data,
 )
 from galaxy.tool_util.patches.checks import CHECK_HIT_TEXT_LENGTH
-from galaxy.tool_util.patches.engine import evaluate_unit
+from galaxy.tool_util.patches.engine import (
+    earlier_unit,
+    EarlierUnit,
+    evaluate_unit,
+)
 from galaxy.tool_util.patches.model import (
     _check_selector,
     PatchCheck,
@@ -94,6 +98,8 @@ from .test_tool_patches import (
     CHECKS,
     CODES,
     compat_doc,
+    DIGITS,
+    DIGITS_VALID,
     FRAGMENTS_WITH_A_DOCTYPE,
     GALAXY_CHANGE,
     GUARD_FIXTURES,
@@ -102,6 +108,7 @@ from .test_tool_patches import (
     INVALID_PATCH_FILES,
     LABEL_PATTERN,
     LABEL_VALIDATOR,
+    LETTERS,
     load_db,
     LOCAL_PROBE,
     make_check,
@@ -120,12 +127,14 @@ from .test_tool_patches import (
     PY2_TOOL,
     python2to3_doc,
     QUOTE_LABEL,
+    replace_label_param,
     REQUIREMENT_OP,
     REQUIREMENT_TOOL,
     root_selector_docs,
     ROUND_TRIP_OPS,
     run,
     SCRIPT_GUARD,
+    security_and_compat_doc,
     security_doc,
     selector_docs,
     SELECTORS_BELOW_THE_ROOT,
@@ -1158,6 +1167,7 @@ def test_mismatch_reasons_are_strings() -> None:
         "selector_count_changed",
         "parameter_model_changed",
         "script_guard",
+        "undoes_earlier_unit",
     ]
     assert isinstance(MismatchReason.SCRIPT_GUARD, str)
     assert f"{MismatchReason.SCRIPT_GUARD.value}" == "script_guard"
@@ -1175,13 +1185,20 @@ def detail_of(mismatch: UnitMismatch) -> str:
         return f"op {i} is not idempotent"
     if mismatch.reason is MismatchReason.SELECTOR_COUNT_CHANGED:
         return f"op {i} selector matched {mismatch.matched_before} elements before and {mismatch.matched_after} after"
+    if mismatch.reason is MismatchReason.UNDOES_EARLIER_UNIT:
+        undoes = f"undoes the earlier {mismatch.earlier_unit} unit's op {i}"
+        if mismatch.matched_after is None:
+            return f"{undoes}: {mismatch.classification}"
+        return (
+            f"{undoes}: selector matched {mismatch.matched_before} elements before and {mismatch.matched_after} after"
+        )
     assert mismatch.reason is MismatchReason.PARAMETER_MODEL_CHANGED
     return "parameter model changed"
 
 
 def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
-    """Over every pair of the ops above, on the probe and on the probe with each op applied: a unit mismatches exactly
-    when it has a UnitMismatch, whose fields give its detail."""
+    """Over every pair of the ops above, on the probe and on the probe with each op applied (that op then an earlier
+    unit): a unit mismatches exactly when it has a UnitMismatch, whose fields give its detail."""
     ops = [
         *ROUND_TRIP_OPS.values(),
         QUOTE_LABEL,
@@ -1190,20 +1207,21 @@ def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
         RETYPE_A,
         text_op("echo", "printf"),
         text_op("$label >>", "${label} >>"),
+        text_op("echo '$label' >>", "echo $label >>"),
         *SANITIZER_GROWS,
     ]
     probe = write_tool(tmp_path / "probe.xml")
-    trees = [probe.xml_tree]
+    trees: List[Tuple[Any, Tuple[EarlierUnit, ...]]] = [(probe.xml_tree, ())]
     for op in ops:
         applied = run(probe, op)
         if applied.tree is not None:
-            trees.append(applied.tree)
+            trees.append((applied.tree, (earlier_unit("first", applied.tree, [PatchOp.model_validate(op).body]),)))
     reasons = set()
-    for tree in trees:
+    for tree, earlier in trees:
         for first in ops:
             for second in ops:
                 bodies = [PatchOp.model_validate(op).body for op in (first, second)]
-                result = evaluate_unit(tree, bodies)
+                result = evaluate_unit(tree, bodies, earlier)
                 assert (result.state == "mismatch") is (result.mismatch is not None)
                 if result.mismatch is None:
                     continue
@@ -1215,9 +1233,85 @@ def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
                     assert i is not None
                     first_neither = classes.index("neither") if "neither" in classes else None
                     assert i == (first_neither if first_neither is not None else classes.index("post"))
+                elif result.mismatch.reason is MismatchReason.UNDOES_EARLIER_UNIT:
+                    assert result.mismatch.earlier_unit == "first"
+                    assert len(classes) == len(earlier[0].bodies)
+                    # the op still reads as applied only when its selector's count is the reason
+                    assert (result.mismatch.classification == "post") is (result.mismatch.matched_after is not None)
                 else:
                     assert classes == ()
     assert reasons == set(MismatchReason) - {MismatchReason.SCRIPT_GUARD}
+
+
+UNDOES_THE_SECURITY_UNIT = {
+    "classification": (
+        [text_op("cat", "cat -"), replace_label_param(DIGITS, LETTERS)],
+        UnitMismatch(
+            MismatchReason.UNDOES_EARLIER_UNIT, op_index=1, classifications=("post", "pre"), earlier_unit="security"
+        ),
+        "undoes the earlier security unit's op 1: pre",
+    ),
+    "neither": (
+        [text_op("echo '$label' >>", "printf '%s' $label >>")],
+        UnitMismatch(
+            MismatchReason.UNDOES_EARLIER_UNIT, op_index=0, classifications=("neither", "post"), earlier_unit="security"
+        ),
+        "undoes the earlier security unit's op 0: neither",
+    ),
+    "selector_count": (
+        [SANITIZER_GROWS[0]],
+        UnitMismatch(
+            MismatchReason.UNDOES_EARLIER_UNIT,
+            op_index=1,
+            classifications=("post", "post"),
+            matched_before=1,
+            matched_after=2,
+            earlier_unit="security",
+        ),
+        "undoes the earlier security unit's op 1: selector matched 1 elements before and 2 after",
+    ),
+}
+SANITIZER_DIGITS = {
+    "replace_element": {**DIGITS_VALID["replace_element"], "path": SANITIZER_GROWS[1]["replace_element"]["path"]}
+}
+
+
+@pytest.mark.parametrize(
+    "compat,mismatch,detail", UNDOES_THE_SECURITY_UNIT.values(), ids=UNDOES_THE_SECURITY_UNIT.keys()
+)
+def test_a_unit_that_undoes_an_earlier_one_names_its_unit_and_op(
+    tmp_path: Path, compat: List[Dict[str, Any]], mismatch: UnitMismatch, detail: str
+) -> None:
+    security = [QUOTE_LABEL, SANITIZER_DIGITS]
+    doc = security_and_compat_doc(security, compat)
+    evaluation = probe_evaluation(tmp_path, doc)
+    assert [(u.kind, u.result.state if u.result else None) for u in evaluation.units] == [
+        ("security", "applied"),
+        ("compat", "mismatch"),
+    ]
+    result = evaluation.units[1].result
+    assert result is not None
+    assert (result.mismatch, result.detail) == (mismatch, detail)
+    assert result.detail == detail_of(mismatch) == evaluation.states[1].detail
+    # earlier_unit names one of the file's units, and op_index one of that unit's ops
+    (earlier,) = [u for u in evaluation.units if u.kind == mismatch.earlier_unit]
+    i = mismatch.op_index
+    assert i is not None
+    assert doc["ops"][earlier.ops[i]] == {**security[i], "kind": "security"}
+
+
+def test_evaluate_unit_names_the_earlier_unit_it_undoes(tmp_path: Path) -> None:
+    probe = write_tool(tmp_path / "probe.xml")
+    first = [PatchOp.model_validate(op).body for op in (QUOTE_LABEL, DIGITS_VALID)]
+    applied = evaluate_unit(probe.xml_tree, first)
+    assert applied.tree is not None
+    earlier = [earlier_unit("one", probe.xml_tree, []), earlier_unit("two", applied.tree, first)]
+    undo = PatchOp.model_validate(text_op("echo '$label' >>", "echo $label >>")).body
+    result = evaluate_unit(applied.tree, [undo], earlier)
+    assert result.mismatch == UnitMismatch(
+        MismatchReason.UNDOES_EARLIER_UNIT, op_index=0, classifications=("pre", "post"), earlier_unit="two"
+    )
+    assert result.mismatch.classification == "pre"
 
 
 # --- script guards ---
@@ -1436,6 +1530,10 @@ EVALUATED_FILES = {
     "python2to3_guard": (python2to3_doc(NE_OP, script_sha256=SCRIPT_GUARD), PY2_TOOL),
     "advisory_only": (security_doc(**ADVISORY_ONLY, advisory=PARTIAL_FIX_ADVISORY), PROBE_TOOL),
     "advisory_unknown_code": (security_doc(QUOTE_LABEL, advisory={**ADVISORY, "code": "not_in_codes"}), PROBE_TOOL),
+    **{
+        f"undoes_{name}": (security_and_compat_doc([QUOTE_LABEL, SANITIZER_DIGITS], compat), PROBE_TOOL)
+        for name, (compat, _, _) in UNDOES_THE_SECURITY_UNIT.items()
+    },
 }
 
 
