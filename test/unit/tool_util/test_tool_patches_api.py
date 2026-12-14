@@ -277,7 +277,7 @@ def test_the_first_selector_problem_is_the_one_load_gives(selector: str, element
     ],
 )
 def test_selector_problems_lists_every_problem(selector: str, element_op: bool, expected: List[str]) -> None:
-    assert selector_problems(selector, element_op=element_op) == expected
+    assert selector_problems(selector, element_op=element_op) == tuple(expected)
 
 
 @pytest.mark.parametrize(
@@ -305,8 +305,8 @@ def test_names_beside_not_equal_read_alike_on_every_python(
 
 
 def test_selector_problems_reads_a_selector_as_not_an_element_op_by_default() -> None:
-    assert selector_problems(".") == []
-    assert selector_problems(".", element_op=True) == ["selector '.' targets the tool root"]
+    assert selector_problems(".") == ()
+    assert selector_problems(".", element_op=True) == ("selector '.' targets the tool root",)
 
 
 # --- validation of one file, as data ---
@@ -387,7 +387,7 @@ def test_validation_gives_the_error_load_logs(
 def test_valid_files_have_no_problems(doc: Dict[str, Any]) -> None:
     validation = validate_patch_bytes(content_bytes(doc), override=False)
     assert validation.patch is not None
-    assert (validation.problems, validation.error) == ([], None)
+    assert (validation.problems, validation.error) == ((), None)
     assert validation.data == doc
 
 
@@ -404,7 +404,7 @@ def test_galaxy_fixture_files_validate_as_they_load(collection: Path, rel: str) 
     loaded = PatchCollection(str(collection)).load(rel)
     validation = validate_patch_bytes((collection / rel).read_bytes(), override=Path(rel).name.startswith("@"))
     assert loaded is not None and validation.patch == loaded.patch
-    assert validation.problems == []
+    assert validation.problems == ()
 
 
 def problems_of(doc: PatchContent, override: bool = False) -> List[Tuple[str, str]]:
@@ -572,10 +572,10 @@ def test_validate_patch_data_needs_no_collection_and_logs_nothing(caplog: pytest
         invalid = validate_patch_data(security_doc(text_op("a", "a")))
     assert caplog.records == []
     assert validation.patch is not None
-    assert validation.ignored == ["note"]
+    assert validation.ignored == ("note",)
     assert len(validation.dropped) == 1 and validation.dropped[0].startswith("upstream[0] dropped")
-    assert (invalid.ignored, invalid.dropped) == ([], [])
-    assert invalid.problems == [PatchProblem("ops[0].replace_text", "old and new are equal")]
+    assert (invalid.ignored, invalid.dropped) == ((), ())
+    assert invalid.problems == (PatchProblem("ops[0].replace_text", "old and new are equal"),)
 
 
 # --- the collection walk: what it skips, and the key of a path ---
@@ -650,7 +650,7 @@ def test_the_walk_reports_what_it_skips(tmp_path: Path, caplog: pytest.LogCaptur
     assert PatchCollection(collection.root).skipped == skipped
     # every refusal is logged, as before
     assert logged == [f"tool patches: test-patches: refusing {s.path}: {s.reason}" for s in skipped if s.refused]
-    assert collection.skipped is not collection.skipped
+    assert isinstance(collection.skipped, tuple)
 
 
 def test_key_for_path_agrees_with_the_walk(tmp_path: Path) -> None:
@@ -762,28 +762,28 @@ def evaluate(kind: str, tool: str = CHECK_TOOL, **body: Optional[str]) -> CheckE
 def test_an_absent_check_fails_on_the_elements_its_pattern_matches() -> None:
     evaluation = evaluate("absent", path=".//param/validator", pattern=r"\[a-z ?\]")
     assert not evaluation.passed
-    assert evaluation.hits == [
+    assert evaluation.hits == (
         CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6)),
         CheckHit(path=NOTE_VALIDATOR_PATH, text="^[a-z ]+$", match="[a-z ]", span=(1, 7)),
         # absent checks count negated elements
         CheckHit(path=FLIPPED_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6)),
-    ]
-    assert evaluation.unmatched_within == []
+    )
+    assert evaluation.unmatched_within == ()
 
 
 def test_an_absent_check_passes_without_hits() -> None:
     assert evaluate("absent", path="command", pattern="rm ") == CheckEvaluation(
-        passed=True, hits=[], unmatched_within=[]
+        passed=True, hits=(), unmatched_within=()
     )
     assert evaluate("absent", path=".//param[@name='missing']") == CheckEvaluation(
-        passed=True, hits=[], unmatched_within=[]
+        passed=True, hits=(), unmatched_within=()
     )
 
 
 def test_an_absent_check_without_a_pattern_fails_on_every_element_it_selects() -> None:
     evaluation = evaluate("absent", path=".//param[@name='bare']")
     assert not evaluation.passed
-    assert evaluation.hits == [CheckHit(path="/tool/inputs/param[3]", text="")]
+    assert evaluation.hits == (CheckHit(path="/tool/inputs/param[3]", text=""),)
     root = evaluate("absent", path=".")
     assert [hit.path for hit in root.hits] == ["/tool"]
     assert root.hits[0].match is None and root.hits[0].span is None
@@ -793,7 +793,7 @@ def test_a_present_check_passes_on_the_elements_it_counts() -> None:
     evaluation = evaluate("present", path=".//param/validator", pattern=r"\[a-z\]")
     assert evaluation.passed
     # the negated validator doesn't count
-    assert evaluation.hits == [CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6))]
+    assert evaluation.hits == (CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6)),)
     without_pattern = evaluate("present", path=".//param/validator")
     assert [hit.path for hit in without_pattern.hits] == [LABEL_VALIDATOR_PATH, NOTE_VALIDATOR_PATH]
     assert {(hit.match, hit.span, hit.within) for hit in without_pattern.hits} == {(None, None, None)}
@@ -801,10 +801,10 @@ def test_a_present_check_passes_on_the_elements_it_counts() -> None:
 
 def test_a_present_check_fails_without_hits() -> None:
     assert evaluate("present", path=LABEL_VALIDATOR, pattern=r"\[0-9\]") == CheckEvaluation(
-        passed=False, hits=[], unmatched_within=[]
+        passed=False, hits=(), unmatched_within=()
     )
     assert evaluate("present", path=".//param[@name='flipped']/validator") == CheckEvaluation(
-        passed=False, hits=[], unmatched_within=[]
+        passed=False, hits=(), unmatched_within=()
     )
 
 
@@ -813,17 +813,17 @@ def test_a_present_check_within_has_hits_per_within_element() -> None:
     evaluation = evaluate("present", tool, within=".//param[validator]", path="validator", pattern=r"\[a-z\]")
     # the note's validator reads [a-z ], so it has no hit and fails the check
     assert not evaluation.passed
-    assert evaluation.hits == [
+    assert evaluation.hits == (
         CheckHit(
             path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6), within="/tool/inputs/param[1]"
         ),
         CheckHit(
             path=FLIPPED_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6), within="/tool/inputs/param[4]"
         ),
-    ]
-    assert evaluation.unmatched_within == ["/tool/inputs/param[2]"]
+    )
+    assert evaluation.unmatched_within == ("/tool/inputs/param[2]",)
     passing = evaluate("present", tool, within=".//param[validator]", path="validator")
-    assert passing.passed and passing.unmatched_within == []
+    assert passing.passed and passing.unmatched_within == ()
     assert [(hit.within, hit.path) for hit in passing.hits] == [
         ("/tool/inputs/param[1]", LABEL_VALIDATOR_PATH),
         ("/tool/inputs/param[2]", NOTE_VALIDATOR_PATH),
@@ -834,22 +834,24 @@ def test_a_present_check_within_has_hits_per_within_element() -> None:
 def test_a_present_check_within_a_negated_element() -> None:
     evaluation = evaluate("present", within=".//param[validator]", path="validator")
     assert not evaluation.passed
-    assert evaluation.unmatched_within == ["/tool/inputs/param[4]"]
+    assert evaluation.unmatched_within == ("/tool/inputs/param[4]",)
     assert [hit.within for hit in evaluation.hits] == ["/tool/inputs/param[1]", "/tool/inputs/param[2]"]
 
 
 def test_a_present_check_within_nothing_passes_without_hits() -> None:
     assert evaluate("present", within=".//param[@name='missing']", path="validator") == CheckEvaluation(
-        passed=True, hits=[], unmatched_within=[]
+        passed=True, hits=(), unmatched_within=()
     )
 
 
 def test_a_present_check_on_the_within_element_itself() -> None:
     evaluation = evaluate("present", within=LABEL_VALIDATOR, path=".", pattern=LABEL_PATTERN)
     assert evaluation.passed
-    assert evaluation.hits == [
-        CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="^[a-z]+$", span=(0, 8), within=LABEL_VALIDATOR_PATH)
-    ]
+    assert evaluation.hits == (
+        CheckHit(
+            path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="^[a-z]+$", span=(0, 8), within=LABEL_VALIDATOR_PATH
+        ),
+    )
 
 
 def long_command_tool(before: int, after: int) -> str:
@@ -1056,8 +1058,8 @@ def test_param_model_unknown_is_ignored_at_load(tmp_path: Path, caplog: pytest.L
     }
     doc = security_doc(retype_a, param_model="unknown")
     validation = validate_patch_data(doc)
-    assert validation.patch is not None and validation.problems == []
-    assert validation.ignored == ["param_model"]
+    assert validation.patch is not None and validation.problems == ()
+    assert validation.ignored == ("param_model",)
     assert "param_model" not in PatchFile.model_fields
     root = write_collection(tmp_path / "c", {LOCAL_PROBE: doc})
     with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
@@ -1478,7 +1480,8 @@ def evaluate_like_the_database(
 
 def assert_same_as_the_database(evaluation: FileEvaluation, tool: Any, patched: Any) -> None:
     assert patched.patch_state is not None
-    assert evaluation.states == patched.patch_state.states
+    assert isinstance(evaluation.states, tuple) and isinstance(evaluation.units, tuple)
+    assert list(evaluation.states) == patched.patch_state.states
     if evaluation.tree is None:
         assert patched is tool
     else:
@@ -1581,7 +1584,7 @@ def test_evaluate_patch_file_names_the_file_in_its_states(tmp_path: Path) -> Non
     assert "echo '$label' >>" in str(evaluation.tree.getroot().findtext("command"))
     assert evaluation.script_guard is None
     (unit,) = evaluation.units
-    assert (unit.kind, unit.ops) == ("security", [0])
+    assert (unit.kind, unit.ops) == ("security", (0,))
     assert unit.result is not None and unit.result.state == "applied"
 
 
@@ -1597,7 +1600,7 @@ def test_evaluate_patch_file_units_index_the_files_ops(tmp_path: Path) -> None:
         upstream=[{**UPSTREAM, "kind": "security"}],
     )
     evaluation = probe_evaluation(tmp_path, doc, galaxy_series="26.1")
-    assert [(u.kind, u.ops) for u in evaluation.units] == [("security", [1, 2]), ("compat", [0])]
+    assert [(u.kind, u.ops) for u in evaluation.units] == [("security", (1, 2)), ("compat", (0,))]
     security, compat = (u.result for u in evaluation.units)
     assert security is not None and security.mismatch == UnitMismatch(
         MismatchReason.OP_DOES_NOT_APPLY, op_index=0, classifications=("neither", "pre")
@@ -1607,7 +1610,7 @@ def test_evaluate_patch_file_units_index_the_files_ops(tmp_path: Path) -> None:
     assert compat is not None and compat.state == "applied"
     # every compat op gated out: the unit is skipped, with no ops and no result
     gated = probe_evaluation(tmp_path / "gated", doc, galaxy_series="26.0")
-    assert gated.units[1] == UnitEvaluation("compat", [], None)
+    assert gated.units[1] == UnitEvaluation("compat", (), None)
     assert [s.state for s in gated.states if s.kind == "compat"] == ["skipped"]
 
 
@@ -1693,3 +1696,37 @@ def test_the_database_evaluates_its_files_with_evaluate_patch_files_code(
     db.apply_patches(write_tool(tmp_path / "tools" / "probe.xml"))
     probe_evaluation(tmp_path / "direct", security_doc(QUOTE_LABEL))
     assert calls == [f"patches/{LOCAL_PROBE}", "patches/_local/patch_probe/1.0+galaxy0.yml"]
+
+
+# --- result types hold tuples ---
+
+
+def test_results_hold_tuples_and_hash_where_their_members_do(tmp_path: Path) -> None:
+    assert isinstance(selector_problems("9x/9y"), tuple)
+    invalid = validate_patch_bytes(content_bytes(security_doc(text_op("a", "a"))), override=False)
+    assert isinstance(invalid.problems, tuple)
+    assert (invalid.ignored, invalid.dropped) == ((), ())
+    assert hash(invalid.problems)
+    valid = validate_patch_data(security_doc(QUOTE_LABEL, note="x"))
+    assert (valid.problems, valid.ignored) == ((), ("note",))
+    within = evaluate("present", within=".//param[validator]", path="validator")
+    assert isinstance(within.hits, tuple) and isinstance(within.unmatched_within, tuple)
+    assert hash(within) == hash(evaluate("present", within=".//param[validator]", path="validator"))
+    assert {within, within} == {within}
+    collection = PatchCollection(str(walk_fixture(tmp_path / "walk")))
+    assert isinstance(collection.skipped, tuple) and hash(collection.skipped)
+    doc = security_doc(
+        {**text_op("cat '$input1' >", "cat -- '$input1' >"), "kind": "compat"},
+        {**NO_ANCHOR, "kind": "security"},
+        kind="mixed",
+        needed_from="26.2",
+        galaxy_change=GALAXY_CHANGE,
+        upstream=[{**UPSTREAM, "kind": "security"}],
+    )
+    evaluation = probe_evaluation(tmp_path / "file", doc, galaxy_series="26.1")
+    assert isinstance(evaluation.states, tuple) and isinstance(evaluation.units, tuple)
+    security, compat = evaluation.units
+    assert isinstance(security.ops, tuple) and security.result is not None
+    assert security.result.mismatch is not None and hash(security.result.mismatch)
+    # a skipped unit holds no result, so it hashes
+    assert compat == UnitEvaluation("compat", (), None) and hash(compat)
