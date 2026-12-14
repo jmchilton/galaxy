@@ -27,6 +27,7 @@ from pydantic import (
     ValidationError,
 )
 
+from .engine import _StrEnum
 from .keys import (
     is_shed_key,
     is_valid_segment,
@@ -213,6 +214,124 @@ def _override_changeset(name: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
+class NotAKeyReason(_StrEnum):
+    """Why a collection's walk gives a path no key (:class:`PathKeyInfo`)."""
+
+    # not under the collection's patches directory
+    OUTSIDE_PATCHES = "outside_patches"
+    # under patches/_lost_and_found, which Galaxy never reads
+    LOST_AND_FOUND = "lost_and_found"
+    # a patch file (.yml) above a tool's directory, where the walk reads directories; or a path below an override's
+    # name (the walk refuses a directory named as an override, as not a regular file)
+    WRONG_DEPTH = "wrong_depth"
+    # a directory or file name that can't be a key segment (empty or hidden)
+    NOT_A_SEGMENT = "not_a_segment"
+    # a local tool id Galaxy keeps for the tools it bundles (CONVERTER_..., __...): there are no keys for them
+    BUNDLED_TOOL = "bundled_tool"
+    # a version's exclusions file (<version>.exclusions.yml), not a patch file
+    EXCLUSIONS_FILE = "exclusions_file"
+    # a file the walk passes over: one whose name doesn't end in .yml (where it reads directories or version files),
+    # or a file in a version's directory not named .yml
+    NOT_A_PATCH_FILE = "not_a_patch_file"
+    # a per-changeset override of a local tool: overrides need a Tool Shed key
+    LOCAL_OVERRIDE = "local_override"
+    # in a version's directory, a patch file or a directory whose name isn't @<12 or 40 hex digits>.yml
+    OVERRIDE_NAME = "override_name"
+
+
+@dataclass(frozen=True)
+class PathKeyInfo:
+    """What a collection's walk makes of a path (:func:`key_info_for_path`): its key, or why it has none."""
+
+    # the key the walk gives the file; None when it gives none
+    key: Optional[PatchKey] = None
+    # for a per-changeset override, the changeset its name gives (12 or 40 hex digits, as written); None otherwise
+    changeset: Optional[str] = None
+    # why the path has no key; None when it has one
+    reason: Optional[NotAKeyReason] = None
+    # the path segment the reason is about (for not_a_segment the name read as a segment, so a version file's name
+    # without .yml); None for outside_patches
+    name: Optional[str] = None
+
+    @property
+    def override(self) -> bool:
+        """Whether the path is a per-changeset override's."""
+        return self.changeset is not None
+
+
+def _not_a_key(reason: NotAKeyReason, name: Optional[str] = None) -> PathKeyInfo:
+    return PathKeyInfo(reason=reason, name=name)
+
+
+def key_info_for_path(rel: str) -> PathKeyInfo:
+    """The key a collection's walk gives the patch file at ``rel``, with an override's changeset, or why it gives none.
+
+    ``rel`` is a path relative to the collection root with "/" separators: ``patches/<owner>/<repo>/<tool>/
+    <version>.yml``, ``patches/_local/<tool>/<version>.yml``, or an override ``patches/<owner>/<repo>/<tool>/
+    <version>/@<changeset>.yml`` (the key of its version, and its changeset). Any other path has no key, and the
+    reason (:class:`NotAKeyReason`) and ``name`` are those of the first segment the walk refuses or skips on its way
+    down the path (:attr:`PatchCollection.skipped` lists that segment's path); each segment but the last is taken
+    for a directory.
+
+    It reads the path only: what the walk also refuses by looking at the files (symbolic links, ones resolving
+    outside the collection, files that aren't regular files, a directory where a file is expected) it can't see.
+    """
+    parts = rel.split("/")
+    if len(parts) < 2 or parts[0] != PATCHES_DIR:
+        return _not_a_key(NotAKeyReason.OUTSIDE_PATCHES)
+    names = parts[1:]
+
+    def misplaced(name: str) -> PathKeyInfo:
+        """A file where the walk reads directories."""
+        reason = NotAKeyReason.WRONG_DEPTH if name.endswith(PATCH_SUFFIX) else NotAKeyReason.NOT_A_PATCH_FILE
+        return _not_a_key(reason, name)
+
+    owner = names[0]
+    if len(names) == 1:
+        return misplaced(owner)
+    if owner == LOST_AND_FOUND:
+        return _not_a_key(NotAKeyReason.LOST_AND_FOUND, owner)
+    local = owner == LOCAL
+    if not local and _segment_problem(owner):
+        return _not_a_key(NotAKeyReason.NOT_A_SEGMENT, owner)
+    # the key's segments before the version: _local or an owner, then a repository (shed keys) and the tool
+    depth = 2 if local else 3
+    for i in range(1, depth):
+        if len(names) == i + 1:
+            return misplaced(names[i])
+        if _segment_problem(names[i]):
+            return _not_a_key(NotAKeyReason.NOT_A_SEGMENT, names[i])
+    prefix: PatchKey = tuple(names[:depth])
+    if local and _local_tool_problem(prefix[1]):
+        return _not_a_key(NotAKeyReason.BUNDLED_TOOL, prefix[1])
+    # in the tool's directory: a version file, or a version's directory of overrides
+    rest = names[depth:]
+    name = rest[0]
+    if len(rest) == 1:
+        if name.endswith(EXCLUSIONS_SUFFIX):
+            return _not_a_key(NotAKeyReason.EXCLUSIONS_FILE, name)
+        if _not_a_version_file(name):
+            return _not_a_key(NotAKeyReason.NOT_A_PATCH_FILE, name)
+        version = name[: -len(PATCH_SUFFIX)]
+        if _segment_problem(version):
+            return _not_a_key(NotAKeyReason.NOT_A_SEGMENT, version)
+        return PathKeyInfo(key=(*prefix, version))
+    if not is_shed_key(prefix):
+        return _not_a_key(NotAKeyReason.LOCAL_OVERRIDE, name)
+    if _segment_problem(name):
+        return _not_a_key(NotAKeyReason.NOT_A_SEGMENT, name)
+    entry = rest[1]
+    changeset = _override_changeset(entry)
+    if changeset is None:
+        # a directory, or a patch file not named as an override, is refused; any other file is skipped
+        if len(rest) > 2 or entry.endswith(PATCH_SUFFIX):
+            return _not_a_key(NotAKeyReason.OVERRIDE_NAME, entry)
+        return _not_a_key(NotAKeyReason.NOT_A_PATCH_FILE, entry)
+    if len(rest) > 2:
+        return _not_a_key(NotAKeyReason.WRONG_DEPTH, entry)
+    return PathKeyInfo(key=(*prefix, name), changeset=changeset)
+
+
 def key_for_path(rel: str) -> Optional[PatchKey]:
     """The key a collection's walk gives the patch file at ``rel``, a path relative to the collection root with "/"
     separators: ``patches/<owner>/<repo>/<tool>/<version>.yml``, ``patches/_local/<tool>/<version>.yml``, or an
@@ -223,27 +342,10 @@ def key_for_path(rel: str) -> Optional[PatchKey]:
     included), an override of a local tool or with a name that isn't ``@<12 or 40 hex digits>.yml``. It reads the path
     only: what the walk also refuses by looking at the files (symbolic links, ones resolving outside the collection,
     files that aren't regular files, a directory where a file is expected) it can't see.
+
+    :func:`key_info_for_path` also gives an override's changeset, and why a path has no key.
     """
-    parts = rel.split("/")
-    if len(parts) < 2 or parts[0] != PATCHES_DIR or parts[1] == LOST_AND_FOUND:
-        return None
-    # the key's segments before the version, then the version file, or the version and an override
-    depth = 2 if parts[1] == LOCAL else 3
-    prefix: PatchKey = tuple(parts[1 : 1 + depth])
-    rest = parts[1 + depth :]
-    if len(prefix) < depth or not 1 <= len(rest) <= 2 or any(_segment_problem(s) for s in prefix):
-        return None
-    if prefix[0] == LOCAL and _local_tool_problem(prefix[1]):
-        return None
-    if len(rest) == 1:
-        if _not_a_version_file(rest[0]):
-            return None
-        version = rest[0][: -len(PATCH_SUFFIX)]
-    else:
-        version = rest[0]
-        if not is_shed_key(prefix) or _override_changeset(rest[1]) is None:
-            return None
-    return None if _segment_problem(version) else (*prefix, version)
+    return key_info_for_path(rel).key
 
 
 def collection_files_digest(files: Iterable[Tuple[str, Optional[str]]], codes_sha256: str) -> str:
