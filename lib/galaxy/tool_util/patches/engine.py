@@ -361,12 +361,16 @@ class UnitResult:
     tree: ElementTree | None = None
     # a mismatch, in words (as logged and shown in patch states)
     detail: str | None = None
-    # a mismatch, as data
+    # a mismatch, as data: the first rule the unit breaks, which ``detail`` describes
     mismatch: UnitMismatch | None = None
     # how the unit changes the tool's parameter model (compare_parameter_models on the tree the unit was evaluated on
     # and the tree it leaves): same or unknown when the unit applied, changed for a parameter_model_changed mismatch;
-    # None when the comparison didn't run (already applied, or another rule made the unit a mismatch first)
+    # None when the comparison didn't run (already applied, the unit's ops didn't all apply, or another rule made the
+    # unit a mismatch first and evaluate_unit wasn't asked for every rule)
     parameter_model: ParameterModelComparison | None = None
+    # a mismatch: every rule the unit breaks, in the order they are checked, ``mismatch`` first. Only ``mismatch``
+    # unless evaluate_unit was asked for every rule (evaluate_patch_file asks by default)
+    mismatches: tuple[UnitMismatch, ...] = ()
 
 
 def _misfit(classes: Sequence[Classification]) -> int:
@@ -431,62 +435,78 @@ def undone_detail(root: etree._Element, earlier: Sequence[EarlierUnit]) -> str |
     return _undone_text(undone) if undone is not None else None
 
 
-def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence[EarlierUnit] = ()) -> UnitResult:
+def evaluate_unit(
+    tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence[EarlierUnit] = (), *, every_rule: bool = False
+) -> UnitResult:
     """Evaluate one atomic unit of ops; the input tree is never mutated.
 
     ``earlier`` are the file's units whose change ``tree`` holds; a unit that would undo one of them mismatches.
+
+    The rules are checked in turn, and the first one broken decides the unit (its ``detail`` and ``mismatch``). With
+    ``every_rule``, the rest are checked too and ``mismatches`` lists every rule broken: each op that isn't
+    idempotent, each selector count that changed, each earlier op undone, and the parameter model. A unit whose ops
+    don't all apply (op_does_not_apply, no_longer_applies) has no patched tree to check those on, so that mismatch
+    stands alone either way.
     """
     root = tree.getroot()
     classes = [classify(root, body) for body in bodies]
     if all(c == POST for c in classes):
         return UnitResult(ALREADY_APPLIED)
     if any(c != PRE for c in classes):
-        return UnitResult(
-            MISMATCH,
-            detail=", ".join(f"op {i}: {c}" for i, c in enumerate(classes)),
-            mismatch=UnitMismatch(
-                MismatchReason.OP_DOES_NOT_APPLY, op_index=_misfit(classes), classifications=tuple(classes)
-            ),
+        misfit = UnitMismatch(
+            MismatchReason.OP_DOES_NOT_APPLY, op_index=_misfit(classes), classifications=tuple(classes)
         )
+        detail = ", ".join(f"op {i}: {c}" for i, c in enumerate(classes))
+        return UnitResult(MISMATCH, detail=detail, mismatch=misfit, mismatches=(misfit,))
     work = copy.deepcopy(tree)
     work_root = work.getroot()
     for i, body in enumerate(bodies):
         if classify(work_root, body) != PRE:
-            return UnitResult(
-                MISMATCH,
-                detail=f"op {i} no longer applies after the earlier ops",
-                mismatch=UnitMismatch(MismatchReason.NO_LONGER_APPLIES, op_index=i),
-            )
+            stale = UnitMismatch(MismatchReason.NO_LONGER_APPLIES, op_index=i)
+            detail = f"op {i} no longer applies after the earlier ops"
+            return UnitResult(MISMATCH, detail=detail, mismatch=stale, mismatches=(stale,))
         apply_op(work_root, body)
+    # (detail, mismatch) of each rule broken; without every_rule, checking stops at the first
+    broken: list[tuple[str, UnitMismatch]] = []
+
+    def done() -> bool:
+        return bool(broken) and not every_rule
+
     for i, body in enumerate(bodies):
         if classify(work_root, body) != POST:
-            return UnitResult(
-                MISMATCH,
-                detail=f"op {i} is not idempotent",
-                mismatch=UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=i),
-            )
-    before = selector_counts(root, bodies)
-    after = selector_counts(work_root, bodies)
-    for i, body in enumerate(bodies):
-        expected = before[i] - body.occurrences if isinstance(body, RemoveElement) else before[i]
-        if after[i] != expected:
-            return UnitResult(
-                MISMATCH,
-                detail=f"op {i} selector matched {before[i]} elements before and {after[i]} after",
-                mismatch=UnitMismatch(
+            broken.append((f"op {i} is not idempotent", UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=i)))
+            if done():
+                break
+    if not done():
+        before = selector_counts(root, bodies)
+        after = selector_counts(work_root, bodies)
+        for i, body in enumerate(bodies):
+            expected = before[i] - body.occurrences if isinstance(body, RemoveElement) else before[i]
+            if after[i] != expected:
+                count = UnitMismatch(
                     MismatchReason.SELECTOR_COUNT_CHANGED, op_index=i, matched_before=before[i], matched_after=after[i]
-                ),
-            )
-    undone = next(_undone(work_root, earlier), None)
-    if undone is not None:
-        return UnitResult(MISMATCH, detail=_undone_text(undone), mismatch=undone)
-    comparison = compare_parameter_models(tree, work)
-    if comparison is ParameterModelComparison.CHANGED:
+                )
+                broken.append((f"op {i} selector matched {before[i]} elements before and {after[i]} after", count))
+                if done():
+                    break
+    if not done():
+        for undone in _undone(work_root, earlier):
+            broken.append((_undone_text(undone), undone))
+            if done():
+                break
+    comparison = None
+    if not done():
+        comparison = compare_parameter_models(tree, work)
+        if comparison is ParameterModelComparison.CHANGED:
+            broken.append((PARAMETER_MODEL_CHANGED, UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED)))
+    if broken:
+        detail, mismatch = broken[0]
         return UnitResult(
             MISMATCH,
-            detail=PARAMETER_MODEL_CHANGED,
-            mismatch=UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED),
+            detail=detail,
+            mismatch=mismatch,
             parameter_model=comparison,
+            mismatches=tuple(m for _, m in broken),
         )
     return UnitResult(APPLIED, tree=work, parameter_model=comparison)
 
