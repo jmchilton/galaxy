@@ -112,6 +112,7 @@ from .test_tool_patches import (
     load_db,
     LOCAL_PROBE,
     make_check,
+    mixed_python2to3_doc,
     MIXED_SECURITY_APPLIED_COMPAT_MISMATCH,
     NE_OP,
     NOT_EQUAL,
@@ -1652,7 +1653,7 @@ def test_evaluate_patch_file_units_index_the_files_ops(tmp_path: Path) -> None:
     assert compat is not None and compat.state == "applied"
     # every compat op gated out: the unit is skipped, with no ops and no result
     gated = probe_evaluation(tmp_path / "gated", doc, galaxy_series="26.0")
-    assert gated.units[1] == UnitEvaluation("compat", (), None)
+    assert gated.units[1] == UnitEvaluation("compat", (), None, gated.units[0].input_tree)
     assert [s.state for s in gated.states if s.kind == "compat"] == ["skipped"]
 
 
@@ -1771,4 +1772,57 @@ def test_results_hold_tuples_and_hash_where_their_members_do(tmp_path: Path) -> 
     assert isinstance(security.ops, tuple) and security.result is not None
     assert security.result.mismatch is not None and hash(security.result.mismatch)
     # a skipped unit holds no result, so it hashes
-    assert compat == UnitEvaluation("compat", (), None) and hash(compat)
+    assert compat == UnitEvaluation("compat", (), None, security.input_tree) and hash(compat)
+
+
+# --- each unit's input tree ---
+
+
+def test_each_unit_has_the_tree_it_is_evaluated_on(tmp_path: Path) -> None:
+    tool_path = tmp_path / "py2.xml"
+    tool_path.write_text(PY2_TOOL)
+    tree = xml_source(tool_path).xml_tree
+    before = etree.tostring(tree)
+    doc = mixed_python2to3_doc(
+        {**QUOTE_LABEL, "kind": "security"},
+        {**NE_OP, "kind": "python2to3"},
+        {**text_op("absent anchor", "x"), "kind": "compat", "needed_from": "26.2"},
+        {**text_op("cat '$input1' >", "cat -- '$input1' >"), "kind": "compat"},
+        needed_from="26.1",
+        galaxy_change=GALAXY_CHANGE,
+    )
+    evaluation = evaluate_patch_file(
+        PatchFile.model_validate(doc),
+        tree,
+        key=("_local", "py2", "1.0"),
+        collection=CollectionRef(name="mine", version="1"),
+        path="patches/_local/py2/1.0.yml",
+        sha256="0" * 64,
+        galaxy_series="26.1",
+    )
+    python2to3, security, compat = evaluation.units
+    assert [u.result.state if u.result else None for u in evaluation.units] == ["applied"] * 3
+    assert python2to3.result is not None and security.result is not None and compat.result is not None
+    # the first unit reads the caller's tree, each later one the tree the unit before it left
+    assert python2to3.input_tree is tree
+    assert security.input_tree is python2to3.result.tree
+    assert compat.input_tree is security.result.tree
+    assert evaluation.tree is compat.result.tree
+    # no unit changed the tree it was given
+    assert etree.tostring(tree) == before
+    assert "#if $a <> 1" in str(python2to3.input_tree.getroot().findtext("command"))
+    assert "#if $a != 1" in str(security.input_tree.getroot().findtext("command"))
+    assert "echo $label >>" in str(security.input_tree.getroot().findtext("command"))
+    assert "echo '$label' >>" in str(compat.input_tree.getroot().findtext("command"))
+    assert "cat '$input1' >" in str(compat.input_tree.getroot().findtext("command"))
+
+
+def test_a_unit_left_out_of_the_tool_isnt_the_next_ones_input(tmp_path: Path) -> None:
+    doc = security_and_compat_doc([QUOTE_LABEL], [text_op("cat '$input1' >", "cat -- '$input1' >")])
+    capped = probe_evaluation(tmp_path, doc, policy=PatchPolicy(reproducibility="identical"))
+    security, compat = capped.units
+    assert security.result is not None and security.result.state == "applied" and security.result.tree is not None
+    assert [s.state for s in capped.states] == ["advisory", "applied"]
+    # the policy kept the security unit out, so the compat unit reads the unpatched tool
+    assert compat.input_tree is security.input_tree
+    assert compat.input_tree is not security.result.tree

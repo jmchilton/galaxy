@@ -268,6 +268,10 @@ class UnitEvaluation:
     ops: Tuple[int, ...]
     # the engine's result; None when the unit is skipped (needed_from gated out every op)
     result: Optional[UnitResult]
+    # the tree the unit is evaluated on (for a skipped unit, the one it would be): the caller's tree for the first
+    # unit, then the result.tree of the last unit taken into the tool (the same object, not a copy). Evaluation never
+    # changes it; it is shared with that result, later units and FileEvaluation.tree, so don't change it either
+    input_tree: ElementTree
 
 
 @dataclass(frozen=True)
@@ -452,7 +456,7 @@ def _evaluate_file(
     for unit in units:
         op_indexes = tuple(i for op in unit.ops for i, file_op in enumerate(patch.ops or []) if file_op is op)
         if unit.skipped:
-            evaluated.append(UnitEvaluation(unit.kind, op_indexes, None))
+            evaluated.append(UnitEvaluation(unit.kind, op_indexes, None, patched))
             states.append(state(unit.kind, SKIPPED))
             continue
         bodies = [op.body for op in unit.ops]
@@ -460,7 +464,7 @@ def _evaluate_file(
             result = UnitResult(MISMATCH, detail=guard_failure, mismatch=UnitMismatch(MismatchReason.SCRIPT_GUARD))
         else:
             result = evaluate_unit(patched, bodies, earlier)
-        evaluated.append(UnitEvaluation(unit.kind, op_indexes, result))
+        evaluated.append(UnitEvaluation(unit.kind, op_indexes, result, patched))
         advisory = file_advisory if patch.advisory_kind == unit.kind else None
         demotion = _demotion(patch, unit, policy) if result.state == APPLIED else None
         if result.state == ALREADY_APPLIED:
