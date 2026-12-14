@@ -428,6 +428,7 @@ def _evaluate_file(
     galaxy_series: str | None,
     scripts: _ScriptCheck,
     code: Callable[[str], CodeEntry | None],
+    every_rule: bool = False,
 ) -> FileEvaluation:
     """The states of one file's units on ``tree``, without its checks."""
 
@@ -452,9 +453,10 @@ def _evaluate_file(
             continue
         bodies = [op.body for op in unit.ops]
         if guard_failure is not None:
-            result = UnitResult(MISMATCH, detail=guard_failure, mismatch=UnitMismatch(MismatchReason.SCRIPT_GUARD))
+            guarded = UnitMismatch(MismatchReason.SCRIPT_GUARD)
+            result = UnitResult(MISMATCH, detail=guard_failure, mismatch=guarded, mismatches=(guarded,))
         else:
-            result = evaluate_unit(patched, bodies, earlier)
+            result = evaluate_unit(patched, bodies, earlier, every_rule=every_rule)
         evaluated.append(UnitEvaluation(unit.kind, op_indexes, result, patched))
         advisory = file_advisory if patch.advisory_kind == unit.kind else None
         demotion = _demotion(patch, unit, policy) if result.state == APPLIED else None
@@ -495,6 +497,7 @@ def evaluate_patch_file(
     tool_dir: str | None = None,
     code: Callable[[str], CodeEntry | None] | None = None,
     run_checks: bool = True,
+    every_rule: bool = True,
 ) -> FileEvaluation:
     """Evaluate one patch file on a tool as Galaxy does, without a :class:`ToolPatchDatabase`.
 
@@ -510,7 +513,10 @@ def evaluate_patch_file(
     ops by needed_from; None evaluates every op. ``tool_dir`` is the tool's directory, where the script_sha256
     guard's script is found; without one the guard's outcome is unknown and every unit mismatches, as at load.
     ``code`` looks up a ``codes.yml`` entry for the file's advisory (``PatchCollection.code``); None reads as a
-    collection without codes.
+    collection without codes. With ``every_rule`` (the default), each mismatched unit's ``result.mismatches`` lists
+    every rule it breaks (:func:`evaluate_unit`), not only the first; the states are the same either way, since the
+    first rule broken decides them. A unit refused by the script guard isn't evaluated, so the guard is its one
+    mismatch.
 
     Which file applies is the caller's choice: Galaxy uses a collection's override for the checked-out changeset
     when its ``advisory.expanded_sha256``, if any, is the sha256 of the unpatched tool's text and its security unit
@@ -519,7 +525,8 @@ def evaluate_patch_file(
 
     Logs only what evaluating logs at load: a check lxml can't evaluate counts as failing, with one warning per
     selector in the process (:func:`failed_checks`), and a debug line when the unpatched tool's parameter model can't
-    be built. Raises ValueError for a ``galaxy_series`` that isn't a release series.
+    be built (with ``every_rule``, also for a unit another rule already refused, where load doesn't compare the
+    models). Raises ValueError for a ``galaxy_series`` that isn't a release series.
     """
     _check_series(galaxy_series)
     evaluation = _evaluate_file(
@@ -533,6 +540,7 @@ def evaluate_patch_file(
         galaxy_series=galaxy_series,
         scripts=_ScriptCheck(tool_dir),
         code=code or _no_code,
+        every_rule=every_rule,
     )
     if not (run_checks and patch.checks):
         return evaluation
