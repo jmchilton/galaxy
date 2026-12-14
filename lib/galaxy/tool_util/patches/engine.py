@@ -394,18 +394,25 @@ class MismatchReason(_StrEnum):
     PARAMETER_MODEL_CHANGED = "parameter_model_changed"
     # the installed script the file's script_sha256 names can't be confirmed (every unit of the file mismatches)
     SCRIPT_GUARD = "script_guard"
-    # once the unit applied, an op of an earlier unit of the file no longer reads as applied, or its selector
-    # matches another number of elements than when that unit's change was first in the tool
+    # once the unit applied, an op of an earlier unit of the file no longer reads as applied (its change was taken
+    # out or altered, or its new text was copied elsewhere), or its selector matches another number of elements than
+    # when that unit's change was first in the tool
     UNDOES_EARLIER_UNIT = "undoes_earlier_unit"
 
 
 @dataclass(frozen=True)
 class UnitMismatch:
-    """Why a unit is a mismatch, as data: :class:`UnitResult` ``detail`` says the same in words."""
+    """Why a unit is a mismatch, as data: :class:`UnitResult` ``detail`` says the same in words.
+
+    ``op_index`` only ever names an op of the unit that mismatched, so ``UnitEvaluation.ops[op_index]`` is that op's
+    index in the file's ops. undoes_earlier_unit is about an op of another unit: ``earlier_unit`` and
+    ``earlier_op_index`` name it, and ``op_index`` is None.
+    """
 
     reason: MismatchReason
-    # the op it is about, as an index into the unit's ops; None when it is about the unit as a whole.
-    # undoes_earlier_unit: an index into the ops of the earlier unit ``earlier_unit`` names
+    # the op of this unit it is about, as an index into the unit's ops (op_does_not_apply, no_longer_applies,
+    # not_idempotent, selector_count_changed); None when it is about the unit as a whole (parameter_model_changed,
+    # script_guard, undoes_earlier_unit)
     op_index: Optional[int] = None
     # op_does_not_apply: each op's classification on the unpatched tool, in the unit's order.
     # undoes_earlier_unit: each op of the earlier unit classified on the tree this unit would leave
@@ -418,14 +425,18 @@ class UnitMismatch:
     # undoes_earlier_unit: the earlier unit's name; in a patch file, its kind (python2to3, security or compat),
     # which names one unit of the file (FileEvaluation.units)
     earlier_unit: Optional[str] = None
+    # undoes_earlier_unit: the earlier op this unit doesn't leave in place, as an index into the ops of the unit
+    # ``earlier_unit`` names
+    earlier_op_index: Optional[int] = None
 
     @property
     def classification(self) -> Optional[Classification]:
-        """op_does_not_apply and undoes_earlier_unit: the classification of the op ``op_index`` names; None
-        otherwise."""
-        if self.op_index is None or not self.classifications:
+        """op_does_not_apply: the classification of the op ``op_index`` names; undoes_earlier_unit: that of the
+        earlier op ``earlier_op_index`` names, on the tree this unit would leave; None otherwise."""
+        index = self.earlier_op_index if self.reason is MismatchReason.UNDOES_EARLIER_UNIT else self.op_index
+        if index is None or not self.classifications:
             return None
-        return self.classifications[self.op_index]
+        return self.classifications[index]
 
 
 @dataclass
@@ -486,16 +497,16 @@ def _undone(root: etree._Element, earlier: Sequence[EarlierUnit]) -> Iterator[Un
                 classes = tuple(classify(root, b) for b in unit.bodies)
             yield UnitMismatch(
                 MismatchReason.UNDOES_EARLIER_UNIT,
-                op_index=i,
                 classifications=classes,
                 matched_before=unit.counts[i] if count is not None else None,
                 matched_after=count,
                 earlier_unit=unit.name,
+                earlier_op_index=i,
             )
 
 
 def _undone_text(mismatch: UnitMismatch) -> str:
-    prefix = f"undoes the earlier {mismatch.earlier_unit} unit's op {mismatch.op_index}"
+    prefix = f"undoes the earlier {mismatch.earlier_unit} unit's op {mismatch.earlier_op_index}"
     if mismatch.matched_after is None:
         return f"{prefix}: {mismatch.classification}"
     return f"{prefix}: selector matched {mismatch.matched_before} elements before and {mismatch.matched_after} after"

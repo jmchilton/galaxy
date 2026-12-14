@@ -267,8 +267,9 @@ class UnitEvaluation:
     """One unit of a patch file's ops (the ops of one kind) as :func:`evaluate_patch_file` evaluated it."""
 
     kind: ChangeKind
-    # the unit's ops as indexes into the file's ops, in order (a UnitMismatch's op_index indexes this tuple); empty
-    # when needed_from gated out every op of the kind
+    # the unit's ops as indexes into the file's ops, in order; empty when needed_from gated out every op of the kind.
+    # A UnitMismatch's op_index indexes this tuple; an undoes_earlier_unit mismatch's earlier_op_index indexes the
+    # ops of the unit whose kind is its earlier_unit
     ops: Tuple[int, ...]
     # the engine's result; None when the unit is skipped (needed_from gated out every op)
     result: Optional[UnitResult]

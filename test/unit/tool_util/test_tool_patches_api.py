@@ -4,6 +4,7 @@ import copy
 import hashlib
 import logging
 import os
+from dataclasses import replace
 from enum import Enum
 from pathlib import Path
 from typing import (
@@ -1395,7 +1396,8 @@ def detail_of(mismatch: UnitMismatch) -> str:
     if mismatch.reason is MismatchReason.SELECTOR_COUNT_CHANGED:
         return f"op {i} selector matched {mismatch.matched_before} elements before and {mismatch.matched_after} after"
     if mismatch.reason is MismatchReason.UNDOES_EARLIER_UNIT:
-        undoes = f"undoes the earlier {mismatch.earlier_unit} unit's op {i}"
+        assert i is None
+        undoes = f"undoes the earlier {mismatch.earlier_unit} unit's op {mismatch.earlier_op_index}"
         if mismatch.matched_after is None:
             return f"{undoes}: {mismatch.classification}"
         return (
@@ -1453,6 +1455,8 @@ def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
                     assert i == (first_neither if first_neither is not None else classes.index("post"))
                 elif result.mismatch.reason is MismatchReason.UNDOES_EARLIER_UNIT:
                     assert result.mismatch.earlier_unit == "first"
+                    assert result.mismatch.op_index is None
+                    assert result.mismatch.earlier_op_index is not None
                     assert len(classes) == len(earlier[0].bodies)
                     # the op still reads as applied only when its selector's count is the reason
                     assert (result.mismatch.classification == "post") is (result.mismatch.matched_after is not None)
@@ -1465,14 +1469,20 @@ UNDOES_THE_SECURITY_UNIT = {
     "classification": (
         [text_op("cat", "cat -"), replace_label_param(DIGITS, LETTERS)],
         UnitMismatch(
-            MismatchReason.UNDOES_EARLIER_UNIT, op_index=1, classifications=("post", "pre"), earlier_unit="security"
+            MismatchReason.UNDOES_EARLIER_UNIT,
+            classifications=("post", "pre"),
+            earlier_unit="security",
+            earlier_op_index=1,
         ),
         "undoes the earlier security unit's op 1: pre",
     ),
     "neither": (
         [text_op("echo '$label' >>", "printf '%s' $label >>")],
         UnitMismatch(
-            MismatchReason.UNDOES_EARLIER_UNIT, op_index=0, classifications=("neither", "post"), earlier_unit="security"
+            MismatchReason.UNDOES_EARLIER_UNIT,
+            classifications=("neither", "post"),
+            earlier_unit="security",
+            earlier_op_index=0,
         ),
         "undoes the earlier security unit's op 0: neither",
     ),
@@ -1480,11 +1490,11 @@ UNDOES_THE_SECURITY_UNIT = {
         [SANITIZER_GROWS[0]],
         UnitMismatch(
             MismatchReason.UNDOES_EARLIER_UNIT,
-            op_index=1,
             classifications=("post", "post"),
             matched_before=1,
             matched_after=2,
             earlier_unit="security",
+            earlier_op_index=1,
         ),
         "undoes the earlier security unit's op 1: selector matched 1 elements before and 2 after",
     ),
@@ -1511,9 +1521,11 @@ def test_a_unit_that_undoes_an_earlier_one_names_its_unit_and_op(
     assert result is not None
     assert (result.mismatch, result.detail) == (mismatch, detail)
     assert result.detail == detail_of(mismatch) == evaluation.states[1].detail
-    # earlier_unit names one of the file's units, and op_index one of that unit's ops
+    # earlier_unit names one of the file's units, and earlier_op_index one of that unit's ops; the mismatch is about
+    # the compat unit as a whole, so it names none of the compat unit's ops
+    assert result.mismatch is not None and result.mismatch.op_index is None
     (earlier,) = [u for u in evaluation.units if u.kind == mismatch.earlier_unit]
-    i = mismatch.op_index
+    i = mismatch.earlier_op_index
     assert i is not None
     assert doc["ops"][earlier.ops[i]] == {**security[i], "kind": "security"}
 
@@ -1527,7 +1539,7 @@ def test_evaluate_unit_names_the_earlier_unit_it_undoes(tmp_path: Path) -> None:
     undo = PatchOp.model_validate(text_op("echo '$label' >>", "echo $label >>")).body
     result = evaluate_unit(applied.tree, [undo], earlier)
     assert result.mismatch == UnitMismatch(
-        MismatchReason.UNDOES_EARLIER_UNIT, op_index=0, classifications=("pre", "post"), earlier_unit="two"
+        MismatchReason.UNDOES_EARLIER_UNIT, classifications=("pre", "post"), earlier_unit="two", earlier_op_index=0
     )
     assert result.mismatch.classification == "pre"
 
@@ -2032,7 +2044,9 @@ BREAKS_EVERY_RULE = [
 EVERY_RULE_BROKEN = (
     UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=0),
     UnitMismatch(MismatchReason.SELECTOR_COUNT_CHANGED, op_index=3, matched_before=1, matched_after=2),
-    UnitMismatch(MismatchReason.UNDOES_EARLIER_UNIT, op_index=0, classifications=("pre",), earlier_unit="compat"),
+    UnitMismatch(
+        MismatchReason.UNDOES_EARLIER_UNIT, classifications=("pre",), earlier_unit="compat", earlier_op_index=0
+    ),
     UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED),
 )
 
@@ -2054,6 +2068,69 @@ def test_every_rule_a_unit_breaks(tmp_path: Path) -> None:
     assert (first_only.state, first_only.detail, first_only.mismatch) == (every.state, every.detail, every.mismatch)
     assert first_only.mismatches == EVERY_RULE_BROKEN[:1]
     assert first_only.parameter_model is None
+
+
+def interleaved_doc(security: List[Dict[str, Any]], compat: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """A mixed file with each security op after a compat one, so a unit's op indexes differ from the file's."""
+    doc = security_and_compat_doc(security, compat)
+    security_ops, compat_ops = doc["ops"][: len(security)], doc["ops"][len(security) :]
+    filler = {**text_op("absent anchor", "x"), "kind": "compat"}
+    ops: List[Dict[str, Any]] = []
+    for i in range(max(len(security), len(compat))):
+        ops.append(compat_ops[i] if i < len(compat) else filler)
+        if i < len(security):
+            ops.append(security_ops[i])
+    return {**doc, "ops": ops}
+
+
+@pytest.mark.parametrize("ops,mismatch,detail", MISMATCHES.values(), ids=MISMATCHES.keys())
+def test_a_mismatch_op_index_names_an_op_of_its_own_unit(
+    tmp_path: Path, ops: List[Dict[str, Any]], mismatch: UnitMismatch, detail: str
+) -> None:
+    doc = interleaved_doc(ops, [])
+    evaluation = probe_evaluation(tmp_path, doc)
+    security = evaluation.units[0]
+    assert security.kind == "security" and security.ops == tuple(range(1, 2 * len(ops), 2))
+    assert security.result is not None
+    assert (security.result.mismatch, security.result.detail) == (mismatch, detail)
+    for found in security.result.mismatches:
+        if found.op_index is None:
+            assert found.reason is MismatchReason.PARAMETER_MODEL_CHANGED
+        else:
+            assert doc["ops"][security.ops[found.op_index]] == {**ops[found.op_index], "kind": "security"}
+
+
+def test_every_rule_op_index_names_an_op_of_its_own_unit(tmp_path: Path) -> None:
+    """Every mismatch of a unit that breaks every rule: op_index names an op of that unit, earlier_op_index one of
+    the earlier unit."""
+    doc = interleaved_doc([CAT_DASHES], BREAKS_EVERY_RULE)
+    evaluation = probe_evaluation(tmp_path, doc)
+    security, compat = evaluation.units
+    assert security.result is not None and security.result.state == "applied"
+    assert compat.result is not None
+    assert compat.result.mismatches == tuple(
+        replace(m, earlier_unit="security") if m.earlier_unit else m for m in EVERY_RULE_BROKEN
+    )
+    file_ops: Dict[MismatchReason, Dict[str, Any]] = {}
+    for found in compat.result.mismatches:
+        if found.reason is MismatchReason.UNDOES_EARLIER_UNIT:
+            assert found.op_index is None and found.earlier_op_index is not None
+            file_ops[found.reason] = doc["ops"][security.ops[found.earlier_op_index]]
+        elif found.op_index is not None:
+            file_ops[found.reason] = doc["ops"][compat.ops[found.op_index]]
+    assert file_ops == {
+        MismatchReason.NOT_IDEMPOTENT: {**QUOTE_LABEL, "kind": "compat"},
+        MismatchReason.SELECTOR_COUNT_CHANGED: {**SANITIZER_GROWS[1], "kind": "compat"},
+        MismatchReason.UNDOES_EARLIER_UNIT: {**CAT_DASHES, "kind": "security"},
+    }
+
+
+def test_an_undo_mismatch_names_the_classification_of_the_earlier_op() -> None:
+    assert UNDOES_THE_SECURITY_UNIT["classification"][1].classification == "pre"
+    assert UNDOES_THE_SECURITY_UNIT["neither"][1].classification == "neither"
+    assert UNDOES_THE_SECURITY_UNIT["selector_count"][1].classification == "post"
+    # earlier_op_index, not op_index, names the op for this reason
+    assert replace(UNDOES_THE_SECURITY_UNIT["neither"][1], op_index=1).classification == "neither"
 
 
 @pytest.mark.parametrize(
