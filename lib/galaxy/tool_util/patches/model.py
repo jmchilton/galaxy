@@ -15,6 +15,7 @@ Because Galaxy ignores metadata it doesn't know, a new field that changes whethe
 import posixpath
 import re
 from dataclasses import dataclass
+from enum import Enum
 from typing import (
     Any,
     ClassVar,
@@ -834,6 +835,20 @@ def standalone_checks(data: Any) -> Optional[List[PatchCheck]]:
         return _CHECK_LIST.validate_python(data["checks"])
     except ValidationError:
         return None
+
+
+# --- the base of the result enums (engine, collection, database) ---
+
+
+class _StrEnum(str, Enum):
+    """A string enum whose members print as their value under ``str()`` and ``format()``, as ``enum.StrEnum`` does
+    from Python 3.11, so the result enums print the same on every Python."""
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+    def __format__(self, format_spec: str) -> str:
+        return format(str(self.value), format_spec)
 
 
 # --- validation as data, for a collection's own tools ---

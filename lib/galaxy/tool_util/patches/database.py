@@ -48,7 +48,6 @@ from .collection import (
     PatchCollection,
 )
 from .engine import (
-    _StrEnum,
     ALREADY_APPLIED,
     APPLIED,
     earlier_unit,
@@ -74,6 +73,7 @@ from .keys import (
     PatchKey,
 )
 from .model import (
+    _StrEnum,
     AdvisoryInfo,
     CHANGE_KINDS,
     ChangeKind,

@@ -6,7 +6,6 @@ from dataclasses import (
     dataclass,
     field,
 )
-from enum import Enum
 from typing import (
     Any,
     Callable,
@@ -31,6 +30,7 @@ from galaxy.tool_util.parser.xml import (
 )
 from galaxy.util import ElementTree
 from .model import (
+    _StrEnum,
     AddElement,
     CHANGE_KINDS,
     ChangeKind,
@@ -326,17 +326,6 @@ def _model_source(tree: ElementTree) -> Tuple[Optional[str], Optional[bytes]]:
     root = tree.getroot()
     inputs = XmlPagesSource(root).input_elem
     return root.get("profile"), etree.tostring(inputs, with_tail=False) if inputs is not None else None
-
-
-class _StrEnum(str, Enum):
-    """A string enum whose members print as their value under ``str()`` and ``format()``, as ``enum.StrEnum`` does
-    from Python 3.11, so the result enums print the same on every Python."""
-
-    def __str__(self) -> str:
-        return str(self.value)
-
-    def __format__(self, format_spec: str) -> str:
-        return format(str(self.value), format_spec)
 
 
 class ParameterModelComparison(_StrEnum):

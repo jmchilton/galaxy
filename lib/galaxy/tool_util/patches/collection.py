@@ -27,7 +27,6 @@ from pydantic import (
     ValidationError,
 )
 
-from .engine import _StrEnum
 from .keys import (
     is_shed_key,
     is_valid_segment,
@@ -36,6 +35,7 @@ from .keys import (
     PatchKey,
 )
 from .model import (
+    _StrEnum,
     CodeEntry,
     CodesFile,
     PatchCheck,
