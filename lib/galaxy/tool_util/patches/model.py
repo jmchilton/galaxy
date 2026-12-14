@@ -109,7 +109,7 @@ def level_index(level: ReproducibilityLevel) -> int:
     return REPRODUCIBILITY_LEVELS.index(level)
 
 
-def selector_problems(path: str, *, element_op: bool = False) -> list[str]:
+def selector_problems(path: str, *, element_op: bool = False) -> tuple[str, ...]:
     """Every problem with ``path`` as a patch selector, with the messages and in the order a patch file's validation
     gives them; empty for a selector Galaxy reads. The first is the one that makes a file invalid at load.
 
@@ -117,6 +117,10 @@ def selector_problems(path: str, *, element_op: bool = False) -> list[str]:
     The rules that read the selector's tokens (``!=``, tag and attribute names, the tool root) run only when lxml and
     Python's tokenizer read it; every invalid tag or attribute name gets its own message.
     """
+    return tuple(_selector_problems(path, element_op=element_op))
+
+
+def _selector_problems(path: str, *, element_op: bool = False) -> list[str]:
     problems: list[str] = []
     if selector_has_whitespace_outside_quotes(path):
         problems.append(f"whitespace outside a quoted value in selector {path!r}")
@@ -163,7 +167,7 @@ def _raise_problems(problems: list[str]) -> None:
 
 
 def _check_selector(path: str, *, element_op: bool) -> None:
-    _raise_problems(selector_problems(path, element_op=element_op))
+    _raise_problems(_selector_problems(path, element_op=element_op))
 
 
 def _fragment_problems(text: str, field: str) -> list[str]:
@@ -351,7 +355,7 @@ class ReplaceText(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        problems = selector_problems(self.path)
+        problems = _selector_problems(self.path)
         if self.old == self.new:
             problems.append("old and new are equal")
         _raise_problems(problems)
@@ -374,7 +378,7 @@ class ReplaceElement(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        problems = selector_problems(self.path, element_op=True)
+        problems = _selector_problems(self.path, element_op=True)
         fragment_problems = _fragment_problems(self.old, "old") + _fragment_problems(self.new, "new")
         problems += fragment_problems
         # compared only as fragments the rules accept
@@ -400,7 +404,7 @@ class AddElement(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        problems = selector_problems(self.parent) + _fragment_problems(self.new, "new")
+        problems = _selector_problems(self.parent) + _fragment_problems(self.new, "new")
         if self.position not in ("first", "last"):
             not_a_position = f"position must be first, last, before:<path> or after:<path>, not {self.position!r}"
             if not _POSITION_CHILD.fullmatch(self.position):
@@ -408,7 +412,7 @@ class AddElement(_FileModel):
             else:
                 # the child is a selector like any other (with its messages), and the tool root has no siblings
                 child = self.position.partition(":")[2]
-                child_problems = selector_problems(child)
+                child_problems = _selector_problems(child)
                 problems += child_problems
                 if not child_problems and selects_root(child):
                     problems.append(not_a_position)
@@ -431,7 +435,7 @@ class RemoveElement(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _raise_problems(selector_problems(self.path, element_op=True) + _fragment_problems(self.old, "old"))
+        _raise_problems(_selector_problems(self.path, element_op=True) + _fragment_problems(self.old, "old"))
         return self
 
 
@@ -534,7 +538,7 @@ class ScriptGuard(_FileModel):
 def _check_path_problems(path: str) -> list[str]:
     if not path:
         return ["path must be non-empty (an ops selector such as command)"]
-    return selector_problems(path)
+    return _selector_problems(path)
 
 
 def _pattern_path_problems(path: str, within: str | None = None) -> list[str]:
@@ -605,7 +609,7 @@ class PresentCheck(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        problems = selector_problems(self.within) if self.within is not None else []
+        problems = _selector_problems(self.within) if self.within is not None else []
         problems += _check_path_problems(self.path)
         if self.pattern is not None:
             # where the pattern reads, once within and the path read
@@ -848,20 +852,20 @@ class PatchValidation:
     # the validated file; None when Galaxy would refuse it at load
     patch: PatchFile | None
     # every problem found, in the order validation checks them; empty when ``patch`` is set
-    problems: list[PatchProblem]
+    problems: tuple[PatchProblem, ...]
     # the error as Galaxy's load log writes it (``... is invalid, skipped: <error>``); None when ``patch`` is set
     error: str | None
 
     @property
-    def ignored(self) -> list[str]:
+    def ignored(self) -> tuple[str, ...]:
         """What the valid file holds that this Galaxy doesn't know (``PatchFile.ignored``); empty when invalid."""
-        return self.patch.ignored if self.patch is not None else []
+        return tuple(self.patch.ignored) if self.patch is not None else ()
 
     @property
-    def dropped(self) -> list[str]:
+    def dropped(self) -> tuple[str, ...]:
         """Metadata left out of the valid file because it failed validation (``PatchFile.dropped``); empty when
         invalid."""
-        return self.patch.dropped if self.patch is not None else []
+        return tuple(self.patch.dropped) if self.patch is not None else ()
 
 
 def _validation_problems(error: ValidationError) -> list[PatchProblem]:
@@ -894,8 +898,8 @@ def validate_patch_data(data: Any) -> PatchValidation:
         patch = PatchFile.model_validate(data)
     except ValueError as e:
         problems = _validation_problems(e) if isinstance(e, ValidationError) else [PatchProblem("", str(e))]
-        return PatchValidation(data=data, patch=None, problems=problems, error=str(e))
-    return PatchValidation(data=data, patch=patch, problems=[], error=None)
+        return PatchValidation(data=data, patch=None, problems=tuple(problems), error=str(e))
+    return PatchValidation(data=data, patch=patch, problems=(), error=None)
 
 
 class CodeEntry(_MetadataModel):
