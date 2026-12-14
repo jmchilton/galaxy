@@ -2,7 +2,10 @@
 
 import copy
 import logging
-from collections.abc import Sequence
+from collections.abc import (
+    Iterator,
+    Sequence,
+)
 from dataclasses import (
     dataclass,
     field,
@@ -315,6 +318,9 @@ class MismatchReason(StrEnum):
     PARAMETER_MODEL_CHANGED = "parameter_model_changed"
     # the installed script the file's script_sha256 names can't be confirmed (every unit of the file mismatches)
     SCRIPT_GUARD = "script_guard"
+    # once the unit applied, an op of an earlier unit of the file no longer reads as applied, or its selector
+    # matches another number of elements than when that unit's change was first in the tool
+    UNDOES_EARLIER_UNIT = "undoes_earlier_unit"
 
 
 @dataclass(frozen=True)
@@ -322,17 +328,25 @@ class UnitMismatch:
     """Why a unit is a mismatch, as data: :class:`UnitResult` ``detail`` says the same in words."""
 
     reason: MismatchReason
-    # the op it is about, as an index into the unit's ops; None when it is about the unit as a whole
+    # the op it is about, as an index into the unit's ops; None when it is about the unit as a whole.
+    # undoes_earlier_unit: an index into the ops of the earlier unit ``earlier_unit`` names
     op_index: int | None = None
-    # op_does_not_apply: each op's classification on the unpatched tool, in the unit's order
+    # op_does_not_apply: each op's classification on the unpatched tool, in the unit's order.
+    # undoes_earlier_unit: each op of the earlier unit classified on the tree this unit would leave
     classifications: tuple[Classification, ...] = ()
-    # selector_count_changed: the elements the op's selector matched before and after the unit applied
+    # selector_count_changed: the elements the op's selector matched before and after the unit applied.
+    # undoes_earlier_unit, when the earlier op still reads as applied: what its selector matched when the earlier
+    # unit's change was first in the tool, and on the tree this unit would leave
     matched_before: int | None = None
     matched_after: int | None = None
+    # undoes_earlier_unit: the earlier unit's name; in a patch file, its kind (python2to3, security or compat),
+    # which names one unit of the file (FileEvaluation.units)
+    earlier_unit: str | None = None
 
     @property
     def classification(self) -> Classification | None:
-        """op_does_not_apply: the classification of the op ``op_index`` names; None otherwise."""
+        """op_does_not_apply and undoes_earlier_unit: the classification of the op ``op_index`` names; None
+        otherwise."""
         if self.op_index is None or not self.classifications:
             return None
         return self.classifications[self.op_index]
@@ -374,22 +388,43 @@ def earlier_unit(name: str, tree: ElementTree, bodies: Sequence[OpBody]) -> Earl
     return EarlierUnit(name, tuple(bodies), tuple(selector_counts(tree.getroot(), bodies)))
 
 
+def _undone(root: etree._Element, earlier: Sequence[EarlierUnit]) -> Iterator[UnitMismatch]:
+    """The earlier ops whose change ``root`` no longer holds, in order: each must still classify as POST, and its
+    selector must match what it matched when its unit's change was first in the tree."""
+    for unit in earlier:
+        classes: tuple[Classification, ...] | None = None
+        for i, body in enumerate(unit.bodies):
+            classification = classify(root, body)
+            count = len(find(root, body.selector)) if classification == POST else None
+            if classification == POST and count == unit.counts[i]:
+                continue
+            if classes is None:
+                classes = tuple(classify(root, b) for b in unit.bodies)
+            yield UnitMismatch(
+                MismatchReason.UNDOES_EARLIER_UNIT,
+                op_index=i,
+                classifications=classes,
+                matched_before=unit.counts[i] if count is not None else None,
+                matched_after=count,
+                earlier_unit=unit.name,
+            )
+
+
+def _undone_text(mismatch: UnitMismatch) -> str:
+    prefix = f"undoes the earlier {mismatch.earlier_unit} unit's op {mismatch.op_index}"
+    if mismatch.matched_after is None:
+        return f"{prefix}: {mismatch.classification}"
+    return f"{prefix}: selector matched {mismatch.matched_before} elements before and {mismatch.matched_after} after"
+
+
 def undone_detail(root: etree._Element, earlier: Sequence[EarlierUnit]) -> str | None:
     """Why ``root`` no longer holds an earlier unit's change, or None when it holds every one.
 
     Each earlier op must still classify as POST, and its selector must match what it matched when its unit's change
     was first in the tree.
     """
-    for unit in earlier:
-        for i, body in enumerate(unit.bodies):
-            prefix = f"undoes the earlier {unit.name} unit's op {i}"
-            classification = classify(root, body)
-            if classification != POST:
-                return f"{prefix}: {classification}"
-            count = len(find(root, body.selector))
-            if count != unit.counts[i]:
-                return f"{prefix}: selector matched {unit.counts[i]} elements before and {count} after"
-    return None
+    undone = next(_undone(root, earlier), None)
+    return _undone_text(undone) if undone is not None else None
 
 
 def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence[EarlierUnit] = ()) -> UnitResult:
@@ -438,9 +473,9 @@ def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence
                     MismatchReason.SELECTOR_COUNT_CHANGED, op_index=i, matched_before=before[i], matched_after=after[i]
                 ),
             )
-    undone = undone_detail(work_root, earlier)
+    undone = next(_undone(work_root, earlier), None)
     if undone is not None:
-        return UnitResult(MISMATCH, detail=undone)
+        return UnitResult(MISMATCH, detail=_undone_text(undone), mismatch=undone)
     if parameter_model_changed(tree, work):
         return UnitResult(
             MISMATCH, detail=PARAMETER_MODEL_CHANGED, mismatch=UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED)
