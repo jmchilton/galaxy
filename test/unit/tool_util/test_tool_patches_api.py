@@ -10,6 +10,7 @@ from typing import (
     Dict,
     List,
     Optional,
+    Set,
     Tuple,
     Type,
     Union,
@@ -1300,13 +1301,22 @@ def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
         applied = run(probe, op)
         if applied.tree is not None:
             trees.append((applied.tree, (earlier_unit("first", applied.tree, [PatchOp.model_validate(op).body]),)))
-    reasons = set()
+    reasons: Set[Union[MismatchReason, str]] = set()
     for tree, earlier in trees:
         for first in ops:
             for second in ops:
                 bodies = [PatchOp.model_validate(op).body for op in (first, second)]
                 result = evaluate_unit(tree, bodies, earlier)
                 assert (result.state == "mismatch") is (result.mismatch is not None)
+                every = evaluate_unit(tree, bodies, earlier, every_rule=True)
+                assert (every.state, every.detail, every.mismatch) == (result.state, result.detail, result.mismatch)
+                assert result.mismatches == ((result.mismatch,) if result.mismatch else ())
+                assert every.mismatches[:1] == result.mismatches
+                assert len(set(every.mismatches)) == len(every.mismatches)
+                for mismatch in every.mismatches:
+                    detail_of(mismatch)
+                if len(every.mismatches) > 1:
+                    reasons.add("several")
                 if result.mismatch is None:
                     continue
                 reasons.add(result.mismatch.reason)
@@ -1324,7 +1334,7 @@ def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
                     assert (result.mismatch.classification == "post") is (result.mismatch.matched_after is not None)
                 else:
                     assert classes == ()
-    assert reasons == set(MismatchReason) - {MismatchReason.SCRIPT_GUARD}
+    assert reasons == {*MismatchReason, "several"} - {MismatchReason.SCRIPT_GUARD}
 
 
 UNDOES_THE_SECURITY_UNIT = {
@@ -1714,6 +1724,7 @@ def test_evaluate_patch_file_reports_the_script_guard(tmp_path: Path, tool_dir: 
     else:
         assert unit.result.state == "mismatch"
         assert unit.result.mismatch == UnitMismatch(MismatchReason.SCRIPT_GUARD)
+        assert unit.result.mismatches == (unit.result.mismatch,)
         assert unit.result.detail == guard.failure == evaluation.states[0].detail
         assert evaluation.tree is None
 
@@ -1879,3 +1890,86 @@ def test_a_hit_names_its_elements_tag_and_attributes_as_lxml_gives_them() -> Non
     ]
     assert evaluate("absent", tool, path="command").hits[0].attributes == ()
     assert len({*hits, *evaluate("absent", tool, path="inputs/*").hits}) == 2
+
+
+# --- every rule a unit breaks ---
+
+CAT_DASHES = text_op("cat '$input1' >", "cat -- '$input1' >")
+BREAKS_EVERY_RULE = [
+    QUOTE_LABEL,
+    # rewrites op 0's new text: op 0 isn't idempotent
+    text_op("echo", "printf"),
+    # op 3's selector matches the added mapping too
+    *SANITIZER_GROWS,
+    RETYPE_A,
+    # takes out the earlier unit's change
+    text_op("cat -- '$input1' >", "cat '$input1' >"),
+]
+EVERY_RULE_BROKEN = (
+    UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=0),
+    UnitMismatch(MismatchReason.SELECTOR_COUNT_CHANGED, op_index=3, matched_before=1, matched_after=2),
+    UnitMismatch(MismatchReason.UNDOES_EARLIER_UNIT, op_index=0, classifications=("pre",), earlier_unit="compat"),
+    UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED),
+)
+
+
+def test_every_rule_a_unit_breaks(tmp_path: Path) -> None:
+    probe = write_tool(tmp_path / "probe.xml")
+    first = [PatchOp.model_validate(CAT_DASHES).body]
+    applied = evaluate_unit(probe.xml_tree, first)
+    assert applied.tree is not None
+    earlier = [earlier_unit("compat", applied.tree, first)]
+    bodies = [PatchOp.model_validate(op).body for op in BREAKS_EVERY_RULE]
+    every = evaluate_unit(applied.tree, bodies, earlier, every_rule=True)
+    assert (every.state, every.tree, every.detail) == ("mismatch", None, "op 0 is not idempotent")
+    assert every.mismatches == EVERY_RULE_BROKEN
+    assert every.mismatch == EVERY_RULE_BROKEN[0]
+    assert every.parameter_model is ParameterModelComparison.CHANGED
+    # without every_rule, the first rule broken only, and the parameter models aren't compared
+    first_only = evaluate_unit(applied.tree, bodies, earlier)
+    assert (first_only.state, first_only.detail, first_only.mismatch) == (every.state, every.detail, every.mismatch)
+    assert first_only.mismatches == EVERY_RULE_BROKEN[:1]
+    assert first_only.parameter_model is None
+
+
+@pytest.mark.parametrize(
+    "ops,mismatch",
+    [
+        pytest.param(
+            [NO_ANCHOR, text_op("echo", "printf")],
+            UnitMismatch(MismatchReason.OP_DOES_NOT_APPLY, op_index=0, classifications=("neither", "pre")),
+            id="op_does_not_apply",
+        ),
+        pytest.param(
+            [QUOTE_LABEL, text_op("$label >>", "${label} >>"), RETYPE_A],
+            MISMATCHES["no_longer_applies"][1],
+            id="no_longer_applies",
+        ),
+    ],
+)
+def test_a_unit_whose_ops_dont_all_apply_breaks_that_rule_only(
+    tmp_path: Path, ops: List[Dict[str, Any]], mismatch: UnitMismatch
+) -> None:
+    probe = write_tool(tmp_path / "probe.xml")
+    every = evaluate_unit(probe.xml_tree, [PatchOp.model_validate(op).body for op in ops], every_rule=True)
+    assert (every.mismatch, every.mismatches, every.parameter_model) == (mismatch, (mismatch,), None)
+
+
+def test_evaluate_patch_file_lists_every_rule_by_default(tmp_path: Path) -> None:
+    doc = security_doc(
+        *[{**op, "kind": "security"} for op in BREAKS_EVERY_RULE[:-1]],
+        {**CAT_DASHES, "kind": "compat"},
+        kind="mixed",
+        needed_from="26.1",
+        galaxy_change=GALAXY_CHANGE,
+        upstream=[{**UPSTREAM, "kind": "security"}],
+    )
+    every = probe_evaluation(tmp_path, doc)
+    security = every.units[0].result
+    assert security is not None
+    assert security.mismatches == EVERY_RULE_BROKEN[:2] + EVERY_RULE_BROKEN[3:]
+    first_only = probe_evaluation(tmp_path / "first", doc, every_rule=False)
+    first = first_only.units[0].result
+    assert first is not None and first.mismatches == EVERY_RULE_BROKEN[:1]
+    assert every.states == first_only.states
+    assert [s.state for s in every.states] == ["mismatch", "applied"]
