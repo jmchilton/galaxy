@@ -13,6 +13,7 @@ from typing import (
     cast,
     Final,
     Literal,
+    NamedTuple,
 )
 
 from lxml import etree
@@ -214,8 +215,20 @@ def selector_counts(root: etree._Element, bodies: Sequence[OpBody]) -> list[int]
     return [len(find(root, body.selector)) for body in bodies]
 
 
+# What the tool form shows, not what a parameter accepts: a parameter's or an option's help and label.
+_DISPLAY_KEYS = frozenset({"help", "label"})
+
+
+def _without_display_text(model: Any) -> Any:
+    if isinstance(model, dict):
+        return {key: _without_display_text(value) for key, value in model.items() if key not in _DISPLAY_KEYS}
+    if isinstance(model, list):
+        return [_without_display_text(value) for value in model]
+    return model
+
+
 def _parameter_model(tree: ElementTree) -> Any:
-    """Parameter model with validators and sanitizers stripped."""
+    """Parameter model with validators, sanitizers, help and labels stripped."""
     root = copy.deepcopy(tree.getroot())
     for el in list(root.iter("validator", "sanitizer")):
         parent = el.getparent()
@@ -225,7 +238,7 @@ def _parameter_model(tree: ElementTree) -> Any:
         if "sanitize" in el.attrib:
             del el.attrib["sanitize"]
     source = XmlToolSource(cast(ElementTree, etree.ElementTree(root)))
-    return input_models_for_tool_source(source).model_dump(mode="json")
+    return _without_display_text(input_models_for_tool_source(source).model_dump(mode="json"))
 
 
 def _same_model(before: Any, after: Any) -> bool:
@@ -268,8 +281,45 @@ class UnitResult:
     detail: str | None = None
 
 
-def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody]) -> UnitResult:
-    """Evaluate one atomic unit of ops; the input tree is never mutated."""
+class EarlierUnit(NamedTuple):
+    """A unit of the same file whose change is in the tree (applied or already applied) when a later unit runs."""
+
+    name: str
+    bodies: tuple[OpBody, ...]
+    # what each op's selector matched in the tree that first held the unit's change
+    counts: tuple[int, ...]
+
+
+def earlier_unit(name: str, tree: ElementTree, bodies: Sequence[OpBody]) -> EarlierUnit:
+    """Record a unit whose change ``tree`` holds, for :func:`evaluate_unit` to check later units against."""
+    return EarlierUnit(name, tuple(bodies), tuple(selector_counts(tree.getroot(), bodies)))
+
+
+def undone_detail(root: etree._Element, earlier: Sequence[EarlierUnit]) -> str | None:
+    """Why ``root`` no longer holds an earlier unit's change, or None when it holds every one.
+
+    Each earlier op must still classify as POST, and its selector must match what it matched when its unit's change
+    was first in the tree.
+    """
+    for unit in earlier:
+        for i, body in enumerate(unit.bodies):
+            prefix = f"undoes the earlier {unit.name} unit's op {i}"
+            classification = classify(root, body)
+            if classification != POST:
+                return f"{prefix}: {classification}"
+            count = len(find(root, body.selector))
+            if count != unit.counts[i]:
+                return f"{prefix}: selector matched {unit.counts[i]} elements before and {count} after"
+    return None
+
+
+def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence[EarlierUnit] = ()) -> UnitResult:
+    """Evaluate one atomic unit of ops; the input tree is never mutated.
+
+    ``earlier`` are the file's units whose change ``tree`` holds; a unit mismatches when, once applied, one of their
+    ops no longer classifies as POST or its selector matches a different number of elements (see
+    :func:`undone_detail`).
+    """
     root = tree.getroot()
     classes = [classify(root, body) for body in bodies]
     if all(c == POST for c in classes):
@@ -293,6 +343,9 @@ def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody]) -> UnitResult:
             return UnitResult(
                 MISMATCH, detail=f"op {i} selector matched {before[i]} elements before and {after[i]} after"
             )
+    undone = undone_detail(work_root, earlier)
+    if undone is not None:
+        return UnitResult(MISMATCH, detail=undone)
     if parameter_model_changed(tree, work):
         return UnitResult(MISMATCH, detail=PARAMETER_MODEL_CHANGED)
     return UnitResult(APPLIED, tree=work)
