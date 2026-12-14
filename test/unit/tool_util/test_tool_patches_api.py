@@ -751,6 +751,8 @@ def test_collection_digest_of_an_unusable_collection_raises(tmp_path: Path) -> N
 
 # --- checks with what they matched ---
 
+REGEX = (("type", "regex"),)
+NEGATED_REGEX = (("type", "regex"), ("negate", "true"))
 LABEL_VALIDATOR_PATH = "/tool/inputs/param[1]/validator"
 NOTE_VALIDATOR_PATH = "/tool/inputs/param[2]/validator"
 FLIPPED_VALIDATOR_PATH = "/tool/inputs/param[4]/validator"
@@ -764,10 +766,21 @@ def test_an_absent_check_fails_on_the_elements_its_pattern_matches() -> None:
     evaluation = evaluate("absent", path=".//param/validator", pattern=r"\[a-z ?\]")
     assert not evaluation.passed
     assert evaluation.hits == (
-        CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6)),
-        CheckHit(path=NOTE_VALIDATOR_PATH, text="^[a-z ]+$", match="[a-z ]", span=(1, 7)),
+        CheckHit(
+            path=LABEL_VALIDATOR_PATH, tag="validator", attributes=REGEX, text="^[a-z]+$", match="[a-z]", span=(1, 6)
+        ),
+        CheckHit(
+            path=NOTE_VALIDATOR_PATH, tag="validator", attributes=REGEX, text="^[a-z ]+$", match="[a-z ]", span=(1, 7)
+        ),
         # absent checks count negated elements
-        CheckHit(path=FLIPPED_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6)),
+        CheckHit(
+            path=FLIPPED_VALIDATOR_PATH,
+            tag="validator",
+            attributes=NEGATED_REGEX,
+            text="^[a-z]+$",
+            match="[a-z]",
+            span=(1, 6),
+        ),
     )
     assert evaluation.unmatched_within == ()
 
@@ -784,9 +797,11 @@ def test_an_absent_check_passes_without_hits() -> None:
 def test_an_absent_check_without_a_pattern_fails_on_every_element_it_selects() -> None:
     evaluation = evaluate("absent", path=".//param[@name='bare']")
     assert not evaluation.passed
-    assert evaluation.hits == (CheckHit(path="/tool/inputs/param[3]", text=""),)
+    bare = (("name", "bare"), ("type", "text"), ("value", "x"))
+    assert evaluation.hits == (CheckHit(path="/tool/inputs/param[3]", tag="param", attributes=bare, text=""),)
     root = evaluate("absent", path=".")
-    assert [hit.path for hit in root.hits] == ["/tool"]
+    assert [(hit.path, hit.tag) for hit in root.hits] == [("/tool", "tool")]
+    assert root.hits[0].attributes == (("id", "check_probe"), ("name", "Check Probe"), ("version", "1.0"))
     assert root.hits[0].match is None and root.hits[0].span is None
 
 
@@ -794,7 +809,11 @@ def test_a_present_check_passes_on_the_elements_it_counts() -> None:
     evaluation = evaluate("present", path=".//param/validator", pattern=r"\[a-z\]")
     assert evaluation.passed
     # the negated validator doesn't count
-    assert evaluation.hits == (CheckHit(path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6)),)
+    assert evaluation.hits == (
+        CheckHit(
+            path=LABEL_VALIDATOR_PATH, tag="validator", attributes=REGEX, text="^[a-z]+$", match="[a-z]", span=(1, 6)
+        ),
+    )
     without_pattern = evaluate("present", path=".//param/validator")
     assert [hit.path for hit in without_pattern.hits] == [LABEL_VALIDATOR_PATH, NOTE_VALIDATOR_PATH]
     assert {(hit.match, hit.span, hit.within) for hit in without_pattern.hits} == {(None, None, None)}
@@ -816,10 +835,22 @@ def test_a_present_check_within_has_hits_per_within_element() -> None:
     assert not evaluation.passed
     assert evaluation.hits == (
         CheckHit(
-            path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6), within="/tool/inputs/param[1]"
+            path=LABEL_VALIDATOR_PATH,
+            tag="validator",
+            attributes=REGEX,
+            text="^[a-z]+$",
+            match="[a-z]",
+            span=(1, 6),
+            within="/tool/inputs/param[1]",
         ),
         CheckHit(
-            path=FLIPPED_VALIDATOR_PATH, text="^[a-z]+$", match="[a-z]", span=(1, 6), within="/tool/inputs/param[4]"
+            path=FLIPPED_VALIDATOR_PATH,
+            tag="validator",
+            attributes=REGEX,
+            text="^[a-z]+$",
+            match="[a-z]",
+            span=(1, 6),
+            within="/tool/inputs/param[4]",
         ),
     )
     assert evaluation.unmatched_within == ("/tool/inputs/param[2]",)
@@ -850,7 +881,13 @@ def test_a_present_check_on_the_within_element_itself() -> None:
     assert evaluation.passed
     assert evaluation.hits == (
         CheckHit(
-            path=LABEL_VALIDATOR_PATH, text="^[a-z]+$", match="^[a-z]+$", span=(0, 8), within=LABEL_VALIDATOR_PATH
+            path=LABEL_VALIDATOR_PATH,
+            tag="validator",
+            attributes=REGEX,
+            text="^[a-z]+$",
+            match="^[a-z]+$",
+            span=(0, 8),
+            within=LABEL_VALIDATOR_PATH,
         ),
     )
 
@@ -931,7 +968,9 @@ def test_evaluate_check_agrees_with_check_passes() -> None:
             else:
                 assert evaluation.passed is bool(evaluation.hits)
             for hit in evaluation.hits:
-                assert root.getroottree().xpath(hit.path)
+                element = root.getroottree().find(hit.path.replace("/tool", ".", 1))
+                assert element is not None
+                assert (hit.tag, hit.attributes) == (element.tag, tuple(element.attrib.items()))
                 assert (hit.match is None) is (body.pattern is None)
     # each kind both passes and fails, with and without hits where it can
     assert outcomes == {
@@ -1826,3 +1865,17 @@ def test_a_unit_left_out_of_the_tool_isnt_the_next_ones_input(tmp_path: Path) ->
     # the policy kept the security unit out, so the compat unit reads the unpatched tool
     assert compat.input_tree is security.input_tree
     assert compat.input_tree is not security.result.tree
+
+
+def test_a_hit_names_its_elements_tag_and_attributes_as_lxml_gives_them() -> None:
+    tool = (
+        '<tool xmlns:x="urn:x"><inputs><param name="a" x:hint="h" type="text"/><x:param name="b"/></inputs>'
+        "<command>echo</command></tool>"
+    )
+    hits = evaluate("absent", tool, path="inputs/*").hits
+    assert [(hit.tag, hit.attributes) for hit in hits] == [
+        ("param", (("name", "a"), ("{urn:x}hint", "h"), ("type", "text"))),
+        ("{urn:x}param", (("name", "b"),)),
+    ]
+    assert evaluate("absent", tool, path="command").hits[0].attributes == ()
+    assert len({*hits, *evaluate("absent", tool, path="inputs/*").hits}) == 2

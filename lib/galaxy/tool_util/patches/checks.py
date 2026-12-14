@@ -11,6 +11,7 @@ import logging
 import threading
 from dataclasses import dataclass
 from typing import (
+    cast,
     Iterator,
     List,
     Match,
@@ -113,6 +114,11 @@ class CheckHit:
 
     # the element's path in its tree, as lxml's ``getpath`` writes it (``/tool/inputs/param[2]/validator``)
     path: str
+    # the element's tag, as lxml gives it (``{uri}name`` for a namespaced one)
+    tag: str
+    # the element's attributes as (name, value) pairs, in document order (names as lxml gives them); a tuple, so a
+    # hit hashes
+    attributes: Tuple[Tuple[str, str], ...]
     # up to CHECK_HIT_TEXT_LENGTH characters of the element's own text, from shortly before the match
     text: str
     # what the check's pattern matched in the element's text; None for a check without a pattern
@@ -155,6 +161,9 @@ def _hit(counted: _Counted, within: Optional[str] = None) -> CheckHit:
     element, match = counted
     return CheckHit(
         path=_element_path(element),
+        tag=element.tag,
+        # lxml reads names and values as str on Python 3
+        attributes=cast(Tuple[Tuple[str, str], ...], tuple(element.attrib.items())),
         text=_snippet(_text(element), match),
         match=match.group(0) if match is not None else None,
         span=match.span() if match is not None else None,
