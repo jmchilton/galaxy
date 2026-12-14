@@ -59,14 +59,14 @@ class _UploadThread(threading.Thread):
         self.tar_path = tar_path
         assert trans.user and trans.user.username
         self.username: str = trans.user.username
-        self.error: BaseException | None = None
+        self.error: Exception | None = None
 
     def run(self):
         try:
             repository_content_util.upload_tar(
                 self.trans, self.username, self.repository, self.tar_path, "upload", dry_run=False
             )
-        except BaseException as e:
+        except Exception as e:
             self.error = e
 
 
