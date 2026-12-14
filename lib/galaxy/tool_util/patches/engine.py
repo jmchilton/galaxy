@@ -3,6 +3,7 @@
 import copy
 import logging
 from collections.abc import (
+    Callable,
     Iterator,
     Sequence,
 )
@@ -525,6 +526,8 @@ def series_satisfied(needed_from: str | None, galaxy_series: str | None) -> bool
 class PatchUnit:
     kind: ChangeKind
     ops: list[PatchOp] = field(default_factory=list)
+    # the ops' indexes into the ops the unit was planned from
+    indexes: tuple[int, ...] = ()
 
     @property
     def skipped(self) -> bool:
@@ -532,13 +535,24 @@ class PatchUnit:
         return not self.ops
 
 
-def plan_units(patch_file: PatchFile, galaxy_series: str | None) -> list[PatchUnit]:
-    """python2to3 ops, then security ops, then compat ops (CHANGE_KINDS order); ops gated out by needed_from are dropped."""
+def plan_op_units(
+    ops: Sequence[PatchOp],
+    op_kind: Callable[[PatchOp], ChangeKind],
+    op_needed_from: Callable[[PatchOp], str | None],
+    galaxy_series: str | None,
+) -> list[PatchUnit]:
+    """python2to3 ops, then security ops, then compat ops (CHANGE_KINDS order), a unit for each kind an op has; ops
+    gated out by needed_from are dropped (a unit left without ops is skipped)."""
     units = []
     for kind in CHANGE_KINDS:
-        ops = patch_file.ops_of_kind(kind)
-        if not ops:
+        of_kind = [(i, op) for i, op in enumerate(ops) if op_kind(op) == kind]
+        if not of_kind:
             continue
-        active = [op for op in ops if series_satisfied(patch_file.op_needed_from(op), galaxy_series)]
-        units.append(PatchUnit(kind=kind, ops=active))
+        active = [(i, op) for i, op in of_kind if series_satisfied(op_needed_from(op), galaxy_series)]
+        units.append(PatchUnit(kind=kind, ops=[op for _, op in active], indexes=tuple(i for i, _ in active)))
     return units
+
+
+def plan_units(patch_file: PatchFile, galaxy_series: str | None) -> list[PatchUnit]:
+    """A patch file's units (:func:`plan_op_units`), each op of the kind the file gives it."""
+    return plan_op_units(patch_file.ops or [], patch_file.op_kind, patch_file.op_needed_from, galaxy_series)
