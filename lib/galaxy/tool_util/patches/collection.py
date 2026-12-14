@@ -159,18 +159,18 @@ def validate_patch_bytes(data: bytes, *, override: bool) -> PatchValidation:
     try:
         raw = parse_patch_yaml(data)
     except (yaml.YAMLError, ValueError) as e:
-        return PatchValidation(data=None, patch=None, problems=[PatchProblem("", str(e))], error=str(e))
+        return PatchValidation(data=None, patch=None, problems=(PatchProblem("", str(e)),), error=str(e))
     validation = validate_patch_data(raw)
     if validation.patch is None:
         return validation
-    problems = [
+    problems = tuple(
         PatchProblem(location, message)
         for location, message in (
             ("advisory.expanded_sha256", expanded_sha256_problem(validation.patch, override=override)),
             ("script_sha256", script_sha256_problem(validation.patch, data)),
         )
         if message is not None
-    ]
+    )
     if problems:
         return PatchValidation(data=raw, patch=None, problems=problems, error=problems[0].message)
     return validation
@@ -346,11 +346,11 @@ class PatchCollection:
     # --- walk ---
 
     @property
-    def skipped(self) -> list[SkippedPath]:
+    def skipped(self) -> tuple[SkippedPath, ...]:
         """Every path under ``patches`` the walk doesn't index, in walk order, with why: those it refuses (each also
         logged as an error) and those it skips as not patch files (``_lost_and_found``, exclusions files, other names).
         A refused or skipped directory is one entry; the walk doesn't look inside it."""
-        return list(self._skipped)
+        return tuple(self._skipped)
 
     def _rel(self, path: str) -> str:
         return os.path.relpath(path, self.root).replace(os.sep, "/")
@@ -557,7 +557,7 @@ class PatchCollection:
             log.error("tool patches: %s: %s is invalid, skipped: %s", self.name, rel, validation.error)
             self._unloaded[rel] = UnloadedPatch.read(validation.data, sha256)
             return None
-        self._warn_ignored(rel, validation.ignored + validation.dropped)
+        self._warn_ignored(rel, [*validation.ignored, *validation.dropped])
         return LoadedPatch(patch=validation.patch, path=rel, sha256=sha256)
 
     def code(self, code: str) -> CodeEntry | None:
