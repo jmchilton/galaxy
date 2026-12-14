@@ -14,6 +14,7 @@ from typing import (
     cast,
     Final,
     Literal,
+    NamedTuple,
 )
 
 from lxml import etree
@@ -347,8 +348,43 @@ def _misfit(classes: Sequence[Classification]) -> int:
     return next(i for i, c in enumerate(classes) if c != PRE)
 
 
-def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody]) -> UnitResult:
-    """Evaluate one atomic unit of ops; the input tree is never mutated."""
+class EarlierUnit(NamedTuple):
+    """A unit of the same file whose change is in the tree (applied or already applied) when a later unit runs."""
+
+    name: str
+    bodies: tuple[OpBody, ...]
+    # what each op's selector matched in the tree that first held the unit's change
+    counts: tuple[int, ...]
+
+
+def earlier_unit(name: str, tree: ElementTree, bodies: Sequence[OpBody]) -> EarlierUnit:
+    """Record a unit whose change ``tree`` holds, for :func:`evaluate_unit` to check later units against."""
+    return EarlierUnit(name, tuple(bodies), tuple(selector_counts(tree.getroot(), bodies)))
+
+
+def undone_detail(root: etree._Element, earlier: Sequence[EarlierUnit]) -> str | None:
+    """Why ``root`` no longer holds an earlier unit's change, or None when it holds every one.
+
+    Each earlier op must still classify as POST, and its selector must match what it matched when its unit's change
+    was first in the tree.
+    """
+    for unit in earlier:
+        for i, body in enumerate(unit.bodies):
+            prefix = f"undoes the earlier {unit.name} unit's op {i}"
+            classification = classify(root, body)
+            if classification != POST:
+                return f"{prefix}: {classification}"
+            count = len(find(root, body.selector))
+            if count != unit.counts[i]:
+                return f"{prefix}: selector matched {unit.counts[i]} elements before and {count} after"
+    return None
+
+
+def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence[EarlierUnit] = ()) -> UnitResult:
+    """Evaluate one atomic unit of ops; the input tree is never mutated.
+
+    ``earlier`` are the file's units whose change ``tree`` holds; a unit that would undo one of them mismatches.
+    """
     root = tree.getroot()
     classes = [classify(root, body) for body in bodies]
     if all(c == POST for c in classes):
@@ -390,6 +426,9 @@ def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody]) -> UnitResult:
                     MismatchReason.SELECTOR_COUNT_CHANGED, op_index=i, matched_before=before[i], matched_after=after[i]
                 ),
             )
+    undone = undone_detail(work_root, earlier)
+    if undone is not None:
+        return UnitResult(MISMATCH, detail=undone)
     if parameter_model_changed(tree, work):
         return UnitResult(
             MISMATCH, detail=PARAMETER_MODEL_CHANGED, mismatch=UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED)
