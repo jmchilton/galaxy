@@ -36,12 +36,14 @@ from galaxy.tool_util.patches import (
     compare_parameter_models,
     database as patch_database,
     evaluate_check,
+    evaluate_ops,
     evaluate_patch_file,
     expanded_sha256_problem,
     failed_checks,
     FileEvaluation,
     key_for_path,
     MismatchReason,
+    OpsEvaluation,
     parameter_model_changed,
     ParameterModelComparison,
     parse_patch_yaml,
@@ -1973,3 +1975,185 @@ def test_evaluate_patch_file_lists_every_rule_by_default(tmp_path: Path) -> None
     assert first is not None and first.mismatches == EVERY_RULE_BROKEN[:1]
     assert every.states == first_only.states
     assert [s.state for s in every.states] == ["mismatch", "applied"]
+
+
+# --- evaluating ops without a patch file ---
+
+
+def unit_outcome(unit: UnitEvaluation) -> Tuple[Any, ...]:
+    """A unit's evaluation with its trees as text, so two evaluations compare."""
+    result = unit.result
+    outcome = None
+    if result is not None:
+        tree = etree.tostring(result.tree) if result.tree is not None else None
+        outcome = (result.state, result.detail, result.mismatch, result.mismatches, result.parameter_model, tree)
+    return (unit.kind, unit.ops, etree.tostring(unit.input_tree), outcome)
+
+
+def evaluate_file_ops(patch: PatchFile, tree: Any, **kwds: Any) -> OpsEvaluation:
+    """evaluate_ops on a valid file's ops, with what the file says about them."""
+    return evaluate_ops(
+        patch.ops or [],
+        tree,
+        kind=patch.kind,
+        needed_from=patch.needed_from,
+        script_sha256=patch.script_sha256,
+        **kwds,
+    )
+
+
+OPS_CONFIGS = {
+    "default": {},
+    "series_26_0": {"galaxy_series": "26.0"},
+    "series_26_1": {"galaxy_series": "26.1"},
+    "no_tool_directory": {"tool_dir": None},
+    "first_rule_only": {"every_rule": False},
+}
+
+
+@pytest.mark.parametrize("config", OPS_CONFIGS.values(), ids=OPS_CONFIGS.keys())
+@pytest.mark.parametrize("doc,tool", EVALUATED_FILES.values(), ids=EVALUATED_FILES.keys())
+def test_evaluate_ops_gives_evaluate_patch_files_units(
+    tmp_path: Path, doc: Dict[str, Any], tool: str, config: Dict[str, Any]
+) -> None:
+    tool_path = with_guard_script(tmp_path / "tools" / "probe.xml")
+    tool_path.write_text(tool)
+    tree = xml_source(tool_path).xml_tree
+    before = etree.tostring(tree)
+    kwds = {"tool_dir": str(tool_path.parent), **config}
+    patch = PatchFile.model_validate(doc)
+    evaluation = probe_evaluation(tmp_path, doc, tool, policy=PatchPolicy(), **kwds)
+    ops = evaluate_file_ops(patch, tree, **kwds)
+    assert isinstance(ops, OpsEvaluation) and isinstance(ops.units, tuple)
+    assert [unit_outcome(u) for u in ops.units] == [unit_outcome(u) for u in evaluation.units]
+    assert (ops.tree is None) == (evaluation.tree is None)
+    if ops.tree is not None and evaluation.tree is not None:
+        assert etree.tostring(ops.tree) == etree.tostring(evaluation.tree)
+    assert ops.script_guard == evaluation.script_guard
+    assert etree.tostring(tree) == before
+
+
+def test_evaluate_ops_and_evaluate_patch_file_share_one_unit_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    original = patch_database._unit_loop
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        calls.append(len(args[0]))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(patch_database, "_unit_loop", counting)
+    doc = security_and_compat_doc([QUOTE_LABEL], [CAT_DASHES])
+    probe_evaluation(tmp_path, doc)
+    evaluate_file_ops(PatchFile.model_validate(doc), write_tool(tmp_path / "probe.xml").xml_tree)
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
+    db.apply_patches(write_tool(tmp_path / "tools" / "probe.xml"))
+    assert calls == [2, 2, 2]
+
+
+def test_evaluate_ops_takes_ops_of_a_file_that_isnt_valid_yet(tmp_path: Path) -> None:
+    # no format_version, upstream, reproducibility or reproducibility_doc: not a patch file yet
+    draft = {"kind": "security", "ops": [QUOTE_LABEL]}
+    assert validate_patch_data(draft).patch is None
+    tree = write_tool(tmp_path / "probe.xml").xml_tree
+    evaluation = evaluate_ops([PatchOp.model_validate(op) for op in draft["ops"]], tree, kind="security")
+    (unit,) = evaluation.units
+    assert (unit.kind, unit.ops, unit.input_tree) == ("security", (0,), tree)
+    assert unit.result is not None and unit.result.state == "applied"
+    assert evaluation.tree is unit.result.tree
+    assert evaluation.tree is not None
+    assert "echo '$label' >>" in str(evaluation.tree.getroot().findtext("command"))
+    assert evaluation.script_guard is None
+
+
+def test_evaluate_ops_units_index_the_ops_given(tmp_path: Path) -> None:
+    ops = [
+        PatchOp.model_validate({**CAT_DASHES, "kind": "compat"}),
+        PatchOp.model_validate({**NO_ANCHOR, "kind": "security"}),
+        PatchOp.model_validate(QUOTE_LABEL),
+    ]
+    evaluation = evaluate_ops(ops, write_tool(tmp_path / "probe.xml").xml_tree, kind="security")
+    assert [(u.kind, u.ops) for u in evaluation.units] == [("security", (1, 2)), ("compat", (0,))]
+    security, compat = (u.result for u in evaluation.units)
+    assert security is not None and security.mismatch is not None
+    assert evaluation.units[0].ops[security.mismatch.op_index or 0] == 1
+    # the security unit mismatched, so the compat unit reads the unpatched tool, applies, and is the tool
+    assert compat is not None and compat.state == "applied" and evaluation.tree is compat.tree
+
+
+def test_evaluate_ops_gates_compat_ops_by_needed_from(tmp_path: Path) -> None:
+    tree = write_tool(tmp_path / "probe.xml").xml_tree
+    compat = PatchOp.model_validate(CAT_DASHES)
+    own = PatchOp.model_validate({**CAT_DASHES, "needed_from": "26.0"})
+
+    def compat_ops(ops: List[PatchOp], **kwds: Any) -> Tuple[int, ...]:
+        (unit,) = evaluate_ops(ops, tree, kind="compat", **kwds).units
+        return unit.ops
+
+    # the default needed_from stands for the file's, for an op without its own
+    assert compat_ops([compat], needed_from="26.2", galaxy_series="26.1") == ()
+    assert compat_ops([compat], needed_from="26.1", galaxy_series="26.1") == (0,)
+    assert compat_ops([own], needed_from="26.2", galaxy_series="26.1") == (0,)
+    # without a series every op runs; without a needed_from a compat op runs on every series
+    assert compat_ops([compat], needed_from="26.2") == (0,)
+    assert compat_ops([compat], galaxy_series="26.0") == (0,)
+    # only compat ops are gated
+    security = PatchOp.model_validate({**QUOTE_LABEL, "needed_from": "26.2"})
+    (unit,) = evaluate_ops([security], tree, kind="security", galaxy_series="26.0").units
+    assert unit.ops == (0,) and unit.result is not None and unit.result.state == "applied"
+    skipped = evaluate_ops([compat], tree, kind="compat", needed_from="26.2", galaxy_series="26.1")
+    assert skipped.units == (UnitEvaluation("compat", (), None, tree),) and skipped.tree is None
+
+
+def test_evaluate_ops_takes_every_applied_unit(tmp_path: Path) -> None:
+    doc = security_doc(QUOTE_LABEL, reproducibility="ordinary_inputs")
+    capped = probe_evaluation(tmp_path, doc, policy=PatchPolicy(reproducibility="identical"))
+    assert capped.tree is None
+    evaluation = evaluate_file_ops(PatchFile.model_validate(doc), write_tool(tmp_path / "probe.xml").xml_tree)
+    (unit,) = evaluation.units
+    assert unit.result is not None and evaluation.tree is unit.result.tree is not None
+
+
+def test_evaluate_ops_without_ops(tmp_path: Path) -> None:
+    assert evaluate_ops([], write_tool(tmp_path / "probe.xml").xml_tree) == OpsEvaluation(None, (), None)
+
+
+@pytest.mark.parametrize(
+    "ops,kwds,message",
+    [
+        pytest.param([QUOTE_LABEL], {}, "op 0 needs kind: no default kind is given", id="no_kind"),
+        pytest.param(
+            [{**QUOTE_LABEL, "kind": "security"}, CAT_DASHES],
+            {"kind": "mixed"},
+            "op 1 needs kind: no default kind is given",
+            id="mixed_gives_no_kind",
+        ),
+        pytest.param([QUOTE_LABEL], {"kind": "fix"}, "kind must be one of", id="unknown_kind"),
+        pytest.param(
+            [QUOTE_LABEL], {"kind": "security", "needed_from": "26"}, "needed_from must be a release series", id="nf"
+        ),
+        pytest.param(
+            [QUOTE_LABEL], {"kind": "security", "galaxy_series": "x"}, "galaxy_series must be a release series", id="gs"
+        ),
+    ],
+)
+def test_evaluate_ops_refuses(tmp_path: Path, ops: List[Dict[str, Any]], kwds: Dict[str, Any], message: str) -> None:
+    tree = write_tool(tmp_path / "probe.xml").xml_tree
+    with pytest.raises(ValueError, match=message):
+        evaluate_ops([PatchOp.model_validate(op) for op in ops], tree, **kwds)
+
+
+def test_evaluate_ops_checks_the_script_guard(tmp_path: Path) -> None:
+    tool_path = with_guard_script(tmp_path / "tools" / "probe.xml")
+    tool_path.write_text(PROBE_TOOL)
+    tree = xml_source(tool_path).xml_tree
+    ops = [PatchOp.model_validate(QUOTE_LABEL)]
+    guard = ScriptGuard.model_validate(SCRIPT_GUARD)
+    matched = evaluate_ops(ops, tree, kind="security", script_sha256=guard, tool_dir=str(tool_path.parent))
+    assert matched.script_guard == ScriptGuardResult(None, ScriptGuardOutcome.MATCH) and matched.tree is not None
+    unknown = evaluate_ops(ops, tree, kind="security", script_sha256=guard)
+    assert unknown.script_guard is not None and unknown.script_guard.outcome is ScriptGuardOutcome.UNKNOWN
+    (unit,) = unknown.units
+    assert unit.result is not None and unit.result.mismatches == (UnitMismatch(MismatchReason.SCRIPT_GUARD),)
+    assert unknown.tree is None

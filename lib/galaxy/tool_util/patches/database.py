@@ -57,6 +57,7 @@ from .engine import (
     MISMATCH,
     MismatchReason,
     PatchUnit,
+    plan_op_units,
     plan_units,
     SKIPPED,
     UnitMismatch,
@@ -79,11 +80,14 @@ from .model import (
     CodeEntry,
     CollectionRef,
     CollectionSummary,
+    COMPAT,
+    FileKind,
     level_index,
     NEEDED_FROM_PATTERN,
     op_touches_requirements,
     PatchCheck,
     PatchFile,
+    PatchOp,
     PatchPolicy,
     PatchState,
     PatchStateName,
@@ -288,9 +292,21 @@ class FileEvaluation:
     script_guard: Optional[ScriptGuardResult]
 
 
-def _check_series(galaxy_series: Optional[str]) -> None:
+@dataclass(frozen=True)
+class OpsEvaluation:
+    """What a sequence of ops gives a tool, unit by unit (:func:`evaluate_ops`)."""
+
+    # the patched tree, when a unit applied; None when the tool loads as it is
+    tree: Optional[ElementTree]
+    # the units, in the order they are evaluated (python2to3, security, compat); a unit's ops index the ops given
+    units: Tuple[UnitEvaluation, ...]
+    # the outcome of the script_sha256 guard; None when none is given
+    script_guard: Optional[ScriptGuardResult]
+
+
+def _check_series(galaxy_series: Optional[str], name: str = "galaxy_series") -> None:
     if galaxy_series is not None and not re.match(NEEDED_FROM_PATTERN, galaxy_series):
-        raise ValueError(f"galaxy_series must be a release series like '26.1', not {galaxy_series!r}")
+        raise ValueError(f"{name} must be a release series like '26.1', not {galaxy_series!r}")
 
 
 def _state(
@@ -425,6 +441,116 @@ def _no_code(code: str) -> Optional[CodeEntry]:
     return None
 
 
+class _UnitStep(NamedTuple):
+    unit: PatchUnit
+    evaluation: UnitEvaluation
+    # the generated code site policy holds an applied unit back with (it then stays out of the tool); None otherwise
+    demotion: Optional[str]
+
+
+def _no_demotion(unit: PatchUnit) -> Optional[str]:
+    return None
+
+
+def _unit_loop(
+    units: Sequence[PatchUnit],
+    tree: ElementTree,
+    *,
+    guard: Optional[ScriptGuardResult],
+    every_rule: bool,
+    demotion: Callable[[PatchUnit], Optional[str]] = _no_demotion,
+) -> Tuple[List[_UnitStep], ElementTree]:
+    """Evaluate the units in turn, each on the tree the units taken into the tool before it leave: the steps, and the
+    tree the last unit taken leaves (``tree`` itself when none is).
+
+    A failed script guard mismatches every unit without evaluating it. An applied unit that ``demotion`` holds back
+    stays out of the tool. Every unit's ops must still read as applied once a later unit applies (``earlier``).
+    """
+    guard_failure = guard.failure if guard is not None else None
+    steps: List[_UnitStep] = []
+    patched = tree
+    # The units whose change the tree holds: a later unit may not undo them.
+    earlier: List[EarlierUnit] = []
+    for unit in units:
+        if unit.skipped:
+            steps.append(_UnitStep(unit, UnitEvaluation(unit.kind, unit.indexes, None, patched), None))
+            continue
+        bodies = [op.body for op in unit.ops]
+        if guard_failure is not None:
+            guarded = UnitMismatch(MismatchReason.SCRIPT_GUARD)
+            result = UnitResult(MISMATCH, detail=guard_failure, mismatch=guarded, mismatches=(guarded,))
+        else:
+            result = evaluate_unit(patched, bodies, earlier, every_rule=every_rule)
+        held_back = demotion(unit) if result.state == APPLIED else None
+        steps.append(_UnitStep(unit, UnitEvaluation(unit.kind, unit.indexes, result, patched), held_back))
+        if result.state == ALREADY_APPLIED:
+            earlier.append(earlier_unit(unit.kind, patched, bodies))
+        elif result.state == APPLIED and held_back is None:
+            assert result.tree is not None
+            patched = result.tree
+            earlier.append(earlier_unit(unit.kind, patched, bodies))
+    return steps, patched
+
+
+def evaluate_ops(
+    ops: Sequence[PatchOp],
+    tree: ElementTree,
+    *,
+    kind: Optional[FileKind] = None,
+    needed_from: Optional[str] = None,
+    galaxy_series: Optional[str] = None,
+    script_sha256: Optional[ScriptGuard] = None,
+    tool_dir: Optional[str] = None,
+    every_rule: bool = True,
+) -> OpsEvaluation:
+    """Evaluate ops on a tool unit by unit as Galaxy does, from the ops alone (no patch file, collection or key).
+
+    For tools that hold a patch file that isn't complete or valid yet: each op must be a valid :class:`PatchOp`
+    (``PatchOp.model_validate``), and nothing else of the file is needed. ``kind`` and ``needed_from`` stand for the
+    file's: ``kind`` is the kind of an op without one (a file kind; ``mixed`` or None gives no default, so every op
+    needs its own), and ``needed_from`` gates a compat op without its own. ``galaxy_series`` (``'26.1'``) gates compat
+    ops by needed_from; None evaluates every op. ``script_sha256`` is the file's script guard, checked under
+    ``tool_dir`` (the tool's directory; without one the outcome is unknown and every unit mismatches, as at load).
+
+    What it does is what :func:`evaluate_patch_file` does with a file's units, with the same code: the ops of each
+    kind form a unit (python2to3, then security, then compat), each evaluated on the tree the units before it leave,
+    with every unit rule (:func:`evaluate_unit`: the ops apply, are idempotent, keep their selector counts, keep the
+    parameter model and don't undo an earlier unit); a unit whose every op needed_from gates out is skipped. Each
+    applied unit is taken into the tool, as under Galaxy's default site policy; for a valid file the units are those
+    of ``evaluate_patch_file(patch, tree, ..., policy=PatchPolicy())``. With ``every_rule`` (the default), each
+    mismatched unit lists every rule it breaks, not only the first.
+
+    What it doesn't do: the patch file's own rules (:func:`validate_patch_data`: a mixed file's kinds, compat ops
+    needing needed_from, python2to3 op shapes, reproducibility and changes_requirements), site policy demotions,
+    advisories, patch states and checks. A compat op with no needed_from runs on every series; an op of another kind
+    is never gated, whatever its needed_from.
+
+    ``tree`` is never changed. Raises ValueError for an op without a kind (and no default), an unknown ``kind``, or a
+    ``needed_from`` or ``galaxy_series`` that isn't a release series.
+    """
+    if kind is not None and kind != "mixed" and kind not in CHANGE_KINDS:
+        raise ValueError(f"kind must be one of {[*CHANGE_KINDS, 'mixed']}, not {kind!r}")
+    _check_series(needed_from, "needed_from")
+    _check_series(galaxy_series)
+    default: Optional[ChangeKind] = None if kind == "mixed" else kind
+    for i, op in enumerate(ops):
+        if op.kind is None and default is None:
+            raise ValueError(f"op {i} needs kind: no default kind is given")
+
+    def op_kind(op: PatchOp) -> ChangeKind:
+        op_kind = op.kind or default
+        assert op_kind is not None
+        return op_kind
+
+    def op_needed_from(op: PatchOp) -> Optional[str]:
+        return (op.needed_from or needed_from) if op_kind(op) == COMPAT else None
+
+    guard = check_script_guard(script_sha256, tool_dir) if script_sha256 is not None else None
+    units = plan_op_units(ops, op_kind, op_needed_from, galaxy_series)
+    steps, patched = _unit_loop(units, tree, guard=guard, every_rule=every_rule)
+    return OpsEvaluation(patched if patched is not tree else None, tuple(step.evaluation for step in steps), guard)
+
+
 def _evaluate_file(
     patch: PatchFile,
     tree: ElementTree,
@@ -447,35 +573,20 @@ def _evaluate_file(
     file_advisory = _file_advisory(patch, key, code)
     # The ops are written for the installed script the guard names: any other script mismatches every unit.
     guard = scripts.check(patch.script_sha256) if patch.script_sha256 else None
-    guard_failure = guard.failure if guard is not None else None
     states: List[PatchState] = []
-    evaluated: List[UnitEvaluation] = []
-    patched = tree
-    # The units whose change the tree holds: a later unit may not undo them.
-    earlier: List[EarlierUnit] = []
     units = plan_units(patch, galaxy_series)
-    for unit in units:
-        op_indexes = tuple(i for op in unit.ops for i, file_op in enumerate(patch.ops or []) if file_op is op)
-        if unit.skipped:
-            evaluated.append(UnitEvaluation(unit.kind, op_indexes, None, patched))
+    steps, patched = _unit_loop(
+        units, tree, guard=guard, every_rule=every_rule, demotion=lambda unit: _demotion(patch, unit, policy)
+    )
+    for unit, evaluation, demotion in steps:
+        result = evaluation.result
+        if result is None:
             states.append(state(unit.kind, SKIPPED))
             continue
-        bodies = [op.body for op in unit.ops]
-        if guard_failure is not None:
-            guarded = UnitMismatch(MismatchReason.SCRIPT_GUARD)
-            result = UnitResult(MISMATCH, detail=guard_failure, mismatch=guarded, mismatches=(guarded,))
-        else:
-            result = evaluate_unit(patched, bodies, earlier, every_rule=every_rule)
-        evaluated.append(UnitEvaluation(unit.kind, op_indexes, result, patched))
         advisory = file_advisory if patch.advisory_kind == unit.kind else None
-        demotion = _demotion(patch, unit, policy) if result.state == APPLIED else None
         if result.state == ALREADY_APPLIED:
-            earlier.append(earlier_unit(unit.kind, patched, bodies))
             states.append(state(unit.kind, ALREADY_APPLIED))
         elif result.state == APPLIED and demotion is None:
-            assert result.tree is not None
-            patched = result.tree
-            earlier.append(earlier_unit(unit.kind, patched, bodies))
             states.append(state(unit.kind, APPLIED, advisory=advisory))
         else:
             # Demoted or mismatched: the generated advisory, then the file's own.
@@ -490,7 +601,8 @@ def _evaluate_file(
     advisory_kind = patch.advisory_kind
     if file_advisory is not None and advisory_kind is not None and advisory_kind not in {u.kind for u in units}:
         states.append(state(advisory_kind, ADVISORY, advisory=file_advisory))
-    return FileEvaluation(tuple(states), patched if patched is not tree else None, tuple(evaluated), guard)
+    units_evaluated = tuple(step.evaluation for step in steps)
+    return FileEvaluation(tuple(states), patched if patched is not tree else None, units_evaluated, guard)
 
 
 def evaluate_patch_file(
@@ -514,7 +626,8 @@ def evaluate_patch_file(
     other collection holds its key: each unit's state (applied, already applied, mismatch, skipped), the generated
     and the file's own advisories, policy demotions, the script_sha256 guard and, with ``run_checks``, the outcome
     of the file's checks on the tool as it loads (patched when a unit applied, else ``tree``) and ``exposed`` when
-    one fails. The database computes its states with this function's code.
+    one fails. The database computes its states with this function's code, and the units are evaluated with the code
+    of :func:`evaluate_ops` (the same unit loop, plus the policy demotions).
 
     ``tree`` is the unpatched, macro-expanded tool; it is never changed. ``key`` is the tool's patch key, and
     ``collection``, ``path`` (relative to the collection root) and ``sha256`` (of the file's content) name the file
