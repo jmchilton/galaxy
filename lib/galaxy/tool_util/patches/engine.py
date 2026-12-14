@@ -504,7 +504,9 @@ def evaluate_unit(
 ) -> UnitResult:
     """Evaluate one atomic unit of ops; the input tree is never mutated.
 
-    ``earlier`` are the file's units whose change ``tree`` holds; a unit that would undo one of them mismatches.
+    ``earlier`` are the file's units whose change ``tree`` holds; a unit mismatches when, once applied, one of their
+    ops no longer classifies as POST or its selector matches a different number of elements (see
+    :func:`undone_detail`).
 
     The rules are checked in turn, and the first one broken decides the unit (its ``detail`` and ``mismatch``). With
     ``every_rule``, the rest are checked too and ``mismatches`` lists every rule broken: each op that isn't
