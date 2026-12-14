@@ -51,6 +51,8 @@ from .engine import (
     _StrEnum,
     ALREADY_APPLIED,
     APPLIED,
+    earlier_unit,
+    EarlierUnit,
     evaluate_unit,
     MISMATCH,
     MismatchReason,
@@ -444,6 +446,8 @@ def _evaluate_file(
     states: List[PatchState] = []
     evaluated: List[UnitEvaluation] = []
     patched = tree
+    # The units whose change the tree holds: a later unit may not undo them.
+    earlier: List[EarlierUnit] = []
     units = plan_units(patch, galaxy_series)
     for unit in units:
         op_indexes = [i for op in unit.ops for i, file_op in enumerate(patch.ops or []) if file_op is op]
@@ -451,18 +455,21 @@ def _evaluate_file(
             evaluated.append(UnitEvaluation(unit.kind, op_indexes, None))
             states.append(state(unit.kind, SKIPPED))
             continue
+        bodies = [op.body for op in unit.ops]
         if guard_failure is not None:
             result = UnitResult(MISMATCH, detail=guard_failure, mismatch=UnitMismatch(MismatchReason.SCRIPT_GUARD))
         else:
-            result = evaluate_unit(patched, [op.body for op in unit.ops])
+            result = evaluate_unit(patched, bodies, earlier)
         evaluated.append(UnitEvaluation(unit.kind, op_indexes, result))
         advisory = file_advisory if patch.advisory_kind == unit.kind else None
         demotion = _demotion(patch, unit, policy) if result.state == APPLIED else None
         if result.state == ALREADY_APPLIED:
+            earlier.append(earlier_unit(unit.kind, patched, bodies))
             states.append(state(unit.kind, ALREADY_APPLIED))
         elif result.state == APPLIED and demotion is None:
             assert result.tree is not None
             patched = result.tree
+            earlier.append(earlier_unit(unit.kind, patched, bodies))
             states.append(state(unit.kind, APPLIED, advisory=advisory))
         else:
             # Demoted or mismatched: the generated advisory, then the file's own.
