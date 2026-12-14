@@ -36,7 +36,9 @@ from galaxy.tool_util.patches import (
     failed_checks,
     FileEvaluation,
     key_for_path,
+    key_info_for_path,
     MismatchReason,
+    NotAKeyReason,
     OpApplication,
     OpsApplication,
     OpsEvaluation,
@@ -48,6 +50,7 @@ from galaxy.tool_util.patches import (
     PatchFile,
     PatchPolicy,
     PatchProblem,
+    PathKeyInfo,
     script_sha256_problem,
     ScriptGuard,
     ScriptGuardOutcome,
@@ -706,6 +709,120 @@ def test_key_for_path_cant_see_what_the_walk_refuses_by_looking_at_files(tmp_pat
 )
 def test_key_for_path_of_paths_the_walk_doesnt_index(rel: str) -> None:
     assert key_for_path(rel) is None
+
+
+# the reason key_info_for_path gives each path of the walk fixture the walk doesn't index, and the name it is about
+NOT_A_KEY = {
+    "stray.yml": (NotAKeyReason.WRONG_DEPTH, "stray.yml"),
+    "owner1/stray.yml": (NotAKeyReason.WRONG_DEPTH, "stray.yml"),
+    "owner1/repo_a/stray.yml": (NotAKeyReason.WRONG_DEPTH, "stray.yml"),
+    "_local/stray.yml": (NotAKeyReason.WRONG_DEPTH, "stray.yml"),
+    ".hidden/repo_a/patch_probe/1.0.yml": (NotAKeyReason.NOT_A_SEGMENT, ".hidden"),
+    "owner1/.repo/patch_probe/1.0.yml": (NotAKeyReason.NOT_A_SEGMENT, ".repo"),
+    "owner1/repo_a/.tool/1.0.yml": (NotAKeyReason.NOT_A_SEGMENT, ".tool"),
+    "owner1/repo_a/patch_probe/.1.0.yml": (NotAKeyReason.NOT_A_SEGMENT, ".1.0"),
+    "owner1/repo_a/patch_probe/.v/@0123456789ab.yml": (NotAKeyReason.NOT_A_SEGMENT, ".v"),
+    "_local/CONVERTER_x/1.0.yml": (NotAKeyReason.BUNDLED_TOOL, "CONVERTER_x"),
+    "_local/__x/1.0.yml": (NotAKeyReason.BUNDLED_TOOL, "__x"),
+    "_local/patch_probe/1.0/@0123456789ab.yml": (NotAKeyReason.LOCAL_OVERRIDE, "1.0"),
+    "owner1/repo_a/patch_probe/3.0/@0123.yml": (NotAKeyReason.OVERRIDE_NAME, "@0123.yml"),
+    "owner1/repo_a/patch_probe/3.0/0123456789ab.yml": (NotAKeyReason.OVERRIDE_NAME, "0123456789ab.yml"),
+    "owner1/repo_a/patch_probe/3.0/@0123456789ab/x.yml": (NotAKeyReason.OVERRIDE_NAME, "@0123456789ab"),
+    "README.md": (NotAKeyReason.NOT_A_PATCH_FILE, "README.md"),
+    "owner1/repo_a/notes.txt": (NotAKeyReason.NOT_A_PATCH_FILE, "notes.txt"),
+    "_lost_and_found/patch_probe/1.0.yml": (NotAKeyReason.LOST_AND_FOUND, "_lost_and_found"),
+    "owner1/repo_a/patch_probe/1.0.exclusions.yml": (NotAKeyReason.EXCLUSIONS_FILE, "1.0.exclusions.yml"),
+    "owner1/repo_a/patch_probe/1.0.yaml": (NotAKeyReason.NOT_A_PATCH_FILE, "1.0.yaml"),
+    "owner1/repo_a/patch_probe/3.0/notes.txt": (NotAKeyReason.NOT_A_PATCH_FILE, "notes.txt"),
+}
+# the walk's reasons, as key_info_for_path gives them
+WALK_REASONS = {
+    "patch file at the wrong depth": NotAKeyReason.WRONG_DEPTH,
+    "tool ids starting with CONVERTER_ or __ are reserved for Galaxy's internal tools": NotAKeyReason.BUNDLED_TOOL,
+    "per-changeset overrides need a Tool Shed key": NotAKeyReason.LOCAL_OVERRIDE,
+    "override names are @<12 or 40 hex digits>.yml": NotAKeyReason.OVERRIDE_NAME,
+    "not a patch file": NotAKeyReason.NOT_A_PATCH_FILE,
+    "Galaxy doesn't read _lost_and_found": NotAKeyReason.LOST_AND_FOUND,
+    "an exclusions file, not a patch file": NotAKeyReason.EXCLUSIONS_FILE,
+}
+
+
+def test_key_info_for_path_agrees_with_the_walk(tmp_path: Path) -> None:
+    root = walk_fixture(tmp_path)
+    collection = PatchCollection(str(root))
+    assert set(NOT_A_KEY) == {*REFUSED, *SKIPPED}
+    for rel, key in INDEXED.items():
+        info = key_info_for_path(f"patches/{rel}")
+        changeset = rel.rsplit("@", 1)[1][: -len(".yml")] if "/@" in rel else None
+        assert info == PathKeyInfo(key=key, changeset=changeset), rel
+        assert info.override is (changeset is not None)
+        if changeset is not None:
+            assert collection.override_for(key, changeset) == f"patches/{rel}"
+        else:
+            assert collection.version_file(key) == f"patches/{rel}"
+    for rel, (reason, name) in NOT_A_KEY.items():
+        path = f"patches/{rel}"
+        info = key_info_for_path(path)
+        assert info == PathKeyInfo(reason=reason, name=name), rel
+        assert not info.override and key_for_path(path) is None
+        # the walk refused or skipped the same segment, for the same reason
+        (skipped,) = [s for s in collection.skipped if path == s.path or path.startswith(f"{s.path}/")]
+        segment = skipped.path.rsplit("/", 1)[1]
+        if reason is NotAKeyReason.NOT_A_SEGMENT:
+            assert skipped.reason == f"{name!r} is not a key segment" and segment in (name, f"{name}.yml")
+        else:
+            assert (WALK_REASONS[skipped.reason], segment) == (reason, name)
+    # every reason but outside_patches is reached by a file in the collection
+    assert {reason for reason, _ in NOT_A_KEY.values()} == set(NotAKeyReason) - {NotAKeyReason.OUTSIDE_PATCHES}
+
+
+@pytest.mark.parametrize(
+    "rel,reason,name",
+    [
+        ("patches", NotAKeyReason.OUTSIDE_PATCHES, None),
+        ("other/_local/patch_probe/1.0.yml", NotAKeyReason.OUTSIDE_PATCHES, None),
+        ("./patches/_local/patch_probe/1.0.yml", NotAKeyReason.OUTSIDE_PATCHES, None),
+        ("patches/", NotAKeyReason.NOT_A_PATCH_FILE, ""),
+        ("patches/_local/patch_probe/1.0", NotAKeyReason.NOT_A_PATCH_FILE, "1.0"),
+        ("patches/_local/patch_probe/.yml", NotAKeyReason.NOT_A_SEGMENT, ""),
+        ("patches/_local/patch_probe/1.0.exclusions.yml", NotAKeyReason.EXCLUSIONS_FILE, "1.0.exclusions.yml"),
+        ("patches/_local//1.0.yml", NotAKeyReason.NOT_A_SEGMENT, ""),
+        ("patches/_local/../1.0.yml", NotAKeyReason.NOT_A_SEGMENT, ".."),
+        (
+            "patches/owner1/repo_a/patch_probe/1.0/@0123456789ab.yaml",
+            NotAKeyReason.NOT_A_PATCH_FILE,
+            "@0123456789ab.yaml",
+        ),
+        ("patches/owner1/repo_a/patch_probe/1.0/@0123456789AB.yml", NotAKeyReason.OVERRIDE_NAME, "@0123456789AB.yml"),
+        ("patches/owner1/repo_a/patch_probe/1.0/x/@0123456789ab.yml", NotAKeyReason.OVERRIDE_NAME, "x"),
+        (
+            "patches/owner1/repo_a/patch_probe/1.0/@0123456789ab.yml/x.yml",
+            NotAKeyReason.WRONG_DEPTH,
+            "@0123456789ab.yml",
+        ),
+        ("patches/_lost_and_found/repo_a/patch_probe/1.0.yml", NotAKeyReason.LOST_AND_FOUND, "_lost_and_found"),
+        ("patches/owner1/repo_a/patch_probe/.v/@x.yml", NotAKeyReason.NOT_A_SEGMENT, ".v"),
+        ("patches/_local/__x/1.0/@0123456789ab.yml", NotAKeyReason.BUNDLED_TOOL, "__x"),
+        ("patches/_local/patch_probe/1.0.yml/@0123456789ab.yml", NotAKeyReason.LOCAL_OVERRIDE, "1.0.yml"),
+    ],
+)
+def test_key_info_for_path_says_why_a_path_has_no_key(rel: str, reason: NotAKeyReason, name: str | None) -> None:
+    info = key_info_for_path(rel)
+    assert info == PathKeyInfo(reason=reason, name=name)
+    assert key_for_path(rel) is None
+
+
+def test_key_info_for_path_results() -> None:
+    info = key_info_for_path(f"patches/owner1/repo_a/patch_probe/1.0/@{FULL_CHANGESET}.yml")
+    assert (info.key, info.changeset, info.reason, info.name) == (
+        ("owner1", "repo_a", "patch_probe", "1.0"),
+        FULL_CHANGESET,
+        None,
+        None,
+    )
+    assert hash(info) == hash(key_info_for_path(f"patches/owner1/repo_a/patch_probe/1.0/@{FULL_CHANGESET}.yml"))
+    assert isinstance(info.key, tuple)
+    assert str(NotAKeyReason.BUNDLED_TOOL) == f"{NotAKeyReason.BUNDLED_TOOL}" == "bundled_tool"
 
 
 # --- the collection digest ---
@@ -1489,7 +1606,7 @@ def test_script_guard_outcomes_are_strings() -> None:
     assert isinstance(ScriptGuardOutcome.UNKNOWN, str)
 
 
-@pytest.mark.parametrize("enum", [ParameterModelComparison, MismatchReason, ScriptGuardOutcome])
+@pytest.mark.parametrize("enum", [ParameterModelComparison, MismatchReason, ScriptGuardOutcome, NotAKeyReason])
 def test_result_enums_print_their_values(enum: type[Enum]) -> None:
     for member in enum:
         logged = logging.makeLogRecord({"msg": "%s", "args": (member,)}).getMessage()
