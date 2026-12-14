@@ -256,9 +256,9 @@ class UnitEvaluation:
     """One unit of a patch file's ops (the ops of one kind) as :func:`evaluate_patch_file` evaluated it."""
 
     kind: ChangeKind
-    # the unit's ops as indexes into the file's ops, in order (a UnitMismatch's op_index indexes this list); empty
+    # the unit's ops as indexes into the file's ops, in order (a UnitMismatch's op_index indexes this tuple); empty
     # when needed_from gated out every op of the kind
-    ops: list[int]
+    ops: tuple[int, ...]
     # the engine's result; None when the unit is skipped (needed_from gated out every op)
     result: UnitResult | None
 
@@ -268,11 +268,11 @@ class FileEvaluation:
     """What one patch file gives a tool (:func:`evaluate_patch_file`)."""
 
     # the patch states, as ToolPatchDatabase reports them for the file
-    states: list[PatchState]
+    states: tuple[PatchState, ...]
     # the patched tree, when a unit applied; None when the tool loads as it is
     tree: ElementTree | None
     # the file's units, in the order they are evaluated (python2to3, security, compat)
-    units: list[UnitEvaluation]
+    units: tuple[UnitEvaluation, ...]
     # the outcome of the file's script_sha256 guard; None when it has none
     script_guard: ScriptGuardResult | None
 
@@ -441,7 +441,7 @@ def _evaluate_file(
     earlier: list[EarlierUnit] = []
     units = plan_units(patch, galaxy_series)
     for unit in units:
-        op_indexes = [i for op in unit.ops for i, file_op in enumerate(patch.ops or []) if file_op is op]
+        op_indexes = tuple(i for op in unit.ops for i, file_op in enumerate(patch.ops or []) if file_op is op)
         if unit.skipped:
             evaluated.append(UnitEvaluation(unit.kind, op_indexes, None))
             states.append(state(unit.kind, SKIPPED))
@@ -475,7 +475,7 @@ def _evaluate_file(
     advisory_kind = patch.advisory_kind
     if file_advisory is not None and advisory_kind is not None and advisory_kind not in {u.kind for u in units}:
         states.append(state(advisory_kind, ADVISORY, advisory=file_advisory))
-    return FileEvaluation(states, patched if patched is not tree else None, evaluated, guard)
+    return FileEvaluation(tuple(states), patched if patched is not tree else None, tuple(evaluated), guard)
 
 
 def evaluate_patch_file(
@@ -534,11 +534,11 @@ def evaluate_patch_file(
         return evaluation
     loaded = evaluation.tree if evaluation.tree is not None else tree
     states = _with_checks(
-        evaluation.states,
+        list(evaluation.states),
         failed_checks(loaded.getroot(), patch.checks),
         lambda failed: _exposed_state(key, collection, path, sha256, patch, failed),
     )
-    return replace(evaluation, states=states)
+    return replace(evaluation, states=tuple(states))
 
 
 class ToolPatchDatabase:
@@ -810,7 +810,7 @@ class ToolPatchDatabase:
             scripts=scripts,
             code=c.code,
         )
-        return _FileResult(evaluation.states, evaluation.tree, _FileRef(rel, override))
+        return _FileResult(list(evaluation.states), evaluation.tree, _FileRef(rel, override))
 
     # --- checks ---
 
