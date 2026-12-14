@@ -340,8 +340,8 @@ class ParameterModelComparison(_StrEnum):
 def compare_parameter_models(before: ElementTree, after: ElementTree) -> ParameterModelComparison:
     """Compare the parameter models of the unpatched tool ``before`` and the patched tool ``after`` as Galaxy does.
 
-    The models leave out validators and sanitizers (and ``<options sanitize>``), and options unknown before (such
-    as ``from_file`` ones) may be filled in after. A tool whose profile and ``<inputs>`` are unchanged has the same
+    The models leave out validators and sanitizers (and ``<options sanitize>``), and help and labels (of parameters,
+    sections and options), and options unknown before (such as ``from_file`` ones) may be filled in after. A tool whose profile and ``<inputs>`` are unchanged has the same
     model, without building either; otherwise both are built: ``unknown`` when the unpatched one can't be built,
     ``changed`` when only the patched one can't.
     """
