@@ -500,24 +500,14 @@ def _undone_text(mismatch: UnitMismatch) -> str:
     return f"{prefix}: selector matched {mismatch.matched_before} elements before and {mismatch.matched_after} after"
 
 
-def undone_detail(root: etree._Element, earlier: Sequence[EarlierUnit]) -> str | None:
-    """Why ``root`` no longer holds an earlier unit's change, or None when it holds every one.
-
-    Each earlier op must still classify as POST, and its selector must match what it matched when its unit's change
-    was first in the tree.
-    """
-    undone = next(_undone(root, earlier), None)
-    return _undone_text(undone) if undone is not None else None
-
-
 def evaluate_unit(
     tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence[EarlierUnit] = (), *, every_rule: bool = False
 ) -> UnitResult:
     """Evaluate one atomic unit of ops; the input tree is never mutated.
 
     ``earlier`` are the file's units whose change ``tree`` holds; a unit mismatches when, once applied, one of their
-    ops no longer classifies as POST or its selector matches a different number of elements (see
-    :func:`undone_detail`).
+    ops no longer classifies as POST or its selector matches a different number of elements than when its unit's
+    change was first in the tree.
 
     The rules are checked in turn, and the first one broken decides the unit (its ``detail`` and ``mismatch``). With
     ``every_rule``, the rest are checked too and ``mismatches`` lists every rule broken: each op that isn't
