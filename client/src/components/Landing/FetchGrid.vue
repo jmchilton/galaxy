@@ -112,6 +112,7 @@ function initializeColumns(columns: DerivedColumn[]) {
 const collectionTypeRef = ref<string | undefined>(undefined);
 const columnsRef = ref<DerivedColumn[]>([]);
 const autoDecompressRef = ref<boolean | undefined>(undefined);
+const collectionNameRef = ref<string | undefined>(undefined);
 
 function initializeTabularVersionOfTarget() {
     let table;
@@ -125,6 +126,7 @@ function initializeTabularVersionOfTarget() {
     columnsRef.value = columns;
     collectionTypeRef.value = collectionType;
     autoDecompressRef.value = table.autoDecompress;
+    collectionNameRef.value = table.collectionName;
     initializeColumns(columns);
     gridRowData.value.splice(0, gridRowData.value.length);
     initializeRowData(gridRowData.value, rows);
@@ -152,6 +154,7 @@ function asTarget(): AnyFetchTarget {
             rows: gridRowData.value as RowsType,
             autoDecompress: autoDecompressRef.value,
             collectionType: collectionTypeRef.value,
+            collectionName: collectionNameRef.value,
             isCollection: collectionTypeRef.value !== undefined,
         };
         return tableToRequest(newTable);

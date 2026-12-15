@@ -1,6 +1,7 @@
 import { type components, GalaxyApi } from "@/api";
 import { ERROR_STATES, type ShowFullJobResponse } from "@/api/jobs";
 
+export type FetchDatasetHash = components["schemas"]["FetchDatasetHash"];
 export type HdcaUploadTarget = components["schemas"]["HdcaDataItemsTarget"];
 export type HdasUploadTarget = components["schemas"]["DataElementsTarget"];
 export type FetchDataPayload = components["schemas"]["FetchDataPayload"];
