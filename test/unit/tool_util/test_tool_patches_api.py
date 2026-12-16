@@ -52,6 +52,7 @@ from galaxy.tool_util.patches import (
     key_info_for_path,
     MismatchReason,
     NotAKeyReason,
+    NULL_MESSAGE,
     OpApplication,
     OpsApplication,
     OpsEvaluation,
@@ -441,7 +442,12 @@ REPLACE_ROOT_WITH_BAD_FRAGMENTS = {
 
 def test_every_problem_of_one_op_is_reported() -> None:
     problems = problems_of(security_doc(REPLACE_ROOT_WITH_BAD_FRAGMENTS))
-    assert [location for location, _ in problems] == ["ops[0].replace_element"] * 3
+    # each at the field it is about
+    assert [location for location, _ in problems] == [
+        "ops[0].replace_element.path",
+        "ops[0].replace_element.old",
+        "ops[0].replace_element.new",
+    ]
     assert problems[0][1] == "selector './.' targets the tool root"
     assert problems[1][1].startswith("old is not an XML fragment: ")
     assert problems[2][1] == "new may not hold a DOCTYPE or entity declarations"
@@ -466,12 +472,13 @@ def test_problems_across_ops_keep_their_location() -> None:
         {"add_element": {"parent": "inputs", "new": "<tool/>", "position": "after:param[@1x]", "occurrences": 1}},
     )
     assert problems_of(doc) == [
-        ("ops[0].replace_text", "invalid tag name '9x' in selector 'inputs/9x/1y'"),
-        ("ops[0].replace_text", "invalid tag name '1y' in selector 'inputs/9x/1y'"),
+        ("ops[0].replace_text.path", "invalid tag name '9x' in selector 'inputs/9x/1y'"),
+        ("ops[0].replace_text.path", "invalid tag name '1y' in selector 'inputs/9x/1y'"),
+        # a rule on two fields is the op body's
         ("ops[0].replace_text", "old and new are equal"),
-        ("ops[2].remove_element", "invalid selector 'command['"),
-        ("ops[3].add_element", "new may not be a <tool> element"),
-        ("ops[3].add_element", "invalid attribute name '1x' in selector 'param[@1x]'"),
+        ("ops[2].remove_element.path", "invalid selector 'command['"),
+        ("ops[3].add_element.new", "new may not be a <tool> element"),
+        ("ops[3].add_element.position", "invalid attribute name '1x' in selector 'param[@1x]'"),
     ]
 
 
@@ -485,7 +492,16 @@ def test_every_problem_of_a_check_is_reported() -> None:
         ],
     )
     problems = problems_of(doc)
-    locations = ["checks[0].absent"] * 2 + ["checks[1].present"] * 4 + ["checks[2].absent"] * 2
+    locations = [
+        "checks[0].absent.path",
+        "checks[0].absent.pattern",
+        "checks[1].present.within",
+        "checks[1].present.path",
+        "checks[1].present.path",
+        "checks[1].present.pattern",
+        "checks[2].absent.path",
+        "checks[2].absent.pattern",
+    ]
     assert [location for location, _ in problems] == locations
     messages = [message for _, message in problems]
     assert messages[0] == "path must be non-empty (an ops selector such as command)"
@@ -500,10 +516,162 @@ def test_every_problem_of_a_check_is_reported() -> None:
     assert messages[7].startswith("pattern '(' doesn't compile: ")
 
 
+def with_check(**body: Any) -> Dict[str, Any]:
+    """A file with one check: present with ``within``, else absent; a field given None is left out."""
+    kind = "present" if "within" in body else "absent"
+    fields = {**(PRESENT_BODY if kind == "present" else ABSENT_BODY), **body}
+    return security_doc(QUOTE_LABEL, checks=[{kind: {k: v for k, v in fields.items() if v is not None}}])
+
+
+# A problem is reported at the field it is about, however deep; a rule tying a model's fields together, or about a
+# model as a whole, at that model's location.
+NESTED_PROBLEMS = {
+    "replace_text_path": (security_doc(text_op("a", "b", path="inputs/9x")), "ops[0].replace_text.path", "invalid"),
+    "replace_text_equal": (security_doc(text_op("a", "a")), "ops[0].replace_text", "old and new are equal"),
+    "replace_element_path": (security_doc(REPLACE_ROOT_WITH_BAD_FRAGMENTS), "ops[0].replace_element.path", "sel"),
+    "replace_element_old": (
+        security_doc({"replace_element": {"path": "help", "old": "<help", "new": "<help/>", "occurrences": 1}}),
+        "ops[0].replace_element.old",
+        "old is not",
+    ),
+    "replace_element_new": (
+        security_doc({"replace_element": {"path": "help", "old": "<help/>", "new": "<tool/>", "occurrences": 1}}),
+        "ops[0].replace_element.new",
+        "new may not",
+    ),
+    "replace_element_equal": (
+        security_doc({"replace_element": {"path": "help", "old": "<help/>", "new": "<help />", "occurrences": 1}}),
+        "ops[0].replace_element",
+        "old and new are equal",
+    ),
+    "add_element_parent": (
+        security_doc({"add_element": {"parent": "inputs[", "new": "<param/>", "occurrences": 1}}),
+        "ops[0].add_element.parent",
+        "invalid selector",
+    ),
+    "add_element_new": (
+        security_doc({"add_element": {"parent": "inputs", "new": "<param", "occurrences": 1}}),
+        "ops[0].add_element.new",
+        "new is not",
+    ),
+    "add_element_position": (
+        security_doc({"add_element": {"parent": "inputs", "new": "<param/>", "position": "middle", "occurrences": 1}}),
+        "ops[0].add_element.position",
+        "position must be",
+    ),
+    "add_element_position_root": (
+        security_doc({"add_element": {"parent": "inputs", "new": "<param/>", "position": "after:.", "occurrences": 1}}),
+        "ops[0].add_element.position",
+        "position must be",
+    ),
+    "remove_element_path": (
+        security_doc({"remove_element": {"path": ".", "old": "<tool/>", "occurrences": 1}}),
+        "ops[0].remove_element.path",
+        "selector '.' targets the tool root",
+    ),
+    "remove_element_old": (
+        security_doc({"remove_element": {"path": "help", "old": "<help", "occurrences": 1}}),
+        "ops[0].remove_element.old",
+        "old is not",
+    ),
+    "op_without_a_body": (security_doc({"kind": "security"}), "ops[0]", "an op needs exactly one"),
+    "op_field": (security_doc({**QUOTE_LABEL, "needed_from": "26"}), "ops[0].needed_from", "String should match"),
+    "op_body_field": (security_doc(text_op("a", "b", occurrences=0)), "ops[0].replace_text.occurrences", "Input"),
+    "absent_path": (with_check(path="inputs[", pattern=None), "checks[0].absent.path", "invalid selector"),
+    "absent_pattern_path": (with_check(path="."), "checks[0].absent.path", "a pattern needs a path below"),
+    "absent_pattern": (with_check(pattern="("), "checks[0].absent.pattern", "pattern '(' doesn't compile"),
+    "present_within": (with_check(within="inputs["), "checks[0].present.within", "invalid selector"),
+    "present_path": (with_check(within="inputs", path="param["), "checks[0].present.path", "invalid selector"),
+    "present_pattern_path": (with_check(within=".", path="."), "checks[0].present.path", "a pattern needs a path"),
+    "present_pattern": (with_check(within="inputs", pattern="["), "checks[0].present.pattern", "pattern '['"),
+    "check_without_a_body": (security_doc(QUOTE_LABEL, checks=[{}]), "checks[0]", "a check needs exactly one"),
+    "check_field": (with_check(reason=""), "checks[0].absent.reason", "String should have at least 1 character"),
+    "script_sha256_path": (
+        security_doc(QUOTE_LABEL, script_sha256={**SCRIPT_GUARD, "path": "/abs"}),
+        "script_sha256.path",
+        "script_sha256 path must be",
+    ),
+    "advisory_field": (
+        security_doc(QUOTE_LABEL, advisory={**ADVISORY, "expanded_sha256": "x"}),
+        "advisory.expanded_sha256",
+        "String should match",
+    ),
+    "upstream_entry_field_null": (
+        security_doc(QUOTE_LABEL, upstream=[{**UPSTREAM, "subset": None}]),
+        "upstream[0].subset",
+        NULL_MESSAGE,
+    ),
+    "galaxy_change_entry_field_null": (
+        compat_doc(QUOTE_LABEL, galaxy_change=[{"repo": "galaxyproject/galaxy", "pr": None}]),
+        "galaxy_change[0].pr",
+        NULL_MESSAGE,
+    ),
+    "present_within_null": (
+        security_doc(QUOTE_LABEL, checks=[{"present": {**PRESENT_BODY, "within": None}}]),
+        "checks[0].present.within",
+        NULL_MESSAGE,
+    ),
+    "op_body_null": (
+        security_doc({"add_element": {"parent": "inputs", "new": "<param/>", "position": None, "occurrences": 1}}),
+        "ops[0].add_element.position",
+        NULL_MESSAGE,
+    ),
+    "file_rule": (security_doc(QUOTE_LABEL, needed_from="26.1"), "", "needed_from is only for files with compat ops"),
+}
+
+
+@pytest.mark.parametrize("doc,location,message", NESTED_PROBLEMS.values(), ids=NESTED_PROBLEMS.keys())
+def test_a_problem_is_reported_at_the_field_it_is_about(doc: Dict[str, Any], location: str, message: str) -> None:
+    validation = validate_patch_data(doc)
+    assert validation.patch is None and validation.error is not None
+    assert validation.problems[0].location == location
+    assert validation.problems[0].message.startswith(message)
+    # load's error reads as before: the location of the model whose validator found it, the first message
+    assert validation.problems[0].message in validation.error
+
+
+STRICT_AND_NULL_PROBLEMS = {
+    "format_version_true": (security_doc(QUOTE_LABEL, format_version=True), "format_version", "Input should be 1"),
+    "format_version_float": (security_doc(QUOTE_LABEL, format_version=1.0), "format_version", "Input should be 1"),
+    "vulnerable_one": (
+        security_doc(QUOTE_LABEL, advisory={**ADVISORY, "vulnerable": 1}),
+        "advisory.vulnerable",
+        "Input should be True or 'unknown'",
+    ),
+    "vulnerable_float": (
+        security_doc(QUOTE_LABEL, advisory={**ADVISORY, "vulnerable": 1.0}),
+        "advisory.vulnerable",
+        "Input should be True or 'unknown'",
+    ),
+    "needed_from_null": ({**compat_doc(QUOTE_LABEL), "needed_from": None}, "needed_from", NULL_MESSAGE),
+    "upstream_null": ({**security_doc(QUOTE_LABEL), "upstream": None}, "upstream", NULL_MESSAGE),
+    "provenance_null": ({**security_doc(QUOTE_LABEL), "provenance": None}, "provenance", NULL_MESSAGE),
+    "advisory_kind_null": (
+        security_doc(QUOTE_LABEL, advisory={**ADVISORY, "kind": None}),
+        "advisory.kind",
+        NULL_MESSAGE,
+    ),
+    "op_kind_null": (security_doc({**QUOTE_LABEL, "kind": None}), "ops[0].kind", NULL_MESSAGE),
+}
+
+
+@pytest.mark.parametrize("doc,location,message", STRICT_AND_NULL_PROBLEMS.values(), ids=STRICT_AND_NULL_PROBLEMS.keys())
+def test_strict_types_and_nulls_are_problems_with_loads_messages(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, doc: Dict[str, Any], location: str, message: str
+) -> None:
+    validation = validate_patch_bytes(content_bytes(doc), override=False)
+    assert validation.patch is None
+    assert validation.problems == (PatchProblem(location, message),)
+    rel = "_local/patch_probe/1.0.yml"
+    (logged,) = load_logs(tmp_path, rel, doc, caplog)
+    assert logged == f"{LOG_PREFIX}patches/{rel} is invalid, skipped: {validation.error}"
+    assert f"\n  {message} [type=" in logged
+
+
 def test_a_pattern_on_an_unreadable_path_reports_the_path_only() -> None:
     # where a pattern reads is a question for a path that reads
     assert problems_of(security_doc(QUOTE_LABEL, checks=[{"absent": {**ABSENT_BODY, "path": ""}}])) == [
-        ("checks[0].absent", "path must be non-empty (an ops selector such as command)")
+        ("checks[0].absent.path", "path must be non-empty (an ops selector such as command)")
     ]
 
 
