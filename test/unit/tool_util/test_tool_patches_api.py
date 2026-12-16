@@ -65,6 +65,7 @@ from galaxy.tool_util.patches import (
     UnitEvaluation,
     UnitMismatch,
     UnitResult,
+    UnmatchedElement,
     validate_patch_bytes,
     validate_patch_data,
 )
@@ -974,7 +975,11 @@ def test_a_present_check_within_has_hits_per_within_element() -> None:
             within="/tool/inputs/param[4]",
         ),
     )
-    assert evaluation.unmatched_within == ("/tool/inputs/param[2]",)
+    assert evaluation.unmatched_within == (
+        UnmatchedElement(
+            path="/tool/inputs/param[2]", tag="param", attributes=(("name", "note"), ("type", "text"), ("value", "x"))
+        ),
+    )
     passing = evaluate("present", tool, within=".//param[validator]", path="validator")
     assert passing.passed and passing.unmatched_within == ()
     assert [(hit.within, hit.path) for hit in passing.hits] == [
@@ -987,8 +992,41 @@ def test_a_present_check_within_has_hits_per_within_element() -> None:
 def test_a_present_check_within_a_negated_element() -> None:
     evaluation = evaluate("present", within=".//param[validator]", path="validator")
     assert not evaluation.passed
-    assert evaluation.unmatched_within == ("/tool/inputs/param[4]",)
+    assert evaluation.unmatched_within == (
+        UnmatchedElement(
+            path="/tool/inputs/param[4]",
+            tag="param",
+            attributes=(("name", "flipped"), ("type", "text"), ("value", "x")),
+        ),
+    )
     assert [hit.within for hit in evaluation.hits] == ["/tool/inputs/param[1]", "/tool/inputs/param[2]"]
+
+
+def test_an_unmatched_within_element_names_its_tag_and_attributes_as_lxml_gives_them() -> None:
+    tool = (
+        '<tool xmlns:x="urn:x"><inputs><x:param name="a" x:hint="h"/><param name="b"><option/></param></inputs>'
+        "<command>echo</command></tool>"
+    )
+    evaluation = evaluate("present", tool, within="inputs/*", path="option")
+    assert not evaluation.passed
+    assert evaluation.unmatched_within == (
+        UnmatchedElement(
+            path="/tool/inputs/x:param", tag="{urn:x}param", attributes=(("name", "a"), ("{urn:x}hint", "h"))
+        ),
+    )
+    assert [hit.within for hit in evaluation.hits] == ["/tool/inputs/param"]
+    # frozen, and hashes
+    assert (
+        len(
+            {
+                *evaluation.unmatched_within,
+                *evaluate("present", tool, within="inputs/*", path="option").unmatched_within,
+            }
+        )
+        == 1
+    )
+    with pytest.raises(FrozenInstanceError):
+        evaluation.unmatched_within[0].tag = "param"  # type: ignore[misc]
 
 
 def test_a_present_check_within_nothing_passes_without_hits() -> None:
