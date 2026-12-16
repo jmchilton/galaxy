@@ -217,7 +217,6 @@ UPSTREAM_PROVENANCE: dict[str, Any] = {
 UPSTREAM_PROVENANCE_CASES: dict[str, dict[str, Any]] = {
     "merge_state_applied": {"merge_state": "applied"},
     "merge_state_mismatch": {"merge_state": "mismatch"},
-    "merge_state_null": {"merge_state": None},
     "dropped": {"dropped": "the test changes"},
     "variant": {"variant": "quotes the label instead"},
     # the collection's lint asks for dropped or variant with subset; Galaxy doesn't
@@ -1759,7 +1758,6 @@ VALID_PATCH_FILES = [
     ],
     pytest.param(security_doc(QUOTE_LABEL, provenance=PROVENANCE), id="provenance_nested"),
     pytest.param(security_doc(QUOTE_LABEL, provenance={}), id="provenance_empty"),
-    pytest.param({**security_doc(QUOTE_LABEL), "provenance": None}, id="provenance_null"),
     pytest.param(
         security_doc(**ADVISORY_ONLY_NO_UPSTREAM, advisory=ADVISORY, provenance=PROVENANCE),
         id="advisory_only_provenance",
@@ -1991,6 +1989,60 @@ def test_leaving_out_an_optional_key_loads(doc: dict[str, Any], loc: Loc) -> Non
     assert (patch.ignored, patch.dropped) == ([], [])
 
 
+# The same keys given null: the file is invalid, metadata (upstream, galaxy_change, provenance...) included.
+@pytest.mark.parametrize("doc,loc", OPTIONAL_KEYS)
+def test_an_explicit_null_rejects_the_file(doc: dict[str, Any], loc: Loc) -> None:
+    with pytest.raises(ValidationError) as e:
+        PatchFile.model_validate(with_value(doc, loc, None))
+    assert [(x["loc"], x["type"], x["msg"]) for x in e.value.errors()] == [
+        (loc, "null_value", "Input is null; leave the key out")
+    ]
+
+
+def test_every_explicit_null_is_named() -> None:
+    doc = with_value(with_value(ADVISORY_FILE, ("upstream", 0, "kind"), None), ("ops", 0, "kind"), None)
+    with pytest.raises(ValidationError) as e:
+        PatchFile.model_validate(with_value(doc, ("advisory", "kind"), None))
+    assert error_locs(e.value) == [("upstream", 0, "kind"), ("ops", 0, "kind"), ("advisory", "kind")]
+
+
+@pytest.mark.parametrize(
+    "doc,ignored",
+    [
+        # what Galaxy doesn't read may be null: an unknown key, and the contents of provenance and fixes
+        pytest.param({**security_doc(QUOTE_LABEL), "surprise": None}, ["surprise"], id="unknown_key"),
+        pytest.param(
+            security_doc(QUOTE_LABEL, advisory={**ADVISORY, "severity": None}),
+            ["advisory.severity"],
+            id="unknown_advisory_key",
+        ),
+        pytest.param(security_doc(QUOTE_LABEL, provenance={"authored_against": None}), [], id="provenance_contents"),
+        pytest.param(security_doc(QUOTE_LABEL, fixes=[None, {"rule": None}]), [], id="fixes_contents"),
+    ],
+)
+def test_a_null_where_galaxy_reads_nothing_loads(doc: dict[str, Any], ignored: list[str]) -> None:
+    patch = PatchFile.model_validate(doc)
+    assert (patch.ignored, patch.dropped) == (ignored, [])
+
+
+def test_a_null_entry_of_a_metadata_list_is_left_out_like_any_wrongly_typed_entry() -> None:
+    patch = PatchFile.model_validate(security_doc(QUOTE_LABEL, upstream=[None, UPSTREAM]))
+    assert len(patch.upstream) == 1
+    assert patch.dropped == ["upstream[0] dropped (Input should be a valid dictionary or instance of UpstreamRef)"]
+
+
+def test_a_null_in_metadata_leaves_the_tool_unpatched(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    doc = with_value(ADVISORY_FILE, ("upstream", 0, "dropped"), None)
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
+        probe = write_tool(tmp_path / "tools" / "probe.xml")
+        assert db.apply_patches(probe) is probe
+    (error,) = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert error.startswith(f"tool patches: test-patches: patches/{LOCAL_PROBE} is invalid, skipped: ")
+    assert "upstream.0.dropped\n  Input is null; leave the key out [type=null_value, input_value=None," in error
+
+
+# A code's url is null when it has no link: the one null Galaxy reads.
 def test_a_code_without_a_url_says_so_with_null() -> None:
     entry = {"level": "info", "message": "m", "url": None, "actions": ["info"]}
     codes = CodesFile.model_validate({"format_version": 1, "codes": {"partial_fix": entry}})
@@ -4026,6 +4078,27 @@ def test_unknown_collection_format_is_skipped(tmp_path: Path, caplog: pytest.Log
     assert len(errors) == 2 and "format_version" in errors[0]
 
 
+def test_a_null_collection_version_skips_the_collection(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    bad = write_collection(tmp_path / "bad", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, extra={"version": None})
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        db = load_db(bad)
+    assert db.collections_summary().collections == []
+    (error,) = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert "invalid collection.yml" in error
+    assert "version\n  Input is null; leave the key out [type=null_value" in error
+
+
+@pytest.mark.parametrize("version,read", [(None, ""), ("2026.12.16", "2026.12.16"), (2026.12, "2026.12")])
+def test_a_collection_version_is_read_as_text(tmp_path: Path, version: Any, read: str) -> None:
+    extra = {} if version is None else {"version": version}
+    root = write_collection(tmp_path / "c", {}, extra=extra)
+    if version is None:
+        metadata = yaml.safe_load((root / "collection.yml").read_text())
+        del metadata["version"]
+        (root / "collection.yml").write_text(yaml.safe_dump(metadata))
+    assert patch_collection.PatchCollection(str(root)).version == read
+
+
 @pytest.mark.parametrize("value", [True, 1.0, "1"])
 def test_a_collection_format_version_of_another_type_is_skipped(
     tmp_path: Path, value: Any, caplog: pytest.LogCaptureFixture
@@ -5207,6 +5280,29 @@ def test_recorded_exposed_states_warn_once_with_the_tools_patched_here(
 
     assert [s.state for s in recorded.states] == ["applied", "exposed"]
     assert exposed_warnings(caplog) == [warning, warning]
+
+
+def test_patch_states_read_back_their_own_dump(tmp_path: Path) -> None:
+    # a tool source store index and the tool panel's entries validate a dump of the states again, which writes an
+    # upstream entry's absent fields as null; a patch file may not
+    upstream = [UPSTREAM, {**UPSTREAM, "pr": 2, **UPSTREAM_PROVENANCE, "kind": "security"}]
+    collection = write_collection(tmp_path / "c", {LOCAL_PROBE: security_doc(QUOTE_LABEL, upstream=upstream)})
+    recorded = load_db(collection).apply_patches(write_tool(tmp_path / "t" / "probe.xml")).patch_state
+    assert recorded is not None
+    dumped = recorded.model_dump(mode="json")
+    assert dumped["states"][0]["upstream"][0]["merge_state"] is None
+    read_back = ToolPatchInfo.model_validate(dumped)
+    assert read_back == recorded
+    # the nulls read back as written, so a dump of what was set (a tool panel entry's) still holds them
+    assert (
+        read_back.model_dump(mode="json", exclude_unset=True)["states"][0]["upstream"]
+        == dumped["states"][0]["upstream"]
+    )
+    assert ToolPatchInfo.model_validate_json(recorded.model_dump_json()) == recorded
+    assert [PatchState.model_validate(state) for state in patches_as_dicts(recorded) or []] == recorded.states
+    with pytest.raises(ValidationError) as e:
+        PatchFile.model_validate(security_doc(QUOTE_LABEL, upstream=[{**UPSTREAM, "merge_state": None}]))
+    assert error_locs(e.value) == [("upstream", 0, "merge_state")]
 
 
 def test_summary_counts_exposed_and_shadowed_states(tmp_path: Path, probe: XmlToolSource) -> None:
