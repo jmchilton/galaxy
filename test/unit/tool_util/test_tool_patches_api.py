@@ -2110,6 +2110,101 @@ def test_an_undo_op_index_names_an_op_of_its_own_unit(tmp_path: Path, compat: li
         assert found.op_index == undoing_op(unit.input_tree, bodies, undone)
 
 
+# Files with a unit that undoes an earlier unit's op, on the tool each is for, and the states of their units: the
+# earlier unit applied or already applied in the tool, one or two earlier ops undone, by the last of several ops that
+# take it out, two earlier units. (test_an_undo_op_index_names_an_op_of_its_own_unit covers interleaved files.)
+APPLIED_THEN_UNDONE = ["applied", "mismatch"]
+UNDO_FILES = {
+    **{
+        f"undoes_{name}": (
+            security_and_compat_doc([QUOTE_LABEL, SANITIZER_DIGITS], compat),
+            PROBE_TOOL,
+            APPLIED_THEN_UNDONE,
+        )
+        for name, (compat, _, _) in UNDOES_THE_SECURITY_UNIT.items()
+    },
+    "two_undone": (
+        security_and_compat_doc([QUOTE_LABEL, SANITIZER_DIGITS], TWO_UNDONE_BY_TWO),
+        PROBE_TOOL,
+        APPLIED_THEN_UNDONE,
+    ),
+    "break_restore_break": (
+        security_and_compat_doc([QUOTE_LABEL], [ALTER_LABEL, RESTORE_LABEL, COPY_LABEL]),
+        PROBE_TOOL,
+        APPLIED_THEN_UNDONE,
+    ),
+    "already_applied": (
+        security_and_compat_doc([QUOTE_LABEL], [UNQUOTE_LABEL]),
+        PROBE_TOOL.replace("echo $label >>", "echo '$label' >>"),
+        ["already_applied", "mismatch"],
+    ),
+    "two_earlier_units": (
+        mixed_python2to3_doc(
+            {**NE_OP, "kind": "python2to3"},
+            {**QUOTE_LABEL, "kind": "security"},
+            {**text_op("#if $a != 1", "#if $a != 2"), "kind": "compat"},
+            {**UNQUOTE_LABEL, "kind": "compat"},
+            needed_from="26.1",
+            galaxy_change=GALAXY_CHANGE,
+        ),
+        PY2_TOOL,
+        ["applied", "applied", "mismatch"],
+    ),
+}
+
+
+@pytest.mark.parametrize("every_rule", [True, False], ids=["every_rule", "first_rule"])
+@pytest.mark.parametrize("doc,tool,states", UNDO_FILES.values(), ids=UNDO_FILES.keys())
+def test_a_file_level_undo_always_names_the_op_that_undid_it(
+    tmp_path: Path, doc: dict[str, Any], tool: str, states: list[str], every_rule: bool
+) -> None:
+    """Through evaluate_patch_file and evaluate_ops, an earlier unit is one taken into the tool or already applied, so
+    each of its ops reads as applied on the tree a later unit starts from: the op that undid it is always found."""
+    evaluation = probe_evaluation(tmp_path, doc, tool, every_rule=every_rule)
+    tree = xml_source(with_guard_script(tmp_path / "tools" / "probe.xml")).xml_tree
+    ops = [PatchOp.model_validate(op) for op in doc["ops"]]
+    by_ops = evaluate_ops(ops, tree, kind=doc["kind"], needed_from=doc.get("needed_from"), every_rule=every_rule)
+    for units in (evaluation.units, by_ops.units):
+        assert [unit.result.state if unit.result else None for unit in units] == states
+        undone = [
+            (unit, found)
+            for unit in units
+            if unit.result is not None
+            for found in unit.result.mismatches
+            if found.reason is MismatchReason.UNDOES_EARLIER_UNIT
+        ]
+        # without every_rule, a unit lists the first rule it breaks only, which may be another one
+        assert undone or not every_rule
+        for unit, found in undone:
+            assert found.op_index is not None and 0 <= found.op_index < len(unit.ops)
+            assert doc["ops"][unit.ops[found.op_index]]["kind"] == unit.kind
+            (earlier,) = [u for u in units if u.kind == found.earlier_unit]
+            assert found.earlier_op_index is not None and 0 <= found.earlier_op_index < len(earlier.ops)
+
+
+@pytest.mark.parametrize(
+    "ops,op_index",
+    [
+        # the earlier op never reads as applied: no op undid it
+        pytest.param([NEW_HELP], None, id="never_held"),
+        # the unit's first op makes it read as applied (and isn't idempotent), the second takes it out again
+        pytest.param([QUOTE_LABEL, COPY_LABEL], 1, id="held_then_undone"),
+    ],
+)
+def test_evaluate_unit_given_an_earlier_unit_the_tree_does_not_hold(
+    tmp_path: Path, ops: list[dict[str, Any]], op_index: int | None
+) -> None:
+    """evaluate_unit called directly with an earlier op the tree doesn't hold (no unit loop gives it that): op_index is
+    None only when that op reads as applied neither on the tree nor after any of the unit's ops."""
+    probe = write_tool(tmp_path / "probe.xml")
+    earlier = [EarlierUnit("security", (PatchOp.model_validate(QUOTE_LABEL).body,))]
+    bodies = [PatchOp.model_validate(op).body for op in ops]
+    result = evaluate_unit(probe.xml_tree, bodies, earlier, every_rule=True)
+    (found,) = [m for m in result.mismatches if m.reason is MismatchReason.UNDOES_EARLIER_UNIT]
+    assert (found.earlier_unit, found.earlier_op_index, found.op_index) == ("security", 0, op_index)
+    assert found.op_index == undoing_op(probe.xml_tree, bodies, earlier[0].bodies[0])
+
+
 # --- script guards ---
 
 GUARD = ScriptGuard.model_validate(SCRIPT_GUARD)
