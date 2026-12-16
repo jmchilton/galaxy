@@ -178,28 +178,38 @@ def _unique(names: list[str]) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+# a rule a validator found broken: the field of the validated model it is about (None for the model as a whole,
+# such as a rule tying its fields together), and its message
+_Found = tuple[str | None, str]
+
+
+def _at(field: str | None, messages: list[str]) -> list[_Found]:
+    return [(field, message) for message in messages]
+
+
 class _Problems(ValueError):
-    """Every rule a validator found broken, in the order it checks them.
+    """Every rule a validator found broken, in the order it checks them, each with the field it is about.
 
     Its text is the first message, so a ``ValidationError`` (and the line load logs) reads as when the validator
-    stopped at the first broken rule; ``validate_patch_data`` reads all of them from the error's context.
+    stopped at the first broken rule, at the validated model's location; ``validate_patch_data`` reads all of them
+    from the error's context, each at its field's location.
     """
 
-    def __init__(self, messages: list[str]) -> None:
-        super().__init__(messages[0])
-        self.messages = messages
+    def __init__(self, problems: list[_Found]) -> None:
+        super().__init__(problems[0][1])
+        self.problems = problems
 
     def __reduce__(self) -> tuple[Any, ...]:
-        return (type(self), (self.messages,))
+        return (type(self), (self.problems,))
 
 
-def _raise_problems(problems: list[str]) -> None:
+def _raise_problems(problems: list[_Found]) -> None:
     if problems:
         raise _Problems(problems)
 
 
 def _check_selector(path: str, *, element_op: bool) -> None:
-    _raise_problems(_selector_problems(path, element_op=element_op))
+    _raise_problems(_at(None, _selector_problems(path, element_op=element_op)))
 
 
 def _fragment_problems(text: str, field: str) -> list[str]:
@@ -408,9 +418,9 @@ class ReplaceText(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        problems = _selector_problems(self.path)
+        problems = _at("path", _selector_problems(self.path))
         if self.old == self.new:
-            problems.append("old and new are equal")
+            problems.append((None, "old and new are equal"))
         _raise_problems(problems)
         return self
 
@@ -431,12 +441,14 @@ class ReplaceElement(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        problems = _selector_problems(self.path, element_op=True)
-        fragment_problems = _fragment_problems(self.old, "old") + _fragment_problems(self.new, "new")
+        problems = _at("path", _selector_problems(self.path, element_op=True))
+        fragment_problems = _at("old", _fragment_problems(self.old, "old")) + _at(
+            "new", _fragment_problems(self.new, "new")
+        )
         problems += fragment_problems
         # compared only as fragments the rules accept
         if not fragment_problems and canon_fragment(self.old) == canon_fragment(self.new):
-            problems.append("old and new are equal")
+            problems.append((None, "old and new are equal"))
         _raise_problems(problems)
         return self
 
@@ -457,18 +469,18 @@ class AddElement(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        problems = _selector_problems(self.parent) + _fragment_problems(self.new, "new")
+        problems = _at("parent", _selector_problems(self.parent)) + _at("new", _fragment_problems(self.new, "new"))
         if self.position not in ("first", "last"):
             not_a_position = f"position must be first, last, before:<path> or after:<path>, not {self.position!r}"
             if not _POSITION_CHILD.fullmatch(self.position):
-                problems.append(not_a_position)
+                problems.append(("position", not_a_position))
             else:
                 # the child is a selector like any other (with its messages), and the tool root has no siblings
                 child = self.position.partition(":")[2]
                 child_problems = _selector_problems(child)
-                problems += child_problems
+                problems += _at("position", child_problems)
                 if not child_problems and selects_root(child):
-                    problems.append(not_a_position)
+                    problems.append(("position", not_a_position))
         _raise_problems(problems)
         return self
 
@@ -488,7 +500,10 @@ class RemoveElement(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _raise_problems(_selector_problems(self.path, element_op=True) + _fragment_problems(self.old, "old"))
+        _raise_problems(
+            _at("path", _selector_problems(self.path, element_op=True))
+            + _at("old", _fragment_problems(self.old, "old"))
+        )
         return self
 
 
@@ -605,12 +620,13 @@ def _pattern_path_problems(path: str, within: str | None = None) -> list[str]:
     return []
 
 
-def _compile_pattern(pattern: str, problems: list[str]) -> re.Pattern[str] | None:
-    """``pattern`` compiled; None, with why appended to ``problems``, when it doesn't compile."""
+def _compile_pattern(pattern: str, problems: list[_Found]) -> re.Pattern[str] | None:
+    """``pattern`` compiled; None, with why appended to ``problems`` (about the field ``pattern``), when it doesn't
+    compile."""
     try:
         return re.compile(pattern)
     except (re.error, OverflowError, RecursionError) as e:
-        problems.append(f"pattern {pattern!r} doesn't compile: {e}")
+        problems.append(("pattern", f"pattern {pattern!r} doesn't compile: {e}"))
         return None
 
 
@@ -631,11 +647,11 @@ class AbsentCheck(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        problems = _check_path_problems(self.path)
+        problems = _at("path", _check_path_problems(self.path))
         if self.pattern is not None:
-            # where the pattern reads, once the path reads
+            # where the pattern reads, once the path reads: a rule on the path
             if not problems:
-                problems += _pattern_path_problems(self.path)
+                problems += _at("path", _pattern_path_problems(self.path))
             self._compiled = _compile_pattern(self.pattern, problems)
         _raise_problems(problems)
         return self
@@ -663,12 +679,12 @@ class PresentCheck(_FileModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        problems = _selector_problems(self.within) if self.within is not None else []
-        problems += _check_path_problems(self.path)
+        problems = _at("within", _selector_problems(self.within)) if self.within is not None else []
+        problems += _at("path", _check_path_problems(self.path))
         if self.pattern is not None:
-            # where the pattern reads, once within and the path read
+            # where the pattern reads, once within and the path read: a rule on the path
             if not problems:
-                problems += _pattern_path_problems(self.path, self.within)
+                problems += _at("path", _pattern_path_problems(self.path, self.within))
             self._compiled = _compile_pattern(self.pattern, problems)
         _raise_problems(problems)
         return self
@@ -803,7 +819,7 @@ class PatchFile(_MetadataFile):
             carried = sorted(_OPS_ONLY_FIELDS & self.model_fields_set)
             if carried:
                 problems.append(f"an advisory-only file can't carry {carried}")
-        _raise_problems(problems)
+        _raise_problems(_at(None, problems))
         return self
 
     def _op_kind_problems(self, ops: list[PatchOp]) -> list[str]:
@@ -888,9 +904,12 @@ def standalone_checks(data: Any) -> list[PatchCheck] | None:
 class PatchProblem:
     """One problem that makes a patch file invalid.
 
-    ``location`` is where in the file, a dotted path as Galaxy writes them (``ops[0].replace_text``,
-    ``checks[1].present.within``, ``advisory.expanded_sha256``), and '' for the file as a whole: a YAML error, or
-    a rule tying its fields together. ``message`` is the text Galaxy's load-time validation gives.
+    ``location`` is where in the file, a dotted path as Galaxy writes them: the field the problem is about, however
+    deep (``ops[0].replace_text.path``, ``checks[1].present.within``, ``advisory.expanded_sha256``); the model
+    for a rule on several of its fields or on the model as a whole (``ops[0].replace_text`` for ``old and new are
+    equal``, ``checks[1]`` for a check without a body); and '' for the file as a whole: a YAML error, or a rule tying
+    its fields together. ``message`` is the text Galaxy's load-time validation gives. Load logs the first problem
+    of each model at that model's location, as pydantic reports it.
     """
 
     location: str
@@ -926,15 +945,20 @@ def _validation_problems(error: ValidationError) -> list[PatchProblem]:
     """Every problem a ``PatchFile`` validation error holds, at each error's location.
 
     pydantic reports every field's errors together. A validator checking several rules reports all those it finds
-    broken in one error, whose text is the first of them; this expands them into one problem each. The rules tying
-    a file's fields together run only once every field validates, as at load.
+    broken in one error, whose text is the first of them, at the location of the model it validates; this expands
+    them into one problem each, at the location of the field each is about (``checks[0].present.within``), or the
+    model's for a rule tying its fields together (``ops[0].replace_text`` for ``old and new are equal``). The rules
+    tying a file's fields together run only once every field validates, as at load.
     """
     problems: list[PatchProblem] = []
     for e in error.errors():
         location = _dotted(e["loc"])
         cause = e.get("ctx", {}).get("error")
         if isinstance(cause, _Problems):
-            problems.extend(PatchProblem(location, message) for message in cause.messages)
+            problems.extend(
+                PatchProblem(_dotted((*e["loc"], field)) if field else location, message)
+                for field, message in cause.problems
+            )
         elif e["type"] == "value_error" and isinstance(cause, ValueError):
             problems.append(PatchProblem(location, str(cause)))
         else:
