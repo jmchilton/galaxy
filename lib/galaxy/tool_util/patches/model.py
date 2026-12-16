@@ -611,21 +611,27 @@ _OP_TYPES: Dict[type, str] = {
 
 
 def op_touches_requirements(body: OpBody) -> bool:
-    """Whether an op can change a tool's requirements, read from the op alone: no tool is needed.
+    """Whether an op can change a tool's ``requirements``, ``requirement`` or ``container`` elements, read from the op
+    alone: no tool is needed.
 
     ``body`` is an op's body (``PatchOp.body``: a ``ReplaceText``, ``ReplaceElement``, ``AddElement`` or
     ``RemoveElement``). True when its selector (``path``, or ``parent`` for add_element) can select a
     ``requirements``, ``requirement`` or ``container`` element (:func:`selector_reaches_requirements`), or when one of
     its XML fragments (``old``, ``new``) holds one of those elements at any depth. False when neither does: the op
-    can't change the requirements Galaxy reads. A replace_text op has no fragments, so only its selector counts. Where
-    the selector is ambiguous the answer errs towards True, so True doesn't mean the op changes a given tool's
-    requirements.
+    can't select, add or remove a ``requirements``, ``requirement`` or ``container`` element where Galaxy reads
+    requirements (the root's ``requirements`` child and that element's children), so it can't change one. Only those
+    three tags count: False doesn't promise that the op leaves alone the other children of ``requirements`` that
+    Galaxy reads, such as ``resource`` and ``credentials`` (an op on ``requirements/resource`` reads False). A
+    replace_text op has no fragments, so only its selector counts. Where the selector is ambiguous the answer errs
+    towards True, so True doesn't mean the op changes a given tool's requirements.
 
     Galaxy's ``tool_patch_requirement_changes`` option acts on it. When a site sets it to false, a unit whose ops the
     file's ``changes_requirements`` describes (``PatchFile.policy_governs``), in a file saying ``changes_requirements:
     true``, with an op this reads True for, isn't applied, and the tool gets the generated advisory
-    ``requirement_changes_disabled``. Validation reads it too: a file's ``changes_requirements`` must equal whether
-    any of those ops (``PatchFile.policy_ops``) reads True, and a mixed file's compat ops may not.
+    ``requirement_changes_disabled``. Only a unit that would otherwise apply is held back, and the site's
+    ``tool_patch_reproducibility`` cap is checked first: a unit whose file's ``reproducibility`` is above it gets
+    ``reproducibility_above_cap`` instead. Validation reads it too: a file's ``changes_requirements`` must equal
+    whether any of those ops (``PatchFile.policy_ops``) reads True, and a mixed file's compat ops may not.
     """
     if selector_reaches_requirements(body.selector):
         return True

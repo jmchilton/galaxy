@@ -361,6 +361,14 @@ def test_the_requirement_checks_are_exported() -> None:
             text_op("probe", "probe2", path="inputs/param[@name='container_type']"), False, False, id="predicate"
         ),
         pytest.param(QUOTE_LABEL, False, False, id="command"),
+        # what the docstrings say: a step naming one of the tags counts anywhere, ``*`` only where Galaxy reads
+        # requirements, and only the three tags count
+        pytest.param(text_op("probe", "probe2", path="inputs//container"), True, True, id="tag_anywhere"),
+        pytest.param(text_op("probe", "probe2", path="requirements/requirement/.."), True, True, id="parent_step"),
+        pytest.param(text_op("probe", "probe2", path="requirements/*"), True, True, id="requirements_children"),
+        pytest.param(text_op("probe", "probe2", path="inputs/*"), False, False, id="wildcard_below_inputs"),
+        pytest.param(text_op("probe", "probe2", path="requirements/resource"), False, False, id="resource"),
+        pytest.param(text_op("probe", "probe2", path="requirements/credentials"), False, False, id="credentials"),
     ],
 )
 def test_op_touches_requirements_reads_the_selector_and_fragments(
@@ -369,6 +377,32 @@ def test_op_touches_requirements_reads_the_selector_and_fragments(
     body = PatchOp.model_validate(op).body
     assert op_touches_requirements(body) is touches
     assert selector_reaches_requirements(body.selector) is reaches
+
+
+# The requirement policy holds back only a unit that would apply, after the reproducibility cap.
+@pytest.mark.parametrize(
+    "tool_text,reproducibility,state,code",
+    [
+        pytest.param(REQUIREMENT_TOOL, "ordinary_inputs", "advisory", "requirement_changes_disabled", id="held_back"),
+        pytest.param(REQUIREMENT_TOOL, "rejects_inputs", "advisory", "reproducibility_above_cap", id="cap_first"),
+        pytest.param(
+            REQUIREMENT_TOOL.replace('version="1.0"', 'version="1.1"'),
+            "ordinary_inputs",
+            "already_applied",
+            None,
+            id="already_applied",
+        ),
+    ],
+)
+def test_the_requirement_policy_after_the_reproducibility_cap(
+    tmp_path: Path, tool_text: str, reproducibility: str, state: str, code: Optional[str]
+) -> None:
+    tool = write_tool(tmp_path / "req.xml", tool_text)
+    doc = security_doc(REQUIREMENT_OP, reproducibility="ordinary_inputs", changes_requirements=True)
+    root = write_collection(tmp_path / "c", {LOCAL_PROBE: doc})
+    db = load_db(root, reproducibility=reproducibility, requirement_changes=False)
+    (read,) = patch_states(db.apply_patches(tool))
+    assert (read.state, read.advisory.code if read.advisory else None) == (state, code)
 
 
 # --- validation of one file, as data ---
