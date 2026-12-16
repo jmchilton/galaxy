@@ -243,6 +243,8 @@ class FormatModel(BaseModel):
 
     An optional key is left out or given a value: an explicit null on a field with a default fails with
     ``NULL_MESSAGE``, unless the field is ``nullable``. A null on a required field fails as a value of the wrong type.
+    So a plain ``model_dump()``, which writes absent optional fields as null, doesn't validate back: dump with
+    ``exclude_none=True`` for the form a file writes.
     """
 
     # optional fields whose documented values include null
@@ -1081,6 +1083,23 @@ class AdvisoryInfo(BaseModel):
     message: Optional[str] = None
 
 
+class UpstreamInfo(BaseModel):
+    """An upstream entry of the file a patch state comes from (``UpstreamRef``), with the values the file gives.
+
+    The state's own model, as ``AdvisoryInfo`` is the advisory's: the patch file's rules (strict types, no explicit
+    null) don't apply, so a dump of a state, which writes absent values as null, validates back.
+    """
+
+    repo: str
+    pr: int
+    merge_commit: str
+    kind: Optional[ChangeKind] = None
+    subset: Optional[bool] = None
+    merge_state: Optional[MergeState] = None
+    dropped: Optional[str] = None
+    variant: Optional[str] = None
+
+
 class PatchState(BaseModel):
     state: PatchStateName
     kind: ChangeKind
@@ -1088,7 +1107,7 @@ class PatchState(BaseModel):
     collection: CollectionRef
     path: str
     digest: str
-    upstream: List[UpstreamRef] = Field(default_factory=list)
+    upstream: List[UpstreamInfo] = Field(default_factory=list)
     reproducibility: Optional[ReproducibilityLevel] = None
     reproducibility_doc: Optional[str] = None
     changes_requirements: bool = False

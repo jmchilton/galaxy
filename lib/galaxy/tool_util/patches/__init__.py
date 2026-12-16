@@ -68,6 +68,7 @@ from .model import (
     selector_problems,
     ToolPatchCollectionsSummary,
     ToolPatchInfo,
+    UpstreamInfo,
     validate_patch_data,
 )
 
@@ -128,6 +129,7 @@ __all__ = (
     "UnitMismatch",
     "UnitResult",
     "UnmatchedElement",
+    "UpstreamInfo",
     "validate_patch_bytes",
     "validate_patch_data",
 )
