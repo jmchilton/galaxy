@@ -8,6 +8,10 @@ metadata that fails validation (an ``upstream`` or ``galaxy_change`` entry, a ``
 ``provenance``, a ``codes.yml`` entry) is left out. A patch file names all of these in one warning, so a collection
 written for a newer Galaxy still loads. Authoring rules live in the collection's own lint.
 
+Values are read with their YAML type: a number is not read as a boolean or a string, nor a boolean or a float as an
+integer. An optional key is left out, not given null: an explicit null makes the file invalid, in metadata too, unless
+null is the field's documented value (a code's ``url``).
+
 Because Galaxy ignores metadata it doesn't know, a new field that changes whether or how ops apply needs a
 ``format_version`` bump: older releases would otherwise apply the ops without it.
 """
@@ -32,6 +36,7 @@ from typing import (
 from lxml import etree
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     field_validator,
@@ -41,8 +46,10 @@ from pydantic import (
     StrictStr,
     TypeAdapter,
     ValidationError,
+    ValidationInfo,
     ValidatorFunctionWrapHandler,
 )
+from pydantic_core import PydanticCustomError
 from typing_extensions import (
     Annotated,
     Self,
@@ -59,7 +66,7 @@ from .xmlutil import (
     selector_has_brace_outside_quotes,
     selector_has_whitespace_outside_quotes,
     selector_is_valid,
-    selector_mentions_requirements,
+    selector_reaches_requirements,
     selector_uses_not_equal,
     selects_root,
     targets_root_identity,
@@ -73,6 +80,7 @@ AdvisoryAction = Literal["upgrade", "update_revision", "info", "enable_policy"]
 FileAdvisoryAction = Literal["upgrade", "update_revision", "info"]
 AdvisoryLevel = Literal["must_fix", "consider", "info"]
 Vulnerable = Literal[True, "unknown"]
+FormatVersion = Literal[1]
 MergeState = Literal["applied", "mismatch"]
 PatchStateName = Literal["applied", "already_applied", "mismatch", "skipped", "advisory", "exposed", "shadowed"]
 ChecksOutcome = Literal["passed", "failed"]
@@ -93,6 +101,27 @@ NEEDED_FROM_PATTERN = r"^\d{2}\.\d+$"
 # an add_element position other than first or last: a side and a child selector that starts with no white space
 _POSITION_CHILD = re.compile(r"(before|after):\S.*")
 
+
+def _exactly(literal: Any) -> BeforeValidator:
+    """Validation of ``literal``'s values that compares their types too.
+
+    pydantic reads a literal's values by equality, whatever the strict setting: ``1`` and ``1.0`` as ``True``, and,
+    in recent releases, ``True`` and ``1.0`` as ``1``. The error is pydantic's own literal error.
+    """
+    values = get_args(literal)
+    shown = [repr(v) for v in values]
+    expected = shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} or {shown[-1]}"
+
+    def check(value: Any) -> Any:
+        if not any(type(value) is type(v) and value == v for v in values):
+            raise PydanticCustomError("literal_error", "Input should be {expected}", {"expected": expected})
+        return value
+
+    return BeforeValidator(check)
+
+
+StrictFormatVersion = Annotated[FormatVersion, _exactly(FormatVersion)]
+StrictVulnerable = Annotated[Vulnerable, _exactly(Vulnerable)]
 Occurrences = Annotated[int, Field(strict=True, gt=0)]
 NeededFrom = Annotated[str, Field(strict=True, pattern=NEEDED_FROM_PATTERN)]
 Sha256 = Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{64}$")]
@@ -100,6 +129,9 @@ NonEmptyStr = Annotated[str, Field(strict=True, min_length=1)]
 GitSha = Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{7,40}$")]
 RepoName = Annotated[str, Field(strict=True, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
 PositiveInt = Annotated[int, Field(strict=True, gt=0)]
+# the error type and message of an explicit null where Galaxy reads the key as absent
+NULL_VALUE = "null_value"
+NULL_MESSAGE = "Input is null; leave the key out"
 
 _OPS_ONLY_FIELDS = frozenset(
     {
@@ -151,13 +183,35 @@ def _check_fragment(text: str, field: str) -> None:
         raise ValueError(f"{field} may not be a <tool> element")
 
 
-class _FileModel(BaseModel):
+class FormatModel(BaseModel):
+    """A model of a collection's files (patch files, ``codes.yml``, ``collection.yml``).
+
+    An optional key is left out or given a value: an explicit null on a field with a default fails with
+    ``NULL_MESSAGE``, unless the field is ``nullable``. A null on a required field fails as a value of the wrong type.
+    So a plain ``model_dump()``, which writes absent optional fields as null, doesn't validate back: dump with
+    ``exclude_none=True`` for the form a file writes.
+    """
+
+    # optional fields whose documented values include null
+    nullable: ClassVar[FrozenSet[str]] = frozenset()
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        name = info.field_name
+        assert name is not None
+        if value is None and name not in cls.nullable and not cls.model_fields[name].is_required():
+            raise PydanticCustomError(NULL_VALUE, NULL_MESSAGE)
+        return value
+
+
+class _FileModel(FormatModel):
     """What Galaxy acts on: a key it doesn't know rejects the file."""
 
     model_config = ConfigDict(extra="forbid")
 
 
-class _MetadataModel(BaseModel):
+class _MetadataModel(FormatModel):
     """Metadata Galaxy doesn't act on: a key it doesn't know is ignored."""
 
     model_config = ConfigDict(extra="ignore")
@@ -250,11 +304,12 @@ class _MetadataFile(_MetadataModel):
 
     @classmethod
     def _drop_invalid(cls, data: Dict[Any, Any], error: ValidationError, dropped: List[str]) -> bool:
-        """Leave out of ``data`` the droppable metadata ``error`` is about; False if it is about anything else."""
+        """Leave out of ``data`` the droppable metadata ``error`` is about; False if it is about anything else, or is
+        an explicit null."""
         reasons: Dict[Tuple[Any, ...], List[str]] = {}
         for e in error.errors():
             target = cls._droppable_target(data, e["loc"])
-            if target is None:
+            if target is None or e["type"] == NULL_VALUE:
                 return False
             rest = _dotted(e["loc"][len(target) :])
             reasons.setdefault(target, []).append(f"{rest}: {e['msg']}" if rest else e["msg"])
@@ -426,8 +481,9 @@ class PatchOp(_FileModel):
 
 
 def op_touches_requirements(body: OpBody) -> bool:
-    """Static check: fragments hold requirement elements or the selector names them."""
-    if selector_mentions_requirements(body.selector):
+    """Static check: the op's fragments hold a requirement element, or its selector can select one
+    (:func:`selector_reaches_requirements`)."""
+    if selector_reaches_requirements(body.selector):
         return True
     return any(fragment_touches_requirements(f) for f in body.fragments)
 
@@ -439,7 +495,7 @@ class UpstreamRef(_MetadataModel):
     kind: Optional[ChangeKind] = None
     subset: Optional[StrictBool] = None
     # the collection's provenance, carried into patch states and not acted on:
-    # the state the file reads at merge_commit; None means already_applied
+    # the state the file reads at merge_commit; absent means already_applied
     merge_state: Optional[MergeState] = None
     # with subset: what the patch leaves out of the PR
     dropped: Optional[NonEmptyStr] = None
@@ -458,7 +514,7 @@ class GalaxyChange(_MetadataModel):
 
 class Advisory(_MetadataModel):
     fixed_in: NonEmptyStr
-    vulnerable: Vulnerable
+    vulnerable: StrictVulnerable
     action: FileAdvisoryAction
     code: NonEmptyStr
     reason: NonEmptyStr
@@ -594,7 +650,7 @@ class PatchCheck(_FileModel):
 
 
 class PatchFile(_MetadataFile):
-    format_version: Literal[1]
+    format_version: StrictFormatVersion
     kind: FileKind
     # the upstream PRs the file follows, for reference; a fix the collection authored, or an advisory no upstream
     # change addresses, has none
@@ -766,8 +822,11 @@ def standalone_checks(data: Any) -> Optional[List[PatchCheck]]:
 class CodeEntry(_MetadataModel):
     level: AdvisoryLevel
     message: StrictStr
+    # a code without a link says url: null (the collection's lint asks for the key)
     url: Optional[StrictStr] = None
     actions: List[AdvisoryAction]
+
+    nullable = frozenset({"url"})
 
     # An unknown level reads as must_fix, the most urgent; an unknown action as info. Galaxy acts on neither.
     fallbacks = {
@@ -777,7 +836,7 @@ class CodeEntry(_MetadataModel):
 
 
 class CodesFile(_MetadataFile):
-    format_version: Literal[1]
+    format_version: StrictFormatVersion
     codes: Dict[str, CodeEntry]
 
     # an entry that fails validation is left out; its advisories show without a level or message
@@ -810,6 +869,23 @@ class AdvisoryInfo(BaseModel):
     message: Optional[str] = None
 
 
+class UpstreamInfo(BaseModel):
+    """An upstream entry of the file a patch state comes from (``UpstreamRef``), with the values the file gives.
+
+    The state's own model, as ``AdvisoryInfo`` is the advisory's: the patch file's rules (strict types, no explicit
+    null) don't apply, so a dump of a state, which writes absent values as null, validates back.
+    """
+
+    repo: str
+    pr: int
+    merge_commit: str
+    kind: Optional[ChangeKind] = None
+    subset: Optional[bool] = None
+    merge_state: Optional[MergeState] = None
+    dropped: Optional[str] = None
+    variant: Optional[str] = None
+
+
 class PatchState(BaseModel):
     state: PatchStateName
     kind: ChangeKind
@@ -817,7 +893,7 @@ class PatchState(BaseModel):
     collection: CollectionRef
     path: str
     digest: str
-    upstream: List[UpstreamRef] = Field(default_factory=list)
+    upstream: List[UpstreamInfo] = Field(default_factory=list)
     reproducibility: Optional[ReproducibilityLevel] = None
     reproducibility_doc: Optional[str] = None
     changes_requirements: bool = False
