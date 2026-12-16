@@ -1057,6 +1057,23 @@ class AdvisoryInfo(BaseModel):
     message: str | None = None
 
 
+class UpstreamInfo(BaseModel):
+    """An upstream entry of the file a patch state comes from (``UpstreamRef``), with the values the file gives.
+
+    The state's own model, as ``AdvisoryInfo`` is the advisory's: the patch file's rules (strict types, no explicit
+    null) don't apply, so a dump of a state, which writes absent values as null, validates back.
+    """
+
+    repo: str
+    pr: int
+    merge_commit: str
+    kind: ChangeKind | None = None
+    subset: bool | None = None
+    merge_state: MergeState | None = None
+    dropped: str | None = None
+    variant: str | None = None
+
+
 class PatchState(BaseModel):
     state: PatchStateName
     kind: ChangeKind
@@ -1064,7 +1081,7 @@ class PatchState(BaseModel):
     collection: CollectionRef
     path: str
     digest: str
-    upstream: list[UpstreamRef] = Field(default_factory=list)
+    upstream: list[UpstreamInfo] = Field(default_factory=list)
     reproducibility: ReproducibilityLevel | None = None
     reproducibility_doc: str | None = None
     changes_requirements: bool = False
@@ -1076,27 +1093,6 @@ class PatchState(BaseModel):
     checks: ChecksOutcome | None = None
     # the failing checks' reasons, in file order
     failed_checks: list[str] = Field(default_factory=list)
-
-    @field_validator("upstream", mode="wrap")
-    @classmethod
-    def _read_back_upstream(cls, value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
-        # A dump of the state writes an upstream entry's absent fields as null, and a tool source store index or a
-        # tool panel entry validates that dump again: read those nulls back as they were written, which a patch
-        # file may not do.
-        if not isinstance(value, list):
-            return handler(value)
-        nulls = [
-            (
-                {k: None for k, v in entry.items() if v is None and k in UpstreamRef.model_fields}
-                if isinstance(entry, dict)
-                else {}
-            )
-            for entry in value
-        ]
-        refs = handler(
-            [{k: v for k, v in entry.items() if v is not None} if isinstance(entry, dict) else entry for entry in value]
-        )
-        return [ref.model_copy(update=null) if null else ref for ref, null in zip(refs, nulls)]
 
 
 class ToolPatchInfo(BaseModel):

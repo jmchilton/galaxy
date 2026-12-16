@@ -300,7 +300,7 @@ def test_cli_usage_errors(tmp_path: Path) -> None:
 def test_chain_json_is_versioned() -> None:
     # Consumers (the patch database's changeset scan) read the chain: change its shape, bump the version, re-pin.
     schema = json.dumps(ToolChain.model_json_schema(), sort_keys=True)
-    assert (CHAIN_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (1, "7079067bd31bc1c281647c7e5f27a277")
+    assert (CHAIN_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (1, "80a73038e7e3c04b493d741ee459232b")
 
 
 # --- after the phase 2 review ---

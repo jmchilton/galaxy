@@ -22360,7 +22360,7 @@ export interface components {
              */
             state: "applied" | "already_applied" | "mismatch" | "skipped" | "advisory" | "exposed" | "shadowed";
             /** Upstream */
-            upstream?: components["schemas"]["UpstreamRef"][];
+            upstream?: components["schemas"]["UpstreamInfo"][];
         };
         /** PathBasedDynamicToolCreatePayload */
         PathBasedDynamicToolCreatePayload: {
@@ -28040,6 +28040,31 @@ export interface components {
          * @enum {string}
          */
         UploadOption: "upload_file" | "upload_paths" | "upload_directory";
+        /**
+         * UpstreamInfo
+         * @description An upstream entry of the file a patch state comes from (``UpstreamRef``), with the values the file gives.
+         *
+         *     The state's own model, as ``AdvisoryInfo`` is the advisory's: the patch file's rules (strict types, no explicit
+         *     null) don't apply, so a dump of a state, which writes absent values as null, validates back.
+         */
+        UpstreamInfo: {
+            /** Dropped */
+            dropped?: string | null;
+            /** Kind */
+            kind?: ("python2to3" | "security" | "compat") | null;
+            /** Merge Commit */
+            merge_commit: string;
+            /** Merge State */
+            merge_state?: ("applied" | "mismatch") | null;
+            /** Pr */
+            pr: number;
+            /** Repo */
+            repo: string;
+            /** Subset */
+            subset?: boolean | null;
+            /** Variant */
+            variant?: string | null;
+        };
         /** UpstreamRef */
         UpstreamRef: {
             /** Dropped */
