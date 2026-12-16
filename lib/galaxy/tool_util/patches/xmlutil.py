@@ -316,6 +316,12 @@ def _below(selected: str) -> str:
 def selector_reaches_requirements(path: str) -> bool:
     """Whether ``path`` can select a ``requirements``, ``requirement`` or ``container`` element.
 
+    ``path`` is a selector as an op's ``path`` or ``parent`` writes it: lxml ElementPath, relative to the tool root.
+    It is read on its own, without a tool. True when it could select one of those elements in some tool; False when
+    it can't in any tool. Where the selector is ambiguous the answer errs towards True. :func:`op_touches_requirements`
+    reads an op's selector with it, for the ``tool_patch_requirement_changes`` option and the rule on a file's
+    ``changes_requirements``.
+
     Read from the selector's steps as lxml's ElementPath reads them. A predicate only filters its step, so what it
     tests doesn't count: ``inputs/param[@name='container_type']`` and ``inputs/param[requirement]`` can't select one.
     A step naming one of the three tags counts wherever it is (``requirements/requirement``, ``.//container``). Galaxy

@@ -56,6 +56,7 @@ from galaxy.tool_util.patches import (
     NULL_ENTRY_MESSAGE,
     NULL_MESSAGE,
     NULL_VALUE,
+    op_touches_requirements,
     OpApplication,
     OpsApplication,
     OpsEvaluation,
@@ -73,6 +74,7 @@ from galaxy.tool_util.patches import (
     ScriptGuardOutcome,
     ScriptGuardResult,
     selector_problems,
+    selector_reaches_requirements,
     SkippedPath,
     ToolPatchDatabase,
     UnitEvaluation,
@@ -329,6 +331,44 @@ def test_names_beside_not_equal_read_alike_on_every_python(
 def test_selector_problems_reads_a_selector_as_not_an_element_op_by_default() -> None:
     assert selector_problems(".") == ()
     assert selector_problems(".", element_op=True) == ("selector '.' targets the tool root",)
+
+
+def test_the_requirement_checks_are_exported() -> None:
+    import galaxy.tool_util.patches as patches
+    from galaxy.tool_util.patches import (
+        model,
+        xmlutil,
+    )
+
+    assert {"op_touches_requirements", "selector_reaches_requirements"} <= set(patches.__all__)
+    assert op_touches_requirements is model.op_touches_requirements
+    assert selector_reaches_requirements is xmlutil.selector_reaches_requirements
+
+
+# (op, what op_touches_requirements says, what selector_reaches_requirements says of its selector)
+@pytest.mark.parametrize(
+    "op,touches,reaches",
+    [
+        pytest.param(text_op("probe", "probe2", path="requirements/requirement"), True, True, id="selector"),
+        pytest.param(text_op("probe", "probe2", path="*"), True, True, id="ambiguous_selector"),
+        pytest.param(
+            {"add_element": {"parent": ".", "new": "<requirements/>", "position": "first", "occurrences": 1}},
+            True,
+            False,
+            id="fragment",
+        ),
+        pytest.param(
+            text_op("probe", "probe2", path="inputs/param[@name='container_type']"), False, False, id="predicate"
+        ),
+        pytest.param(QUOTE_LABEL, False, False, id="command"),
+    ],
+)
+def test_op_touches_requirements_reads_the_selector_and_fragments(
+    op: Dict[str, Any], touches: bool, reaches: bool
+) -> None:
+    body = PatchOp.model_validate(op).body
+    assert op_touches_requirements(body) is touches
+    assert selector_reaches_requirements(body.selector) is reaches
 
 
 # --- validation of one file, as data ---
