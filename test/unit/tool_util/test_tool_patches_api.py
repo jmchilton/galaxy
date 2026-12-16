@@ -1243,12 +1243,13 @@ def test_hits_and_unmatched_within_elements_hold_the_elements_of_the_evaluated_t
     root = etree.fromstring(CHECK_TOOL)
     evaluation = evaluate_check(root, make_check("present", within=".//param[validator]", path="validator"))
     absent = evaluate_check(root, make_check("absent", path=".//param/validator", pattern=r"\[a-z ?\]"))
-    found = [*evaluation.hits, *evaluation.unmatched_within, *absent.hits]
+    found: List[Union[CheckHit, UnmatchedElement]] = [*evaluation.hits, *evaluation.unmatched_within, *absent.hits]
     assert len(found) == 6
     for item in found:
         # the element itself, not a copy: the one at its path in the tree the check was evaluated on
         assert item.element is not None
-        assert item.element is root.getroottree().xpath(item.path)[0]
+        at_path = root.getroottree().xpath(item.path)
+        assert isinstance(at_path, list) and item.element is at_path[0]
         assert item.element.getroottree().getroot() is root
         assert (item.element.tag, tuple(item.element.attrib.items())) == (item.tag, item.attributes)
     (unmatched,) = evaluation.unmatched_within
@@ -1260,7 +1261,9 @@ def test_the_element_takes_no_part_in_equality_hashing_or_repr() -> None:
     # the same check on another copy of the tool: other elements, equal results
     second = evaluate("present", within=".//param[validator]", path="validator")
     assert first == second and hash(first) == hash(second)
-    for one, other in zip((*first.hits, *first.unmatched_within), (*second.hits, *second.unmatched_within)):
+    ones: List[Union[CheckHit, UnmatchedElement]] = [*first.hits, *first.unmatched_within]
+    others: List[Union[CheckHit, UnmatchedElement]] = [*second.hits, *second.unmatched_within]
+    for one, other in zip(ones, others):
         assert one.element is not None and other.element is not None and one.element is not other.element
         assert one == other and hash(one) == hash(other)
         assert one == replace(one, element=None) and hash(one) == hash(replace(one, element=None))
