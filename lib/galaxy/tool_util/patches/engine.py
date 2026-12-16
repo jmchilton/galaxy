@@ -406,7 +406,11 @@ class UnitMismatch:
     # undoes_earlier_unit: the op after which the earlier op stops reading as applied and stays that way to the end
     # of the unit; when the unit's ops take the earlier change out, put it back and take it out again, the last op
     # that takes it out. Found by applying the unit's ops one at a time to a copy of the tree it was evaluated on,
-    # only for a unit that undoes an earlier one
+    # only for a unit that undoes an earlier one. Never None for the units of evaluate_patch_file, evaluate_ops or a
+    # ToolPatchDatabase load: their earlier units are the units taken into the tool or already applied, whose ops
+    # all read as applied on the tree a later unit starts from, so some op of that unit stops the earlier op reading
+    # as applied. None only when evaluate_unit is given an earlier op that reads as applied neither on its tree nor
+    # after any of the unit's ops
     op_index: Optional[int] = None
     # op_does_not_apply: each op's classification on the unpatched tool, in the unit's order.
     # undoes_earlier_unit: each op of the earlier unit classified on the tree this unit would leave
@@ -540,7 +544,9 @@ def evaluate_unit(
 
     ``earlier`` are the file's units whose change ``tree`` holds; a unit mismatches when, once applied, one of their
     ops no longer classifies as POST. How many elements their selectors match may change. Only then are the unit's ops
-    applied once more, one at a time, to find the op that undid each earlier op (``UnitMismatch.op_index``).
+    applied once more, one at a time, to find the op that undid each earlier op (``UnitMismatch.op_index``). An
+    earlier op that reads as applied neither on ``tree`` nor after any of the unit's ops, which ``earlier`` shouldn't
+    hold, mismatches with ``op_index`` None.
 
     The rules are checked in turn, and the first one broken decides the unit (its ``detail`` and ``mismatch``). With
     ``every_rule``, the rest are checked too and ``mismatches`` lists every rule broken: each op that isn't
