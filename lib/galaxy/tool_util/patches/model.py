@@ -135,9 +135,17 @@ RepoName = Annotated[str, Field(strict=True, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0
 PositiveInt = Annotated[int, Field(strict=True, gt=0)]
 # the error type of an explicit null, and its message where Galaxy reads the key as absent
 NULL_VALUE = "null_value"
+"""The pydantic error type of an explicit null that makes a collection's file invalid: on an optional key
+(``NULL_MESSAGE``) or as an entry of a list or mapping (``NULL_ENTRY_MESSAGE``). Such a null is never left out like
+wrongly typed metadata."""
 NULL_MESSAGE = "Input is null; leave the key out"
+"""The message of an explicit null on an optional key (``needed_from: null``), at the key's location (``needed_from``,
+``ops[0].kind``): Galaxy reads the key only as absent. A null on a required key fails as a value of the wrong type,
+with pydantic's message."""
 # the message of a null entry of a list or mapping (same error type)
 NULL_ENTRY_MESSAGE = "Input is null; leave the entry out"
+"""The message of a null entry of a list or mapping (``upstream``, ``galaxy_change``, ``ops``, ``checks``,
+``codes.yml``'s ``codes`` and a code's ``actions``), at the entry's location (``upstream[1]``, ``codes.some_code``)."""
 
 _OPS_ONLY_FIELDS = frozenset(
     {
