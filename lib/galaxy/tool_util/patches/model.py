@@ -8,6 +8,9 @@ metadata that fails validation (an ``upstream`` or ``galaxy_change`` entry, a ``
 ``provenance``, a ``codes.yml`` entry) is left out. A patch file names all of these in one warning, so a collection
 written for a newer Galaxy still loads. Authoring rules live in the collection's own lint.
 
+Values are read with their YAML type: a number is not read as a boolean or a string, nor a boolean or a float as an
+integer.
+
 Because Galaxy ignores metadata it doesn't know, a new field that changes whether or how ops apply needs a
 ``format_version`` bump: older releases would otherwise apply the ops without it.
 """
@@ -28,6 +31,7 @@ from typing import (
 from lxml import etree
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     field_validator,
@@ -39,6 +43,7 @@ from pydantic import (
     ValidationError,
     ValidatorFunctionWrapHandler,
 )
+from pydantic_core import PydanticCustomError
 
 from .xmlutil import (
     canon_fragment,
@@ -65,6 +70,7 @@ AdvisoryAction = Literal["upgrade", "update_revision", "info", "enable_policy"]
 FileAdvisoryAction = Literal["upgrade", "update_revision", "info"]
 AdvisoryLevel = Literal["must_fix", "consider", "info"]
 Vulnerable = Literal[True, "unknown"]
+FormatVersion = Literal[1]
 MergeState = Literal["applied", "mismatch"]
 PatchStateName = Literal["applied", "already_applied", "mismatch", "skipped", "advisory", "exposed", "shadowed"]
 ChecksOutcome = Literal["passed", "failed"]
@@ -85,6 +91,27 @@ NEEDED_FROM_PATTERN = r"^\d{2}\.\d+$"
 # an add_element position other than first or last: a side and a child selector that starts with no white space
 _POSITION_CHILD = re.compile(r"(before|after):\S.*")
 
+
+def _exactly(literal: Any) -> BeforeValidator:
+    """Validation of ``literal``'s values that compares their types too.
+
+    pydantic reads a literal's values by equality, whatever the strict setting: ``1`` and ``1.0`` as ``True``, and,
+    in recent releases, ``True`` and ``1.0`` as ``1``. The error is pydantic's own literal error.
+    """
+    values = get_args(literal)
+    shown = [repr(v) for v in values]
+    expected = shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} or {shown[-1]}"
+
+    def check(value: Any) -> Any:
+        if not any(type(value) is type(v) and value == v for v in values):
+            raise PydanticCustomError("literal_error", "Input should be {expected}", {"expected": expected})
+        return value
+
+    return BeforeValidator(check)
+
+
+StrictFormatVersion = Annotated[FormatVersion, _exactly(FormatVersion)]
+StrictVulnerable = Annotated[Vulnerable, _exactly(Vulnerable)]
 Occurrences = Annotated[int, Field(strict=True, gt=0)]
 NeededFrom = Annotated[str, Field(strict=True, pattern=NEEDED_FROM_PATTERN)]
 Sha256 = Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{64}$")]
@@ -497,7 +524,7 @@ class GalaxyChange(_MetadataModel):
 
 class Advisory(_MetadataModel):
     fixed_in: NonEmptyStr
-    vulnerable: Vulnerable
+    vulnerable: StrictVulnerable
     action: FileAdvisoryAction
     code: NonEmptyStr
     reason: NonEmptyStr
@@ -641,7 +668,7 @@ class PatchCheck(_FileModel):
 
 
 class PatchFile(_MetadataFile):
-    format_version: Literal[1]
+    format_version: StrictFormatVersion
     kind: FileKind
     # the upstream PRs the file follows, for reference; a fix the collection authored, or an advisory no upstream
     # change addresses, has none
@@ -918,7 +945,7 @@ class CodeEntry(_MetadataModel):
 
 
 class CodesFile(_MetadataFile):
-    format_version: Literal[1]
+    format_version: StrictFormatVersion
     codes: dict[str, CodeEntry]
 
     # an entry that fails validation is left out; its advisories show without a level or message
