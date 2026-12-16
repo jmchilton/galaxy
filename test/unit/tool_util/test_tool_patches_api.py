@@ -46,7 +46,9 @@ from galaxy.tool_util.patches import (
     key_info_for_path,
     MismatchReason,
     NotAKeyReason,
+    NULL_ENTRY_MESSAGE,
     NULL_MESSAGE,
+    NULL_VALUE,
     OpApplication,
     OpsApplication,
     OpsEvaluation,
@@ -722,6 +724,10 @@ STRICT_AND_NULL_PROBLEMS = {
         NULL_MESSAGE,
     ),
     "op_kind_null": (security_doc({**QUOTE_LABEL, "kind": None}), "ops[0].kind", NULL_MESSAGE),
+    "upstream_entry_null": (security_doc(QUOTE_LABEL, upstream=[UPSTREAM, None]), "upstream[1]", NULL_ENTRY_MESSAGE),
+    "galaxy_change_entry_null": (compat_doc(QUOTE_LABEL, galaxy_change=[None]), "galaxy_change[0]", NULL_ENTRY_MESSAGE),
+    "op_entry_null": (security_doc(QUOTE_LABEL, ops=[QUOTE_LABEL, None]), "ops[1]", NULL_ENTRY_MESSAGE),
+    "check_entry_null": (security_doc(QUOTE_LABEL, checks=[None]), "checks[0]", NULL_ENTRY_MESSAGE),
 }
 
 
@@ -736,6 +742,36 @@ def test_strict_types_and_nulls_are_problems_with_loads_messages(
     (logged,) = load_logs(tmp_path, rel, doc, caplog)
     assert logged == f"{LOG_PREFIX}patches/{rel} is invalid, skipped: {validation.error}"
     assert f"\n  {message} [type=" in logged
+
+
+def test_every_null_entry_and_key_is_a_problem_at_its_own_location() -> None:
+    doc = security_doc(
+        upstream=[None, {**UPSTREAM, "subset": None}],
+        ops=[QUOTE_LABEL, None],
+        checks=[None],
+        advisory={**ADVISORY, "kind": None},
+    )
+    validation = validate_patch_data(doc)
+    assert validation.patch is None and validation.error is not None
+    assert validation.problems == (
+        PatchProblem("upstream[0]", NULL_ENTRY_MESSAGE),
+        PatchProblem("upstream[1].subset", NULL_MESSAGE),
+        PatchProblem("ops[1]", NULL_ENTRY_MESSAGE),
+        PatchProblem("checks[0]", NULL_ENTRY_MESSAGE),
+        PatchProblem("advisory.kind", NULL_MESSAGE),
+    )
+    assert validation.error.count(f"[type={NULL_VALUE},") == 5
+
+
+def test_the_null_messages_are_exported() -> None:
+    import galaxy.tool_util.patches as patches
+
+    assert {"NULL_VALUE", "NULL_MESSAGE", "NULL_ENTRY_MESSAGE"} <= set(patches.__all__)
+    assert (NULL_VALUE, NULL_MESSAGE, NULL_ENTRY_MESSAGE) == (
+        "null_value",
+        "Input is null; leave the key out",
+        "Input is null; leave the entry out",
+    )
 
 
 def test_a_pattern_on_an_unreadable_path_reports_the_path_only() -> None:
