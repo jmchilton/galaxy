@@ -1029,6 +1029,45 @@ def test_an_unmatched_within_element_names_its_tag_and_attributes_as_lxml_gives_
         evaluation.unmatched_within[0].tag = "param"  # type: ignore[misc]
 
 
+def test_hits_and_unmatched_within_elements_hold_the_elements_of_the_evaluated_tree() -> None:
+    root = etree.fromstring(CHECK_TOOL)
+    evaluation = evaluate_check(root, make_check("present", within=".//param[validator]", path="validator"))
+    absent = evaluate_check(root, make_check("absent", path=".//param/validator", pattern=r"\[a-z ?\]"))
+    found = [*evaluation.hits, *evaluation.unmatched_within, *absent.hits]
+    assert len(found) == 6
+    for item in found:
+        # the element itself, not a copy: the one at its path in the tree the check was evaluated on
+        assert item.element is not None
+        assert item.element is root.getroottree().xpath(item.path)[0]
+        assert item.element.getroottree().getroot() is root
+        assert (item.element.tag, tuple(item.element.attrib.items())) == (item.tag, item.attributes)
+    (unmatched,) = evaluation.unmatched_within
+    assert unmatched.element is not None and unmatched.element.get("name") == "flipped"
+
+
+def test_the_element_takes_no_part_in_equality_hashing_or_repr() -> None:
+    first = evaluate("present", within=".//param[validator]", path="validator")
+    # the same check on another copy of the tool: other elements, equal results
+    second = evaluate("present", within=".//param[validator]", path="validator")
+    assert first == second and hash(first) == hash(second)
+    for one, other in zip((*first.hits, *first.unmatched_within), (*second.hits, *second.unmatched_within)):
+        assert one.element is not None and other.element is not None and one.element is not other.element
+        assert one == other and hash(one) == hash(other)
+        assert one == replace(one, element=None) and hash(one) == hash(replace(one, element=None))
+        assert "element" not in repr(one)
+    assert first.hits[0] == CheckHit(
+        path=LABEL_VALIDATOR_PATH, tag="validator", attributes=REGEX, text="^[a-z]+$", within="/tool/inputs/param[1]"
+    )
+
+
+def test_hits_hold_the_elements_of_a_patched_tree(tmp_path: Path) -> None:
+    evaluation = probe_evaluation(tmp_path, security_doc(QUOTE_LABEL))
+    assert evaluation.tree is not None
+    root = evaluation.tree.getroot()
+    (hit,) = evaluate_check(root, make_check("present", path="command", pattern="'\\$label'")).hits
+    assert hit.element is root.find("command")
+
+
 def test_a_present_check_within_nothing_passes_without_hits() -> None:
     assert evaluate("present", within=".//param[@name='missing']", path="validator") == CheckEvaluation(
         passed=True, hits=(), unmatched_within=()
