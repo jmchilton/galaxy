@@ -14,7 +14,10 @@ from collections.abc import (
     Iterator,
     Sequence,
 )
-from dataclasses import dataclass
+from dataclasses import (
+    dataclass,
+    field,
+)
 from typing import cast
 
 from lxml import etree
@@ -106,7 +109,12 @@ CHECK_HIT_TEXT_LENGTH = 200
 @dataclass(frozen=True)
 class CheckHit:
     """An element a check's outcome rests on: for an ``absent`` check one that makes it fail, for a ``present``
-    check one that makes it pass."""
+    check one that makes it pass.
+
+    ``element`` is the element itself: a reference into the tree the check was evaluated on, not a copy, so it is
+    valid only while that tree is, and changing it changes that tree. Read it; don't change it. It takes no part in
+    equality, hashing or ``repr``: two hits with the same path, tag, attributes and match are equal.
+    """
 
     # the element's path in its tree, as lxml's ``getpath`` writes it (``/tool/inputs/param[2]/validator``)
     path: str
@@ -123,11 +131,17 @@ class CheckHit:
     span: tuple[int, int] | None = None
     # for a present check with ``within``: the path of the within element the hit is under; None otherwise
     within: str | None = None
+    # the element, in the tree the check was evaluated on (see above); None only for a hit built by hand
+    element: etree._Element | None = field(default=None, compare=False, hash=False, repr=False)
 
 
 @dataclass(frozen=True)
 class UnmatchedElement:
-    """A within element of a ``present`` check with ``within`` that has no hit under it, so the check fails there."""
+    """A within element of a ``present`` check with ``within`` that has no hit under it, so the check fails there.
+
+    ``element`` is the element itself, as for :class:`CheckHit`: a reference into the tree the check was evaluated
+    on, not a copy, valid only while that tree is; don't change it. It takes no part in equality, hashing or ``repr``.
+    """
 
     # the element's path in its tree, as lxml's ``getpath`` writes it (``/tool/inputs/param[2]``); a CheckHit's
     # ``within`` names its within element the same way
@@ -137,6 +151,8 @@ class UnmatchedElement:
     # the element's attributes as (name, value) pairs, in document order (names as lxml gives them); a tuple, so it
     # hashes
     attributes: tuple[tuple[str, str], ...]
+    # the element, in the tree the check was evaluated on (see above); None only for one built by hand
+    element: etree._Element | None = field(default=None, compare=False, hash=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -182,6 +198,7 @@ def _hit(counted: _Counted, within: str | None = None) -> CheckHit:
         match=match.group(0) if match is not None else None,
         span=match.span() if match is not None else None,
         within=within,
+        element=element,
     )
 
 
@@ -189,7 +206,9 @@ def evaluate_check(root: etree._Element, check: PatchCheck) -> CheckEvaluation:
     """Evaluate ``check`` on the tool whose root element is ``root`` as Galaxy does, returning what it rests on.
 
     ``passed`` is :func:`check_passes`'s answer. Unlike it, every selected element (and every within element) is
-    read, so a lint can name each one. Raises what lxml raises for a selector it can't evaluate on this tool.
+    read, so a lint can name each one. The hits and unmatched within elements hold references to elements of
+    ``root``'s tree, which isn't copied: keep that tree, and leave it unchanged, while using them. Raises what lxml
+    raises for a selector it can't evaluate on this tool.
     """
     body = check.body
     if isinstance(body, AbsentCheck):
@@ -204,7 +223,7 @@ def evaluate_check(root: etree._Element, check: PatchCheck) -> CheckEvaluation:
         site_path = _element_path(site)
         site_hits = [_hit(counted, within=site_path) for counted in _present_hits(site, body)]
         if not site_hits:
-            unmatched.append(UnmatchedElement(path=site_path, tag=site.tag, attributes=_attributes(site)))
+            unmatched.append(UnmatchedElement(path=site_path, tag=site.tag, attributes=_attributes(site), element=site))
         within_hits.extend(site_hits)
     return CheckEvaluation(passed=not unmatched, hits=tuple(within_hits), unmatched_within=tuple(unmatched))
 
