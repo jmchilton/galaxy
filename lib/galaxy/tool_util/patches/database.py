@@ -44,7 +44,6 @@ from .collection import (
 from .engine import (
     ALREADY_APPLIED,
     APPLIED,
-    earlier_unit,
     EarlierUnit,
     evaluate_unit,
     MISMATCH,
@@ -83,6 +82,7 @@ from .model import (
     SECURITY,
     ToolPatchCollectionsSummary,
     ToolPatchInfo,
+    UpstreamInfo,
     Vulnerable,
 )
 
@@ -499,12 +499,12 @@ class ToolPatchDatabase:
             advisory = file_advisory if patch.advisory_kind == unit.kind else None
             demotion = self._demotion(patch, unit) if result.state == APPLIED else None
             if result.state == ALREADY_APPLIED:
-                earlier.append(earlier_unit(unit.kind, tree, bodies))
+                earlier.append(EarlierUnit(unit.kind, tuple(bodies)))
                 states.append(state(unit.kind, ALREADY_APPLIED))
             elif result.state == APPLIED and demotion is None:
                 assert result.tree is not None
                 tree = result.tree
-                earlier.append(earlier_unit(unit.kind, tree, bodies))
+                earlier.append(EarlierUnit(unit.kind, tuple(bodies)))
                 states.append(state(unit.kind, APPLIED, advisory=advisory))
             else:
                 # Demoted or mismatched: the generated advisory, then the file's own.
@@ -702,7 +702,9 @@ class ToolPatchDatabase:
         )
 
     def _unit_fields(self, patch: PatchFile, kind: ChangeKind) -> dict[str, Any]:
-        upstream = [u for u in patch.upstream if patch.upstream_kind(u) == kind]
+        upstream = [
+            UpstreamInfo(**u.model_dump(exclude_unset=True)) for u in patch.upstream if patch.upstream_kind(u) == kind
+        ]
         if not patch.ops_of_kind(kind):
             return {"upstream": upstream}
         if not patch.policy_governs(kind):
