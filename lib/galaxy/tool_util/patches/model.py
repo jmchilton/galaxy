@@ -412,7 +412,21 @@ def _dotted(loc: Tuple[Any, ...]) -> str:
     return out
 
 
-class ReplaceText(_FileModel):
+class _OpBodyModel(_FileModel):
+    """The body of one op of a patch file, under its op type's key (``replace_text: {...}``)."""
+
+    @property
+    def op_type(self) -> str:
+        """The op's type, as its key is written in a patch file: ``replace_text``, ``replace_element``,
+        ``add_element`` or ``remove_element``.
+
+        Read from :class:`PatchOp`, whose field of that name holds a body of this type; read only, and not part of
+        the model's fields or dumps.
+        """
+        return next(_OP_TYPES[cls] for cls in type(self).__mro__ if cls in _OP_TYPES)
+
+
+class ReplaceText(_OpBodyModel):
     path: StrictStr
     old: NonEmptyStr
     new: NonEmptyStr
@@ -435,7 +449,7 @@ class ReplaceText(_FileModel):
         return self
 
 
-class ReplaceElement(_FileModel):
+class ReplaceElement(_OpBodyModel):
     path: StrictStr
     old: NonEmptyStr
     new: NonEmptyStr
@@ -463,7 +477,7 @@ class ReplaceElement(_FileModel):
         return self
 
 
-class AddElement(_FileModel):
+class AddElement(_OpBodyModel):
     parent: StrictStr
     new: NonEmptyStr
     position: StrictStr = "last"
@@ -495,7 +509,7 @@ class AddElement(_FileModel):
         return self
 
 
-class RemoveElement(_FileModel):
+class RemoveElement(_OpBodyModel):
     path: StrictStr
     old: NonEmptyStr
     occurrences: Occurrences
@@ -540,6 +554,15 @@ class PatchOp(_FileModel):
         body = self.replace_text or self.replace_element or self.add_element or self.remove_element
         assert body is not None
         return body
+
+
+# each op body type's op type: the name of the PatchOp field that holds a body of that type
+_OP_TYPES: Dict[type, str] = {
+    arg: name
+    for name, info in PatchOp.model_fields.items()
+    for arg in get_args(info.annotation)
+    if isinstance(arg, type) and issubclass(arg, _OpBodyModel)
+}
 
 
 def op_touches_requirements(body: OpBody) -> bool:

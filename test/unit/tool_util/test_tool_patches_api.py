@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import (
     Any,
     Dict,
+    get_args,
     List,
     Optional,
     Set,
@@ -762,6 +763,38 @@ def test_validate_patch_data_needs_no_collection_and_logs_nothing(caplog: pytest
     assert len(validation.dropped) == 1 and validation.dropped[0].startswith("upstream[0] dropped")
     assert (invalid.ignored, invalid.dropped) == ((), ())
     assert invalid.problems == (PatchProblem("ops[0].replace_text", "old and new are equal"),)
+
+
+# --- an op body's op type ---
+
+OP_OF_EACH_TYPE = {
+    "replace_text": QUOTE_LABEL,
+    "replace_element": DIGITS_VALID,
+    "add_element": {"add_element": {"parent": "inputs", "new": '<param name="d" type="text"/>', "occurrences": 1}},
+    "remove_element": {"remove_element": {"path": "help", "old": "<help>Old help.</help>", "occurrences": 1}},
+}
+
+
+@pytest.mark.parametrize("op_type,op", OP_OF_EACH_TYPE.items(), ids=OP_OF_EACH_TYPE.keys())
+def test_an_op_body_names_its_op_type(op_type: str, op: Dict[str, Any]) -> None:
+    body = PatchOp.model_validate({**op, "kind": "security"}).body
+    assert body.op_type == op_type
+    assert list(op) == [op_type]
+    # also in a validated file, and for a body validated on its own
+    assert PatchFile.model_validate(security_doc(op)).ops is not None
+    assert type(body).model_validate(op[op_type]).op_type == op_type
+    # read only, and not a field: dumps don't change
+    with pytest.raises(AttributeError):
+        body.op_type = "replace_text"  # type: ignore[misc]
+    assert "op_type" not in type(body).model_fields and "op_type" not in body.model_dump()
+
+
+def test_every_op_type_is_a_patch_op_key() -> None:
+    bodies = {name for name in PatchOp.model_fields if name not in ("kind", "needed_from")}
+    assert set(OP_OF_EACH_TYPE) == bodies
+    for name in bodies:
+        (body_type,) = [arg for arg in get_args(PatchOp.model_fields[name].annotation) if arg is not type(None)]
+        assert body_type.model_validate(OP_OF_EACH_TYPE[name][name]).op_type == name
 
 
 # --- the collection walk: what it skips, and the key of a path ---
