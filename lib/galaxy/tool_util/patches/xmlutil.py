@@ -309,13 +309,19 @@ def _below(selected: str) -> str:
 
 
 def selector_reaches_requirements(path: str) -> bool:
-    """Whether ``path`` can select a ``requirements``, ``requirement`` or ``container`` element.
+    """Whether ``path`` can select a ``requirements``, ``requirement`` or ``container`` element by its tag, or where
+    Galaxy reads requirements.
 
     ``path`` is a selector as an op's ``path`` or ``parent`` writes it: lxml ElementPath, relative to the tool root.
-    It is read on its own, without a tool. True when it could select one of those elements in some tool; False when
-    it can't in any tool. Where the selector is ambiguous the answer errs towards True. :func:`op_touches_requirements`
-    reads an op's selector with it, for the ``tool_patch_requirement_changes`` option and the rule on a file's
-    ``changes_requirements``.
+    It is read on its own, without a tool. True when the elements it selects come from a step naming one of the three
+    tags, wherever they sit (``requirements/requirement``, ``inputs//container``, ``requirements/requirement/..``),
+    or when ``*`` can select one of the three where Galaxy reads requirements: the root's ``requirements`` child and
+    that element's children (``*``, ``requirements/*``). Where the selector is ambiguous, or this can't read it, the
+    answer errs towards True. False otherwise, and False promises no more than that: ``inputs/*`` reads False though
+    it selects a ``container`` placed under ``inputs`` (which Galaxy doesn't read as a requirement), and
+    ``requirements/resource`` and ``requirements/credentials`` read False though Galaxy reads those elements too.
+    :func:`op_touches_requirements` reads an op's selector with it, for the ``tool_patch_requirement_changes`` option
+    and the rule on a file's ``changes_requirements``.
 
     Read from the selector's steps as lxml's ElementPath reads them. A predicate only filters its step, so what it
     tests doesn't count: ``inputs/param[@name='container_type']`` and ``inputs/param[requirement]`` can't select one.
