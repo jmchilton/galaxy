@@ -6,6 +6,7 @@ from .checks import (
     CheckHit,
     evaluate_check,
     failed_checks,
+    UnmatchedElement,
 )
 from .collection import (
     collection_digest,
@@ -122,6 +123,7 @@ __all__ = (
     "UnitEvaluation",
     "UnitMismatch",
     "UnitResult",
+    "UnmatchedElement",
     "validate_patch_bytes",
     "validate_patch_data",
 )
