@@ -64,11 +64,13 @@ from galaxy.tool_util.patches import (
     ToolPatchDatabase,
     UnitEvaluation,
     UnitMismatch,
+    UnitResult,
     validate_patch_bytes,
     validate_patch_data,
 )
 from galaxy.tool_util.patches.checks import CHECK_HIT_TEXT_LENGTH
 from galaxy.tool_util.patches.engine import (
+    classify,
     EarlierUnit,
     evaluate_unit,
 )
@@ -1389,10 +1391,19 @@ def detail_of(mismatch: UnitMismatch) -> str:
     if mismatch.reason is MismatchReason.SELECTOR_COUNT_CHANGED:
         return f"op {i} selector matched {mismatch.matched_before} elements before and {mismatch.matched_after} after"
     if mismatch.reason is MismatchReason.UNDOES_EARLIER_UNIT:
-        assert i is None
         return f"undoes the earlier {mismatch.earlier_unit} unit's op {mismatch.earlier_op_index}: {mismatch.classification}"
     assert mismatch.reason is MismatchReason.PARAMETER_MODEL_CHANGED
     return "parameter model changed"
+
+
+def undoing_op(tree: Any, bodies: list[Any], undone: Any) -> int | None:
+    """The op of ``bodies`` that undid the earlier op ``undone``, worked out from the trees classify_and_apply gives
+    for each prefix of the ops: the last op after which ``undone`` stops reading as applied."""
+    holds = [
+        classify(classify_and_apply(tree, bodies[:n]).tree.getroot(), undone) == "post" for n in range(len(bodies) + 1)
+    ]
+    breaks = [i for i in range(len(bodies)) if holds[i] and not holds[i + 1]]
+    return breaks[-1] if breaks else None
 
 
 def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
@@ -1429,6 +1440,10 @@ def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
                 assert len(set(every.mismatches)) == len(every.mismatches)
                 for mismatch in every.mismatches:
                     detail_of(mismatch)
+                    if mismatch.reason is MismatchReason.UNDOES_EARLIER_UNIT:
+                        assert mismatch.earlier_op_index is not None
+                        undone = earlier[0].bodies[mismatch.earlier_op_index]
+                        assert mismatch.op_index == undoing_op(tree, bodies, undone)
                 if len(every.mismatches) > 1:
                     reasons.add("several")
                 if result.mismatch is None:
@@ -1443,8 +1458,8 @@ def test_every_mismatch_detail_follows_from_its_reason(tmp_path: Path) -> None:
                     assert i == (first_neither if first_neither is not None else classes.index("post"))
                 elif result.mismatch.reason is MismatchReason.UNDOES_EARLIER_UNIT:
                     assert result.mismatch.earlier_unit == "first"
-                    assert result.mismatch.op_index is None
                     assert result.mismatch.earlier_op_index is not None
+                    assert result.mismatch.op_index is not None
                     assert len(classes) == len(earlier[0].bodies)
                     # the earlier op no longer reads as applied; what its selector matches doesn't count
                     assert result.mismatch.classification != "post"
@@ -1459,6 +1474,7 @@ UNDOES_THE_SECURITY_UNIT = {
         [text_op("cat", "cat -"), replace_label_param(DIGITS, LETTERS)],
         UnitMismatch(
             MismatchReason.UNDOES_EARLIER_UNIT,
+            op_index=1,
             classifications=("post", "pre"),
             earlier_unit="security",
             earlier_op_index=1,
@@ -1469,6 +1485,7 @@ UNDOES_THE_SECURITY_UNIT = {
         [text_op("echo '$label' >>", "printf '%s' $label >>")],
         UnitMismatch(
             MismatchReason.UNDOES_EARLIER_UNIT,
+            op_index=0,
             classifications=("neither", "post"),
             earlier_unit="security",
             earlier_op_index=0,
@@ -1498,9 +1515,13 @@ def test_a_unit_that_undoes_an_earlier_one_names_its_unit_and_op(
     assert result is not None
     assert (result.mismatch, result.detail) == (mismatch, detail)
     assert result.detail == detail_of(mismatch) == evaluation.states[1].detail
-    # earlier_unit names one of the file's units, and earlier_op_index one of that unit's ops; the mismatch is about
-    # the compat unit as a whole, so it names none of the compat unit's ops
-    assert result.mismatch is not None and result.mismatch.op_index is None
+    # earlier_unit names one of the file's units, and earlier_op_index one of that unit's ops; op_index names the
+    # compat unit's op that undid it
+    assert result.mismatch is not None and result.mismatch.op_index is not None
+    assert doc["ops"][evaluation.units[1].ops[result.mismatch.op_index]] == {
+        **compat[result.mismatch.op_index],
+        "kind": "compat",
+    }
     (earlier,) = [u for u in evaluation.units if u.kind == mismatch.earlier_unit]
     i = mismatch.earlier_op_index
     assert i is not None
@@ -1528,9 +1549,130 @@ def test_evaluate_unit_names_the_earlier_unit_it_undoes(tmp_path: Path) -> None:
     undo = PatchOp.model_validate(text_op("echo '$label' >>", "echo $label >>")).body
     result = evaluate_unit(applied.tree, [undo], earlier)
     assert result.mismatch == UnitMismatch(
-        MismatchReason.UNDOES_EARLIER_UNIT, classifications=("pre", "post"), earlier_unit="two", earlier_op_index=0
+        MismatchReason.UNDOES_EARLIER_UNIT,
+        op_index=0,
+        classifications=("pre", "post"),
+        earlier_unit="two",
+        earlier_op_index=0,
     )
     assert result.mismatch.classification == "pre"
+
+
+# --- the op that undid an earlier one ---
+
+# take QUOTE_LABEL's change out (the earlier op then reads as applying again), or alter it (reads as neither)
+UNQUOTE_LABEL = text_op("echo '$label' >>", "echo $label >>")
+PRINTF_LABEL = text_op("echo '$label' >>", "printf '%s' $label >>")
+# Each op of a unit applies to the tree the unit is given, so these take QUOTE_LABEL's change out by altering it,
+# put it back by adding its new text elsewhere, and take it out again by adding a second copy of that text.
+ALTER_LABEL = text_op("'$label' >>", "'$label' >|")
+RESTORE_LABEL = text_op("cat '$input1' > '$output1' &&", "cat '$input1' > '$output1' &&\necho '$label' >> /dev/null &&")
+COPY_LABEL = text_op("cat '$input1'", "echo '$label' >> x; cat '$input1'")
+NEW_HELP = text_op("Old help.", "New help.", path="help")
+NEW_HELP_2 = text_op("help.", "help!", path="help")
+CAT_DASHES_FIRST = text_op("cat '$input1' >", "cat -- '$input1' >")
+
+
+def undoes_after_quote_label(tmp_path: Path, ops: list[dict[str, Any]]) -> UnitResult:
+    """A unit of ``ops`` on the probe once a unit of QUOTE_LABEL applied, with every rule."""
+    probe = write_tool(tmp_path / "probe.xml")
+    first = (PatchOp.model_validate(QUOTE_LABEL).body,)
+    applied = evaluate_unit(probe.xml_tree, first)
+    assert applied.tree is not None
+    bodies = [PatchOp.model_validate(op).body for op in ops]
+    return evaluate_unit(applied.tree, bodies, [EarlierUnit("security", first)], every_rule=True)
+
+
+@pytest.mark.parametrize(
+    "ops,undoing",
+    [
+        pytest.param([UNQUOTE_LABEL], [0], id="one_op"),
+        pytest.param([PRINTF_LABEL], [0], id="one_op_neither"),
+        pytest.param([CAT_DASHES_FIRST, UNQUOTE_LABEL, NEW_HELP], [1], id="between_harmless_ops"),
+        pytest.param([UNQUOTE_LABEL, NEW_HELP], [0], id="then_a_harmless_op"),
+        # taken out, put back, taken out again: the last op that undid it
+        pytest.param([ALTER_LABEL, RESTORE_LABEL, COPY_LABEL], [2], id="break_restore_break"),
+        pytest.param(
+            [ALTER_LABEL, RESTORE_LABEL, NEW_HELP, COPY_LABEL, NEW_HELP_2], [3], id="break_restore_break_harmless"
+        ),
+        # taken out and put back: the earlier op reads as applied once the unit applied, so it isn't undone
+        pytest.param([ALTER_LABEL, RESTORE_LABEL], [], id="break_restore"),
+    ],
+)
+def test_an_undo_names_the_op_that_undid_the_earlier_op(
+    tmp_path: Path, ops: list[dict[str, Any]], undoing: list[int]
+) -> None:
+    result = undoes_after_quote_label(tmp_path, ops)
+    undone = [m for m in result.mismatches if m.reason is MismatchReason.UNDOES_EARLIER_UNIT]
+    assert [m.op_index for m in undone] == undoing
+    assert all((m.earlier_unit, m.earlier_op_index) == ("security", 0) for m in undone)
+    # the detail doesn't name the op that undid it, so load logs and states don't change
+    if undone and result.mismatch is undone[0]:
+        assert result.detail == f"undoes the earlier security unit's op 0: {undone[0].classification}"
+
+
+def test_a_unit_that_undoes_and_restores_an_earlier_op_breaks_its_own_rules_only(tmp_path: Path) -> None:
+    result = undoes_after_quote_label(tmp_path, [ALTER_LABEL, RESTORE_LABEL])
+    # the first op no longer reads as applied once the second one put the earlier change back
+    assert result.mismatches == (UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=0),)
+
+
+def test_an_undo_without_every_rule_names_the_op_that_undid_it(tmp_path: Path) -> None:
+    probe = write_tool(tmp_path / "probe.xml")
+    first = (PatchOp.model_validate(QUOTE_LABEL).body,)
+    applied = evaluate_unit(probe.xml_tree, first)
+    assert applied.tree is not None
+    bodies = [PatchOp.model_validate(op).body for op in (CAT_DASHES_FIRST, PRINTF_LABEL)]
+    result = evaluate_unit(applied.tree, bodies, [EarlierUnit("security", first)])
+    assert result.mismatches == (result.mismatch,)
+    assert result.mismatch is not None and result.mismatch.op_index == 1
+
+
+TWO_UNDONE_BY_TWO = [replace_label_param(DIGITS, LETTERS), PRINTF_LABEL]
+
+
+def test_two_earlier_ops_undone_by_different_ops(tmp_path: Path) -> None:
+    """Each earlier op undone is its own mismatch, in the earlier unit's op order, with the op that undid it; the
+    unit's first mismatch is about the first earlier op undone, whichever op undid it."""
+    doc = security_and_compat_doc([QUOTE_LABEL, SANITIZER_DIGITS], TWO_UNDONE_BY_TWO)
+    evaluation = probe_evaluation(tmp_path, doc)
+    compat = evaluation.units[1].result
+    assert compat is not None and compat.state == "mismatch"
+    undone = [
+        (m.earlier_op_index, m.op_index) for m in compat.mismatches if m.reason is MismatchReason.UNDOES_EARLIER_UNIT
+    ]
+    assert undone == [(0, 1), (1, 0)]
+    assert compat.mismatch is not None
+    assert (compat.mismatch.earlier_op_index, compat.mismatch.op_index) == (0, 1)
+    assert compat.detail == "undoes the earlier security unit's op 0: neither"
+
+
+@pytest.mark.parametrize(
+    "compat",
+    [
+        pytest.param(UNDOES_THE_SECURITY_UNIT["classification"][0], id="classification"),
+        pytest.param(TWO_UNDONE_BY_TWO, id="two_undone"),
+        pytest.param([CAT_DASHES_FIRST, PRINTF_LABEL], id="after_a_harmless_op"),
+    ],
+)
+def test_an_undo_op_index_names_an_op_of_its_own_unit(tmp_path: Path, compat: list[dict[str, Any]]) -> None:
+    security_ops = [QUOTE_LABEL, SANITIZER_DIGITS]
+    doc = interleaved_doc(security_ops, compat)
+    evaluation = probe_evaluation(tmp_path, doc)
+    security, unit = evaluation.units
+    assert unit.kind == "compat" and unit.ops == (0, 2)
+    assert unit.result is not None and unit.result.mismatches
+    for found in unit.result.mismatches:
+        assert found.reason is MismatchReason.UNDOES_EARLIER_UNIT
+        assert found.op_index is not None and found.earlier_op_index is not None
+        assert doc["ops"][unit.ops[found.op_index]] == {**compat[found.op_index], "kind": "compat"}
+        assert doc["ops"][security.ops[found.earlier_op_index]] == {
+            **security_ops[found.earlier_op_index],
+            "kind": "security",
+        }
+        bodies = [PatchOp.model_validate(op).body for op in compat]
+        undone = PatchOp.model_validate(security_ops[found.earlier_op_index]).body
+        assert found.op_index == undoing_op(unit.input_tree, bodies, undone)
 
 
 # --- script guards ---
@@ -2044,7 +2186,11 @@ EVERY_RULE_BROKEN = (
     UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=0),
     UnitMismatch(MismatchReason.SELECTOR_COUNT_CHANGED, op_index=3, matched_before=1, matched_after=2),
     UnitMismatch(
-        MismatchReason.UNDOES_EARLIER_UNIT, classifications=("pre",), earlier_unit="compat", earlier_op_index=0
+        MismatchReason.UNDOES_EARLIER_UNIT,
+        op_index=5,
+        classifications=("pre",),
+        earlier_unit="compat",
+        earlier_op_index=0,
     ),
     UnitMismatch(MismatchReason.PARAMETER_MODEL_CHANGED),
 )
@@ -2102,6 +2248,7 @@ def test_a_mismatch_op_index_names_an_op_of_its_own_unit(
 def test_every_rule_op_index_names_an_op_of_its_own_unit(tmp_path: Path) -> None:
     """Every mismatch of a unit that breaks every rule: op_index names an op of that unit, earlier_op_index one of
     the earlier unit."""
+    undoing: dict[MismatchReason, dict[str, Any]] = {}
     doc = interleaved_doc([CAT_DASHES], BREAKS_EVERY_RULE)
     evaluation = probe_evaluation(tmp_path, doc)
     security, compat = evaluation.units
@@ -2113,8 +2260,9 @@ def test_every_rule_op_index_names_an_op_of_its_own_unit(tmp_path: Path) -> None
     file_ops: dict[MismatchReason, dict[str, Any]] = {}
     for found in compat.result.mismatches:
         if found.reason is MismatchReason.UNDOES_EARLIER_UNIT:
-            assert found.op_index is None and found.earlier_op_index is not None
+            assert found.op_index is not None and found.earlier_op_index is not None
             file_ops[found.reason] = doc["ops"][security.ops[found.earlier_op_index]]
+            undoing[found.reason] = doc["ops"][compat.ops[found.op_index]]
         elif found.op_index is not None:
             file_ops[found.reason] = doc["ops"][compat.ops[found.op_index]]
     assert file_ops == {
@@ -2122,6 +2270,7 @@ def test_every_rule_op_index_names_an_op_of_its_own_unit(tmp_path: Path) -> None
         MismatchReason.SELECTOR_COUNT_CHANGED: {**SANITIZER_GROWS[1], "kind": "compat"},
         MismatchReason.UNDOES_EARLIER_UNIT: {**CAT_DASHES, "kind": "security"},
     }
+    assert undoing == {MismatchReason.UNDOES_EARLIER_UNIT: {**BREAKS_EVERY_RULE[5], "kind": "compat"}}
 
 
 def test_an_undo_mismatch_names_the_classification_of_the_earlier_op() -> None:
