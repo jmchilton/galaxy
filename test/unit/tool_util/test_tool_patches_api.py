@@ -517,8 +517,8 @@ def with_check(**body: Any) -> dict[str, Any]:
     return security_doc(QUOTE_LABEL, checks=[{kind: {k: v for k, v in fields.items() if v is not None}}])
 
 
-# A problem is reported at the field it is about, however deep; a rule tying a model's fields together, or about a
-# model as a whole, at that model's location.
+# A problem is reported at the field it is about, however deep, and one of the file's own rules at the op or field it
+# is about; a rule tying a model's fields together, or about a model as a whole, at that model's location.
 NESTED_PROBLEMS = {
     "replace_text_path": (security_doc(text_op("a", "b", path="inputs/9x")), "ops[0].replace_text.path", "invalid"),
     "replace_text_equal": (security_doc(text_op("a", "a")), "ops[0].replace_text", "old and new are equal"),
@@ -610,7 +610,83 @@ NESTED_PROBLEMS = {
         "ops[0].add_element.position",
         NULL_MESSAGE,
     ),
-    "file_rule": (security_doc(QUOTE_LABEL, needed_from="26.1"), "", "needed_from is only for files with compat ops"),
+    "file_rule_needed_from": (
+        security_doc(QUOTE_LABEL, needed_from="26.1"),
+        "needed_from",
+        "needed_from is only for files with compat ops",
+    ),
+    "file_rule_op_needed_from": (
+        security_doc({**QUOTE_LABEL, "needed_from": "26.1"}),
+        "ops[0].needed_from",
+        "op 0: only compat ops have needed_from",
+    ),
+    "file_rule_compat_op_without_needed_from": (
+        compat_doc(QUOTE_LABEL, QUOTE_LABEL, needed_from=None),
+        "ops[0]",
+        "op 0: compat ops need needed_from",
+    ),
+    "file_rule_python2to3_op": (
+        python2to3_doc(text_op("a", "b", path="help")),
+        "ops[0]",
+        "op 0: python2to3 ops are replace_text",
+    ),
+    "file_rule_checks": (compat_doc(QUOTE_LABEL, checks=CHECKS), "checks", "checks are only for"),
+    "file_rule_reproducibility": (
+        security_doc(QUOTE_LABEL, reproducibility=None),
+        "reproducibility",
+        "reproducibility is required with ops",
+    ),
+    "file_rule_reproducibility_identical": (
+        compat_doc(QUOTE_LABEL, reproducibility="unusual_inputs"),
+        "reproducibility",
+        "compat ops must be reproducibility: identical",
+    ),
+    "file_rule_reproducibility_doc": (
+        security_doc(QUOTE_LABEL, reproducibility_doc=" "),
+        "reproducibility_doc",
+        "reproducibility_doc is required with ops",
+    ),
+    "file_rule_changes_requirements": (
+        security_doc(QUOTE_LABEL, changes_requirements=True),
+        "changes_requirements",
+        "changes_requirements must be False for these ops",
+    ),
+    "file_rule_advisory_kind": (
+        {**security_and_compat_doc([QUOTE_LABEL], [text_op("a", "b")]), "advisory": ADVISORY},
+        "advisory.kind",
+        "the advisory in a mixed file needs kind",
+    ),
+    # the rules on several of the file's fields stay at the file
+    "file_rule_ops_or_advisory": (
+        security_doc(ops=None, reproducibility=None, reproducibility_doc=None),
+        "",
+        "a patch file needs ops, an advisory or both",
+    ),
+    "file_rule_every_op_kind": (
+        security_doc(QUOTE_LABEL, kind="mixed", upstream=[{**UPSTREAM, "kind": "security"}]),
+        "",
+        "every op in a mixed file needs kind",
+    ),
+    "file_rule_two_kinds": (
+        security_doc({**QUOTE_LABEL, "kind": "security"}, kind="mixed", upstream=[{**UPSTREAM, "kind": "security"}]),
+        "",
+        "a mixed file needs ops of at least two kinds",
+    ),
+    "file_rule_op_kind": (
+        security_doc({**QUOTE_LABEL, "kind": "python2to3"}),
+        "",
+        "op kind must equal the file kind 'security'",
+    ),
+    "file_rule_advisory_only": (
+        security_doc(ops=None, advisory=ADVISORY),
+        "",
+        "an advisory-only file can't carry ['reproducibility', 'reproducibility_doc']",
+    ),
+    "file_rule_compat_requirements": (
+        {**security_and_compat_doc([QUOTE_LABEL], [REQUIREMENT_OP]), "reproducibility": "unusual_inputs"},
+        "",
+        "compat ops in a mixed file can't touch requirements",
+    ),
 }
 
 
@@ -679,11 +755,11 @@ def test_every_file_rule_broken_is_reported() -> None:
         changes_requirements=True,
     )
     assert problems_of(doc) == [
-        ("", "op 1: only compat ops have needed_from"),
-        ("", "needed_from is only for files with compat ops"),
-        ("", "reproducibility is required with ops"),
-        ("", "reproducibility_doc is required with ops"),
-        ("", "changes_requirements must be False for these ops"),
+        ("ops[1].needed_from", "op 1: only compat ops have needed_from"),
+        ("needed_from", "needed_from is only for files with compat ops"),
+        ("reproducibility", "reproducibility is required with ops"),
+        ("reproducibility_doc", "reproducibility_doc is required with ops"),
+        ("changes_requirements", "changes_requirements must be False for these ops"),
     ]
 
 
@@ -691,8 +767,8 @@ def test_ops_without_a_kind_in_a_mixed_file_stop_the_rules_reading_kinds() -> No
     doc = security_doc(QUOTE_LABEL, kind="mixed", advisory=ADVISORY, reproducibility=None)
     assert problems_of(doc) == [
         ("", "every op in a mixed file needs kind"),
-        ("", "the advisory in a mixed file needs kind"),
-        ("", "reproducibility is required with ops"),
+        ("advisory.kind", "the advisory in a mixed file needs kind"),
+        ("reproducibility", "reproducibility is required with ops"),
     ]
 
 
@@ -2673,7 +2749,7 @@ def test_evaluate_ops_and_evaluate_patch_file_share_one_unit_loop(
         return original(*args, **kwargs)
 
     monkeypatch.setattr(patch_database, "_unit_loop", counting)
-    doc = security_and_compat_doc([QUOTE_LABEL], [CAT_DASHES])
+    doc = security_and_compat_doc([QUOTE_LABEL], [text_op("a", "b")])
     probe_evaluation(tmp_path, doc)
     evaluate_file_ops(PatchFile.model_validate(doc), write_tool(tmp_path / "probe.xml").xml_tree)
     db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
