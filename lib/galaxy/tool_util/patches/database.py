@@ -92,6 +92,7 @@ from .model import (
     SECURITY,
     ToolPatchCollectionsSummary,
     ToolPatchInfo,
+    UpstreamInfo,
     Vulnerable,
 )
 
@@ -329,7 +330,9 @@ def _state(
 
 
 def _unit_fields(patch: PatchFile, kind: ChangeKind) -> dict[str, Any]:
-    upstream = [u for u in patch.upstream if patch.upstream_kind(u) == kind]
+    upstream = [
+        UpstreamInfo(**u.model_dump(exclude_unset=True)) for u in patch.upstream if patch.upstream_kind(u) == kind
+    ]
     if not patch.ops_of_kind(kind):
         return {"upstream": upstream}
     if not patch.policy_governs(kind):
