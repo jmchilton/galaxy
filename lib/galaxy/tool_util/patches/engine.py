@@ -384,8 +384,7 @@ class MismatchReason(_StrEnum):
     # the installed script the file's script_sha256 names can't be confirmed (every unit of the file mismatches)
     SCRIPT_GUARD = "script_guard"
     # once the unit applied, an op of an earlier unit of the file no longer reads as applied (its change was taken
-    # out or altered, or its new text was copied elsewhere), or its selector matches another number of elements than
-    # when that unit's change was first in the tool
+    # out or altered, or its new text was copied elsewhere); what the earlier op's selector matches may change
     UNDOES_EARLIER_UNIT = "undoes_earlier_unit"
 
 
@@ -406,9 +405,8 @@ class UnitMismatch:
     # op_does_not_apply: each op's classification on the unpatched tool, in the unit's order.
     # undoes_earlier_unit: each op of the earlier unit classified on the tree this unit would leave
     classifications: Tuple[Classification, ...] = ()
-    # selector_count_changed: the elements the op's selector matched before and after the unit applied.
-    # undoes_earlier_unit, when the earlier op still reads as applied: what its selector matched when the earlier
-    # unit's change was first in the tool, and on the tree this unit would leave
+    # selector_count_changed: the elements the op's selector matched before and after the unit applied; None for
+    # every other reason
     matched_before: Optional[int] = None
     matched_after: Optional[int] = None
     # undoes_earlier_unit: the earlier unit's name; in a patch file, its kind (python2to3, security or compat),
@@ -467,42 +465,34 @@ class EarlierUnit(NamedTuple):
 
     name: str
     bodies: Tuple[OpBody, ...]
-    # what each op's selector matched in the tree that first held the unit's change
-    counts: Tuple[int, ...]
-
-
-def earlier_unit(name: str, tree: ElementTree, bodies: Sequence[OpBody]) -> EarlierUnit:
-    """Record a unit whose change ``tree`` holds, for :func:`evaluate_unit` to check later units against."""
-    return EarlierUnit(name, tuple(bodies), tuple(selector_counts(tree.getroot(), bodies)))
 
 
 def _undone(root: etree._Element, earlier: Sequence[EarlierUnit]) -> Iterator[UnitMismatch]:
-    """The earlier ops whose change ``root`` no longer holds, in order: each must still classify as POST, and its
-    selector must match what it matched when its unit's change was first in the tree."""
+    """The earlier ops whose change ``root`` no longer holds, in order: each must still classify as POST.
+
+    How many elements an earlier op's selector matches may change: a later unit may add or remove elements the
+    selector also matches, as long as the earlier op still reads as applied.
+    """
     for unit in earlier:
         classes: Optional[Tuple[Classification, ...]] = None
         for i, body in enumerate(unit.bodies):
             classification = classify(root, body)
-            count = len(find(root, body.selector)) if classification == POST else None
-            if classification == POST and count == unit.counts[i]:
+            if classification == POST:
                 continue
             if classes is None:
                 classes = tuple(classify(root, b) for b in unit.bodies)
             yield UnitMismatch(
                 MismatchReason.UNDOES_EARLIER_UNIT,
                 classifications=classes,
-                matched_before=unit.counts[i] if count is not None else None,
-                matched_after=count,
                 earlier_unit=unit.name,
                 earlier_op_index=i,
             )
 
 
 def _undone_text(mismatch: UnitMismatch) -> str:
-    prefix = f"undoes the earlier {mismatch.earlier_unit} unit's op {mismatch.earlier_op_index}"
-    if mismatch.matched_after is None:
-        return f"{prefix}: {mismatch.classification}"
-    return f"{prefix}: selector matched {mismatch.matched_before} elements before and {mismatch.matched_after} after"
+    return (
+        f"undoes the earlier {mismatch.earlier_unit} unit's op {mismatch.earlier_op_index}: {mismatch.classification}"
+    )
 
 
 def evaluate_unit(
@@ -511,8 +501,7 @@ def evaluate_unit(
     """Evaluate one atomic unit of ops; the input tree is never mutated.
 
     ``earlier`` are the file's units whose change ``tree`` holds; a unit mismatches when, once applied, one of their
-    ops no longer classifies as POST or its selector matches a different number of elements than when its unit's
-    change was first in the tree.
+    ops no longer classifies as POST. How many elements their selectors match may change.
 
     The rules are checked in turn, and the first one broken decides the unit (its ``detail`` and ``mismatch``). With
     ``every_rule``, the rest are checked too and ``mismatches`` lists every rule broken: each op that isn't

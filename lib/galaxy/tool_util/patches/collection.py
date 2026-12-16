@@ -20,7 +20,6 @@ from typing import (
 
 import yaml
 from pydantic import (
-    BaseModel,
     ConfigDict,
     StrictInt,
     StrictStr,
@@ -38,6 +37,7 @@ from .model import (
     _StrEnum,
     CodeEntry,
     CodesFile,
+    FormatModel,
     PatchCheck,
     PatchFile,
     PatchProblem,
@@ -68,11 +68,11 @@ class CollectionError(Exception):
     """The collection can't be used at all."""
 
 
-class CollectionMetadata(BaseModel):
+class CollectionMetadata(FormatModel):
     model_config = ConfigDict(extra="ignore")
 
     name: StrictStr
-    version: str
+    version: str = ""
     format_version: StrictInt
 
 
@@ -395,8 +395,12 @@ class PatchCollection:
         if not isinstance(raw, dict) or raw.get("format_version") != FORMAT_VERSION:
             found = raw.get("format_version") if isinstance(raw, dict) else None
             raise CollectionError(f"unsupported format_version {found!r} (this Galaxy reads {FORMAT_VERSION})")
+        # a version is shown as written, any YAML scalar as its text; null fails like any other null
+        version = raw.get("version", "")
         try:
-            metadata = CollectionMetadata.model_validate({**raw, "version": str(raw.get("version", ""))})
+            metadata = CollectionMetadata.model_validate(
+                {**raw, "version": version if version is None else str(version)}
+            )
         except ValidationError as e:
             raise CollectionError(f"invalid collection.yml: {e}")
         self.name = metadata.name

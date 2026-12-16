@@ -50,7 +50,6 @@ from .collection import (
 from .engine import (
     ALREADY_APPLIED,
     APPLIED,
-    earlier_unit,
     EarlierUnit,
     evaluate_unit,
     MISMATCH,
@@ -489,11 +488,11 @@ def _unit_loop(
         held_back = demotion(unit) if result.state == APPLIED else None
         steps.append(_UnitStep(unit, UnitEvaluation(unit.kind, unit.indexes, result, patched), held_back))
         if result.state == ALREADY_APPLIED:
-            earlier.append(earlier_unit(unit.kind, patched, bodies))
+            earlier.append(EarlierUnit(unit.kind, tuple(bodies)))
         elif result.state == APPLIED and held_back is None:
             assert result.tree is not None
             patched = result.tree
-            earlier.append(earlier_unit(unit.kind, patched, bodies))
+            earlier.append(EarlierUnit(unit.kind, tuple(bodies)))
     return steps, patched
 
 
