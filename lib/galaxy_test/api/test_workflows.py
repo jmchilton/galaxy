@@ -11067,6 +11067,50 @@ test_data:
         assert set(invocation["steps"][1]["output_collections"]) == {"out_3"}
         self._assert_failed_on_output_not_found(invocation, "out_1")
 
+    @skip_without_tool("output_filter_with_input")
+    def test_map_over_output_filtered_on_runtime_parameter(self, history_id):
+        # produce_out_1 is set when the workflow runs, so the editor offers out_1, and the step
+        # creates it, of nulls if the value given drops it.
+        workflow_id = self._upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: list
+steps:
+  producer:
+    tool_id: output_filter_with_input
+    in:
+      input_1: input1
+    tool_state:
+      produce_out_1:
+        __class__: RuntimeValue
+  consumer:
+    tool_id: cat
+    in:
+      input1: producer/out_1
+""")
+        editor_workflow = self._download_workflow(workflow_id, style="editor")
+        producer = next(step for step in editor_workflow["steps"].values() if step["label"] == "producer")
+        assert [output["name"] for output in producer["outputs"]] == ["out_1", "out_3"]
+        hdca = self.dataset_collection_populator.create_list_in_history(
+            history_id, contents=["a", "b"], wait=True
+        ).json()["outputs"][0]
+        invocation_id = self.workflow_populator.invoke_workflow_and_assert_ok(
+            workflow_id,
+            history_id=history_id,
+            inputs={"input1": {"src": "hdca", "id": hdca["id"]}},
+            request={"parameters": dumps({"1": {"produce_out_1": False}}), "parameters_normalized": True},
+            inputs_by="name",
+        )
+        self.workflow_populator.wait_for_invocation_and_jobs(
+            history_id=history_id, workflow_id=workflow_id, invocation_id=invocation_id, assert_ok=False
+        )
+        invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
+        assert invocation["state"] in ("scheduled", "completed"), invocation
+        assert not invocation["messages"], invocation["messages"]
+        assert self._output_extensions(history_id, invocation, "out_1") == ["expression.json"] * 2
+
     @skip_without_tool("output_filter_on_converted_input_ext")
     def test_map_over_output_filtered_on_converted_input_ext(self, history_id):
         # The jobs get the tabular conversion of the fasta inputs, so they create out_tabular and not out_txt.
