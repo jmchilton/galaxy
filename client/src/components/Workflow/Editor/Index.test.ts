@@ -37,6 +37,7 @@ import ActivityBar from "@/components/ActivityBar/ActivityBar.vue";
 import GFormInput from "@/components/BaseComponents/Form/GFormInput.vue";
 import GAlert from "@/components/BaseComponents/GAlert.vue";
 import ChangesIndicator from "@/components/Common/ChangesIndicator.vue";
+import WorkflowPanel from "@/components/Panels/WorkflowPanel.vue";
 import NodeInspector from "@/components/Workflow/Editor/NodeInspector.vue";
 import ReadmeEditor from "@/components/Workflow/Editor/ReadmeEditor.vue";
 import WorkflowAttributes from "@/components/Workflow/Editor/WorkflowAttributes.vue";
@@ -965,6 +966,63 @@ describe("Index", () => {
 
                 expect(mockGetModule).toHaveBeenCalledTimes(1);
                 expect(mockGetModule.mock.lastCall?.[1]).toBe(target);
+            });
+
+            /** A source step and a connected target whose outputs depend on its connections, as the server sends them. */
+            function serverSteps(firstId: number) {
+                const step = {
+                    type: "tool",
+                    content_id: "cat1",
+                    tool_id: "cat1",
+                    tool_state: {},
+                    inputs: [],
+                    position: { left: 0, top: 0 },
+                    workflow_outputs: [],
+                };
+                return {
+                    [firstId]: {
+                        ...step,
+                        id: firstId,
+                        label: "source",
+                        input_connections: {},
+                        outputs: [{ name: "out_1" }],
+                    },
+                    [firstId + 1]: {
+                        ...step,
+                        id: firstId + 1,
+                        label: "target",
+                        config_form: toolForm,
+                        input_connections: { input_2: [{ id: firstId, output_name: "out_1" }] },
+                        outputs: connectedOutputs,
+                        outputs_depend_on_connections: true,
+                    },
+                };
+            }
+
+            it("doesn't refresh the steps of a refactored workflow, whose outputs the server computed", async () => {
+                const { wrapper } = await mountConnectable();
+                const workflow = { name: "refactored", annotation: "", tags: [], version: 2, comments: [] };
+
+                wrapper
+                    .findComponent(RefactorConfirmationModal)
+                    .vm.$emit("onRefactor", { workflow: { ...workflow, steps: serverSteps(0) } });
+                await flushPromises();
+
+                expect(stepStore.getStep(1)?.label).toBe("target");
+                expect(mockGetModule).not.toHaveBeenCalled();
+            });
+
+            it("doesn't refresh steps copied from another workflow, which keep their connections", async () => {
+                const { wrapper } = await mountConnectable();
+                mockLoadWorkflow.mockResolvedValue({ name: "copied", steps: serverSteps(0), comments: [], tags: [] });
+
+                wrapper.findComponent(activityBarStub).vm.setActiveSideBar("workflow-editor-workflows");
+                await nextTick();
+                wrapper.findComponent(WorkflowPanel).vm.$emit("insertWorkflowSteps", "other_workflow", 2);
+                await flushPromises();
+
+                expect(Object.values(stepStore.steps).filter((step) => step.label === "target")).toHaveLength(1);
+                expect(mockGetModule).not.toHaveBeenCalled();
             });
 
             it("refreshes again if the step changes while its outputs are computed", async () => {

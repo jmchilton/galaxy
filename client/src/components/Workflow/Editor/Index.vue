@@ -426,12 +426,11 @@ onUnmounted(async () => {
 });
 
 const stepActions = useStepActions(stepStore, undoRedoStore, stateStore, connectionStore);
-const { setFormData: onSetData, discardPendingFormData } = useStepModuleBuilds(
-    stepStore,
-    stateStore,
-    stepActions,
-    loadingWorkflow,
-);
+const {
+    setFormData: onSetData,
+    discardPendingFormData,
+    withoutOutputRefreshes,
+} = useStepModuleBuilds(stepStore, stateStore, stepActions, loadingWorkflow);
 
 /** Workflow data object that is used for saving and creating workflows.
  * It is a computed property that returns an object with the current values of the workflow properties. */
@@ -680,8 +679,10 @@ async function onRefactor(response: { workflow: any }) {
     const before = { ...cloneRaw(workflowData.value), version: undefined };
     const after = cloneRaw(response.workflow);
 
-    await resetStores({ keepUndoHistory: true });
-    await fromSimple(id.value, response.workflow);
+    await withoutOutputRefreshes(async () => {
+        await resetStores({ keepUndoHistory: true });
+        await fromSimple(id.value, response.workflow);
+    });
     await loadEditorData(response.workflow);
 
     // Adjust for coordinate shifts so nodes appear in the same position
@@ -779,7 +780,8 @@ async function copyIntoWorkflow(workflowId: string) {
     try {
         const data = await getWorkflowFull(workflowId);
         const action = new CopyIntoWorkflowAction(id.value, data, defaultPosition(graphOffset.value, transform.value));
-        undoRedoStore.applyAction(action);
+        // The copied steps keep their connections to each other, with which the server computed their outputs.
+        await withoutOutputRefreshes(() => undoRedoStore.applyAction(action));
         // Determine if any parameters were 'upgraded' and provide message
         const insertedStateMessagesGotten = getStateUpgradeMessages(data);
         insertedStateMessages.value = insertedStateMessagesGotten;

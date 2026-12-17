@@ -1,4 +1,4 @@
-import { computed, type Ref, watch } from "vue";
+import { computed, nextTick, type Ref, watch } from "vue";
 
 import type { useStepActions } from "@/components/Workflow/Editor/Actions/stepActions";
 import {
@@ -29,6 +29,8 @@ export function useStepModuleBuilds(
     const queue = new LastQueue();
     /** Each step's latest tool form values, until a build_module request takes them. */
     const pendingFormData = new Map<number, object>();
+    /** While positive, the watcher below doesn't refresh steps, see withoutOutputRefreshes. */
+    let suspendedOutputRefreshes = 0;
 
     /** Rebuilds a step's module from the tool form values `formData`. */
     function setFormData(stepId: number, formData: object) {
@@ -39,6 +41,21 @@ export function useStepModuleBuilds(
     /** Forgets the form values not sent yet, e.g. when the editor loads another workflow. */
     function discardPendingFormData() {
         pendingFormData.clear();
+    }
+
+    /**
+     * Runs `load`, which loads steps whose outputs the server computed with the connections they
+     * are loaded with, so that the watcher below doesn't refresh them, one request per step.
+     */
+    async function withoutOutputRefreshes(load: () => unknown) {
+        suspendedOutputRefreshes += 1;
+        try {
+            await load();
+            // Let the watcher see the loaded steps.
+            await nextTick();
+        } finally {
+            suspendedOutputRefreshes -= 1;
+        }
     }
 
     function buildStepModule(stepId: number) {
@@ -111,7 +128,7 @@ export function useStepModuleBuilds(
     // panel is added before its module says whether its outputs depend on its connections, and the
     // module computes them without connections.
     watch(refreshableStepsConnectedInputs, (current, previous) => {
-        if (loadingWorkflow.value) {
+        if (loadingWorkflow.value || suspendedOutputRefreshes > 0) {
             return;
         }
         const before: Record<string, string | null> = JSON.parse(previous);
@@ -126,5 +143,5 @@ export function useStepModuleBuilds(
         });
     });
 
-    return { setFormData, discardPendingFormData };
+    return { setFormData, discardPendingFormData, withoutOutputRefreshes };
 }
