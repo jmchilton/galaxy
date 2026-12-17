@@ -203,6 +203,91 @@ steps:
 """
 
 
+# Steps of output_filter_on_input_ext, whose outputs are filtered on the datatype of input_1,
+# connected to outputs of fixed_format_outputs with a declared format or not.
+WORKFLOW_FILTER_ON_UPSTREAM_EXT = """
+class: GalaxyWorkflow
+inputs:
+  input1: data
+steps:
+  fixed:
+    tool_id: fixed_format_outputs
+    in:
+      input1: input1
+  on_tabular:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: fixed/out_tabular
+  on_txt:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: fixed/out_txt
+  on_input_format:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: fixed/out_input_format
+  on_workflow_input:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: input1
+  on_converted_txt:
+    tool_id: output_filter_on_converted_input_ext
+    in:
+      input_1: fixed/out_txt
+  on_filtered_output:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: on_tabular/out_tabular
+  fixed_changed:
+    tool_id: fixed_format_outputs
+    in:
+      input1: input1
+    out:
+      out_tabular:
+        change_datatype: txt
+  on_changed_datatype:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: fixed_changed/out_tabular
+"""
+
+# output_filter_on_input_ext mapped over outputs of fixed_format_outputs, with a declared format or not.
+WORKFLOW_MAP_OVER_FILTER_ON_UPSTREAM_EXT = """
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: list
+steps:
+  fixed:
+    tool_id: fixed_format_outputs
+    in:
+      input1: input1
+  on_tabular:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: fixed/out_tabular
+  on_input_format:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: fixed/out_input_format
+  consumer:
+    tool_id: cat
+    in:
+      input1: on_tabular/out_tabular
+test_data:
+  input1:
+    collection_type: list
+    elements:
+      - identifier: A
+        content: "a"
+        ext: txt
+      - identifier: B
+        content: "b"
+        ext: txt
+"""
+
+
 WORKFLOW_OUTPUT_FILTER_SELECT_SINGLE_VALUE = """
 class: GalaxyWorkflow
 steps:
@@ -3096,6 +3181,28 @@ steps:
 """)
         # repeat_cond_output's filter reads the connected selector, so it depends on runtime.
         assert self._editor_step_output_names(workflow_id, "producer") == ["repeat_cond_output"]
+
+    @skip_without_tool("fixed_format_outputs")
+    @skip_without_tool("output_filter_on_input_ext")
+    @skip_without_tool("output_filter_on_converted_input_ext")
+    def test_export_editor_outputs_filtered_on_upstream_ext(self):
+        workflow_id = self._upload_yaml_workflow(WORKFLOW_FILTER_ON_UPSTREAM_EXT)
+        downloaded_workflow = self._download_workflow(workflow_id, style="editor")
+        outputs_by_label = {
+            step["label"]: [output["name"] for output in step["outputs"]]
+            for step in downloaded_workflow["steps"].values()
+            if step["label"] and step["label"].startswith("on_")
+        }
+        # The filters read the datatype of a connected dataset, so they depend on runtime.
+        assert outputs_by_label == {
+            "on_tabular": ["out_tabular", "out_txt"],
+            "on_txt": ["out_tabular", "out_txt"],
+            "on_input_format": ["out_tabular", "out_txt"],
+            "on_workflow_input": ["out_tabular", "out_txt"],
+            "on_converted_txt": ["out_tabular", "out_txt"],
+            "on_filtered_output": ["out_tabular", "out_txt"],
+            "on_changed_datatype": ["out_tabular", "out_txt"],
+        }
 
     @skip_without_tool("output_filter_exception_1")
     def test_export_editor_filtered_outputs_exception_handling(self):
@@ -11228,6 +11335,129 @@ steps:
         # The filter reads a connected value, so the step creates out_1 whatever the first element says.
         invocation = self._run_filter_on_connected_parameter(history_id, [False, True])
         self._assert_out_1_extensions(history_id, invocation, ["expression.json", "txt"])
+
+    @skip_without_tool("fixed_format_outputs")
+    @skip_without_tool("output_filter_on_input_ext")
+    def test_map_over_output_filtered_on_upstream_ext(self, history_id):
+        workflow = self._upload_yaml_workflow(WORKFLOW_MAP_OVER_FILTER_ON_UPSTREAM_EXT)
+        editor_workflow = self._download_workflow(workflow, style="editor")
+        editor_outputs = {
+            step["label"]: [output["name"] for output in step["outputs"]]
+            for step in editor_workflow["steps"].values()
+            if step["label"] in ("on_tabular", "on_input_format")
+        }
+        summary = self._run_workflow(
+            WORKFLOW_MAP_OVER_FILTER_ON_UPSTREAM_EXT, history_id=history_id, assert_ok=False, wait=True
+        )
+        invocation = self.workflow_populator.get_invocation(summary.invocation_id, step_details=True)
+        assert invocation["state"] in ("scheduled", "completed"), invocation
+        assert not invocation["messages"], invocation["messages"]
+        on_tabular, on_input_format = invocation["steps"][2], invocation["steps"][3]
+        # The step creates the collections of the outputs the editor offers.
+        assert sorted(on_tabular["output_collections"]) == editor_outputs["on_tabular"]
+        assert sorted(on_input_format["output_collections"]) == editor_outputs["on_input_format"]
+
+        def extensions(step: dict, output_name: str) -> list[str]:
+            hdca = self.dataset_populator.get_history_collection_details(
+                history_id, content_id=step["output_collections"][output_name]["id"], assert_ok=False
+            )
+            return [element["object"]["file_ext"] for element in hdca["elements"]]
+
+        # The filters read the datatype of a connected dataset, so they depend on runtime: the
+        # step creates both collections, and the jobs fill the elements they drop with nulls.
+        assert editor_outputs["on_tabular"] == ["out_tabular", "out_txt"]
+        assert extensions(on_tabular, "out_tabular") == ["tabular"] * 2
+        assert extensions(on_tabular, "out_txt") == ["expression.json"] * 2
+        assert editor_outputs["on_input_format"] == ["out_tabular", "out_txt"]
+        assert extensions(on_input_format, "out_tabular") == ["expression.json"] * 2
+        assert extensions(on_input_format, "out_txt") == ["txt"] * 2
+        assert len(invocation["steps"][4]["jobs"]) == 2
+
+    @skip_without_tool("fixed_format_outputs")
+    @skip_without_tool("output_filter_on_input_ext")
+    def test_map_over_output_filtered_on_upstream_ext_that_differs(self, history_id):
+        # A cached job copies the datatype its outputs have now, not the declared format.
+        hdca_id = self.dataset_collection_populator.create_list_in_history(
+            history_id, contents=["a", "b"], wait=True
+        ).json()["outputs"][0]["id"]
+        inputs = {"input1": {"src": "hdca", "id": hdca_id}}
+        fixed_workflow_id = self._upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: list
+steps:
+  fixed:
+    tool_id: fixed_format_outputs
+    in:
+      input1: input1
+""")
+        invocation_id = self.workflow_populator.invoke_workflow_and_assert_ok(
+            fixed_workflow_id, history_id=history_id, inputs=inputs, inputs_by="name"
+        )
+        self.workflow_populator.wait_for_invocation_and_jobs(
+            history_id=history_id, workflow_id=fixed_workflow_id, invocation_id=invocation_id
+        )
+        invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
+        out_tabular = self.dataset_populator.get_history_collection_details(
+            history_id, content_id=invocation["steps"][1]["output_collections"]["out_tabular"]["id"]
+        )
+        for element in out_tabular["elements"]:
+            update_response = self._put(
+                f"histories/{history_id}/contents/{element['object']['id']}", {"datatype": "txt"}, json=True
+            )
+            self._assert_status_code_is_ok(update_response)
+        self.dataset_populator.wait_for_history(history_id)
+
+        workflow_id = self._upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: list
+steps:
+  fixed:
+    tool_id: fixed_format_outputs
+    in:
+      input1: input1
+  on_tabular:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: fixed/out_tabular
+""")
+        invocation_id = self.workflow_populator.invoke_workflow_and_assert_ok(
+            workflow_id, history_id=history_id, inputs=inputs, request={"use_cached_job": True}, inputs_by="name"
+        )
+        self.workflow_populator.wait_for_invocation_and_jobs(
+            history_id=history_id, workflow_id=workflow_id, invocation_id=invocation_id, assert_ok=False
+        )
+        invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
+        assert invocation["state"] in ("scheduled", "completed"), invocation
+        assert not invocation["messages"], invocation["messages"]
+        fixed, on_tabular = invocation["steps"][1], invocation["steps"][2]
+        fixed_jobs = [self.dataset_populator.get_job_details(job["id"], full=True).json() for job in fixed["jobs"]]
+        assert all(job["copied_from_job_id"] for job in fixed_jobs)
+        cached_out_tabular = self.dataset_populator.get_history_collection_details(
+            history_id, content_id=fixed["output_collections"]["out_tabular"]["id"]
+        )
+        assert [element["object"]["file_ext"] for element in cached_out_tabular["elements"]] == ["txt"] * 2
+
+        def extensions(output_name: str) -> list[str]:
+            hdca = self.dataset_populator.get_history_collection_details(
+                history_id, content_id=on_tabular["output_collections"][output_name]["id"], assert_ok=False
+            )
+            return [element["object"]["file_ext"] for element in hdca["elements"]]
+
+        on_tabular_jobs = [
+            self.dataset_populator.get_job_details(job["id"], full=True).json() for job in on_tabular["jobs"]
+        ]
+        assert all(job["state"] == "ok" for job in on_tabular_jobs), on_tabular_jobs
+        # The filters read the datatype of a connected dataset, so they depend on runtime: the
+        # step creates both collections, and each job decides on the datatype its input has.
+        assert sorted(on_tabular["output_collections"]) == ["out_tabular", "out_txt"]
+        assert extensions("out_tabular") == ["expression.json"] * 2
+        assert extensions("out_txt") == ["txt"] * 2
 
     @skip_without_tool("output_filter_on_input_ext")
     def test_delayed_map_over_keeps_output_filtered_on_unresolved_input_ext(self, test_http_server):

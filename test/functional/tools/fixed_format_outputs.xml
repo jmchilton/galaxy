@@ -1,0 +1,19 @@
+<tool id="fixed_format_outputs" name="fixed_format_outputs" version="1.0.0">
+    <!-- Copies its input to outputs with a declared format, and to one whose format follows the input,
+         for tools downstream whose output filters read the datatype of their input. -->
+    <command><![CDATA[
+cp '$input1' '$out_tabular' &&
+cp '$input1' '$out_txt' &&
+cp '$input1' '$out_input_format'
+    ]]></command>
+    <inputs>
+        <param name="input1" type="data" format="txt" />
+    </inputs>
+    <outputs>
+        <data name="out_tabular" format="tabular" />
+        <data name="out_txt" format="txt" />
+        <data name="out_input_format" format_source="input1" />
+    </outputs>
+    <tests>
+    </tests>
+</tool>
