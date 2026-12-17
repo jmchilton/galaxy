@@ -11,7 +11,10 @@ from lxml import etree
 SINGLETON_TAGS = frozenset(
     {"configfiles", "command", "inputs", "outputs", "tests", "requirements", "stdio", "help", "sanitizer", "valid"}
 )
-REQUIREMENT_TAGS = frozenset({"requirements", "requirement", "container"})
+# Dependencies: the packages and containers a tool runs with. Galaxy reads them from the root's ``requirements``
+# element, as its ``requirement`` and ``container`` children. The ``resource`` and ``credentials`` children it also
+# reads there are outside this definition.
+DEPENDENCY_TAGS = frozenset({"requirements", "requirement", "container"})
 ROOT_PATHS = (".", "")
 
 _FRAGMENT_PARSER = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
@@ -295,20 +298,20 @@ def targets_root_identity(path: str) -> bool:
 
 
 # What a selector's steps select, besides a tag name: the tool root, any element, or elements that can't be
-# requirement elements (below the root's children, and not children of a requirements element).
+# dependency elements (below the root's children, and not children of a ``requirements`` element).
 _ROOT = "."
 _ANY = "*"
-_NOT_REQUIREMENTS = "/"
+_NOT_DEPENDENCIES = "/"
 
 
 def _below(selected: str) -> str:
     """What a ``*`` step selects below the elements ``selected`` stands for (children or, after ``//``, descendants)."""
     if selected in (_ROOT, _ANY, "requirements"):
         return _ANY
-    return _NOT_REQUIREMENTS
+    return _NOT_DEPENDENCIES
 
 
-def selector_reaches_requirements(path: str) -> bool:
+def selector_reaches_dependencies(path: str) -> bool:
     """Whether ``path`` can select a ``requirements``, ``requirement`` or ``container`` element by its tag, or where
     Galaxy reads requirements.
 
@@ -320,13 +323,13 @@ def selector_reaches_requirements(path: str) -> bool:
     answer errs towards True. False otherwise, and False promises no more than that: ``inputs/*`` reads False though
     it selects a ``container`` placed under ``inputs`` (which Galaxy doesn't read as a requirement), and
     ``requirements/resource`` and ``requirements/credentials`` read False though Galaxy reads those elements too.
-    :func:`op_touches_requirements` reads an op's selector with it, for the ``tool_patch_requirement_changes`` option
-    and the rule on a file's ``changes_requirements``.
+    :func:`op_touches_dependencies` reads an op's selector with it, for the ``tool_patch_dependency_changes`` option
+    and the rule on a file's ``changes_dependencies``.
 
     Read from the selector's steps as lxml's ElementPath reads them. A predicate only filters its step, so what it
     tests doesn't count: ``inputs/param[@name='container_type']`` and ``inputs/param[requirement]`` can't select one.
     A step naming one of the three tags counts wherever it is (``requirements/requirement``, ``.//container``). Galaxy
-    reads a tool's requirements from the root's ``requirements`` child and its children, so ``*`` counts where it can
+    reads a tool's dependencies from the root's ``requirements`` child and its children, so ``*`` counts where it can
     land there (``*``, ``//*``, ``*/*``, ``requirements/*``, ``./``) and not below another element (``inputs/*``,
     ``inputs//*``). ``..`` selects what the step before the one it undoes selected (``inputs/param/..`` reads as
     ``inputs``); it counts when it undoes a step after ``//`` or goes above the root (``.//param/..``, ``..``). The
@@ -378,8 +381,8 @@ def selector_reaches_requirements(path: str) -> bool:
         else:
             return True
     selected = steps[-1][0]
-    return selected == _ANY or selected in REQUIREMENT_TAGS
+    return selected == _ANY or selected in DEPENDENCY_TAGS
 
 
-def fragment_touches_requirements(text: str) -> bool:
-    return any(isinstance(e.tag, str) and e.tag in REQUIREMENT_TAGS for e in parse_fragment(text).iter())
+def fragment_touches_dependencies(text: str) -> bool:
+    return any(isinstance(e.tag, str) and e.tag in DEPENDENCY_TAGS for e in parse_fragment(text).iter())
