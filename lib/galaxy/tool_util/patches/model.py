@@ -1,7 +1,7 @@
 """Pydantic models for tool patch files and the runtime patch state.
 
 Galaxy reads strictly what it acts on: the ops, the checks, the file's kind, the fields that gate the ops
-(``needed_from``, ``reproducibility``, ``reproducibility_doc``, ``changes_requirements``, ``script_sha256``), the
+(``needed_from``, ``reproducibility``, ``reproducibility_doc``, ``changes_dependencies``, ``script_sha256``), the
 advisory and the rules tying them together. The rest of a file, and ``codes.yml``, is metadata: a key this Galaxy
 doesn't know is ignored, an unknown value of a metadata enum is read as a fallback that tells the admin no less, and
 metadata that fails validation (an ``upstream`` or ``galaxy_change`` entry, a ``reproducibility_reason``,
@@ -63,14 +63,14 @@ from .xmlutil import (
     canon_fragment,
     fragment_has_doctype,
     fragment_has_entity_reference,
-    fragment_touches_requirements,
+    fragment_touches_dependencies,
     invalid_selector_attributes,
     invalid_selector_tags,
     parse_fragment,
     selector_has_brace_outside_quotes,
     selector_has_whitespace_outside_quotes,
     selector_is_valid,
-    selector_reaches_requirements,
+    selector_reaches_dependencies,
     selector_uses_not_equal,
     selects_root,
     targets_root_identity,
@@ -158,7 +158,7 @@ _OPS_ONLY_FIELDS = frozenset(
         "reproducibility",
         "reproducibility_doc",
         "reproducibility_reason",
-        "changes_requirements",
+        "changes_dependencies",
         "fixes",
         "script_sha256",
     }
@@ -619,13 +619,13 @@ _OP_TYPES: Dict[type, str] = {
 }
 
 
-def op_touches_requirements(body: OpBody) -> bool:
+def op_touches_dependencies(body: OpBody) -> bool:
     """Whether an op can change a tool's ``requirements``, ``requirement`` or ``container`` elements, read from the op
     alone: no tool is needed.
 
     ``body`` is an op's body (``PatchOp.body``: a ``ReplaceText``, ``ReplaceElement``, ``AddElement`` or
     ``RemoveElement``). True when its selector (``path``, or ``parent`` for add_element) can select a
-    ``requirements``, ``requirement`` or ``container`` element (:func:`selector_reaches_requirements`), or when one of
+    ``requirements``, ``requirement`` or ``container`` element (:func:`selector_reaches_dependencies`), or when one of
     its XML fragments (``old``, ``new``) holds one of those elements at any depth. False when neither does: the op
     can't select, add or remove a ``requirements``, ``requirement`` or ``container`` element where Galaxy reads
     requirements (the root's ``requirements`` child and that element's children), so it can't change one. Only those
@@ -634,17 +634,17 @@ def op_touches_requirements(body: OpBody) -> bool:
     replace_text op has no fragments, so only its selector counts. Where the selector is ambiguous the answer errs
     towards True, so True doesn't mean the op changes a given tool's requirements.
 
-    Galaxy's ``tool_patch_requirement_changes`` option acts on it. When a site sets it to false, a unit whose ops the
-    file's ``changes_requirements`` describes (``PatchFile.policy_governs``), in a file saying ``changes_requirements:
+    Galaxy's ``tool_patch_dependency_changes`` option acts on it. When a site sets it to false, a unit whose ops the
+    file's ``changes_dependencies`` describes (``PatchFile.policy_governs``), in a file saying ``changes_dependencies:
     true``, with an op this reads True for, isn't applied, and the tool gets the generated advisory
-    ``requirement_changes_disabled``. Only a unit that would otherwise apply is held back, and the site's
+    ``dependency_changes_disabled``. Only a unit that would otherwise apply is held back, and the site's
     ``tool_patch_reproducibility`` cap is checked first: a unit whose file's ``reproducibility`` is above it gets
-    ``reproducibility_above_cap`` instead. Validation reads it too: a file's ``changes_requirements`` must equal
+    ``reproducibility_above_cap`` instead. Validation reads it too: a file's ``changes_dependencies`` must equal
     whether any of those ops (``PatchFile.policy_ops``) reads True, and a mixed file's compat ops may not.
     """
-    if selector_reaches_requirements(body.selector):
+    if selector_reaches_dependencies(body.selector):
         return True
-    return any(fragment_touches_requirements(f) for f in body.fragments)
+    return any(fragment_touches_dependencies(f) for f in body.fragments)
 
 
 class UpstreamRef(_MetadataModel):
@@ -828,7 +828,7 @@ class PatchFile(_MetadataFile):
     reproducibility: Optional[ReproducibilityLevel] = None
     reproducibility_doc: Optional[StrictStr] = None
     reproducibility_reason: Optional[StrictStr] = None
-    changes_requirements: StrictBool = False
+    changes_dependencies: StrictBool = False
     fixes: Any = None
     # the installed script the ops are written for; a missing or different script makes every unit a mismatch
     script_sha256: Optional[ScriptGuard] = None
@@ -885,7 +885,7 @@ class PatchFile(_MetadataFile):
         return [op for op in self.ops or [] if self.op_kind(op) == kind]
 
     def policy_governs(self, kind: ChangeKind) -> bool:
-        """True when reproducibility and changes_requirements describe ops of this kind.
+        """True when reproducibility and changes_dependencies describe ops of this kind.
 
         In a mixed file they describe the security ops; compat and python2to3 ops are identical. A mixed file
         without security ops is identical throughout.
@@ -895,7 +895,7 @@ class PatchFile(_MetadataFile):
         return kind == SECURITY or not self.ops_of_kind(SECURITY)
 
     def policy_ops(self) -> List[PatchOp]:
-        """Ops that reproducibility and changes_requirements describe."""
+        """Ops that reproducibility and changes_dependencies describe."""
         return [op for op in self.ops or [] if self.policy_governs(self.op_kind(op))]
 
     @model_validator(mode="after")
@@ -979,11 +979,11 @@ class PatchFile(_MetadataFile):
         if self.reproducibility is not None and not self.ops_of_kind(SECURITY) and self.reproducibility != "identical":
             what = "a mixed file without security ops" if self.kind == "mixed" else f"{self.kind} ops"
             problems.append((("reproducibility",), f"{what} must be reproducibility: identical"))
-        if self.kind == "mixed" and any(op_touches_requirements(op.body) for op in self.ops_of_kind(COMPAT)):
-            problems.append(((), "compat ops in a mixed file can't touch requirements"))
-        touches = any(op_touches_requirements(op.body) for op in self.policy_ops())
-        if touches != self.changes_requirements:
-            problems.append((("changes_requirements",), f"changes_requirements must be {touches} for these ops"))
+        if self.kind == "mixed" and any(op_touches_dependencies(op.body) for op in self.ops_of_kind(COMPAT)):
+            problems.append(((), "compat ops in a mixed file can't touch dependencies"))
+        touches = any(op_touches_dependencies(op.body) for op in self.policy_ops())
+        if touches != self.changes_dependencies:
+            problems.append((("changes_dependencies",), f"changes_dependencies must be {touches} for these ops"))
         return problems
 
 
@@ -1038,7 +1038,7 @@ class PatchProblem:
     deep (``ops[0].replace_text.path``, ``checks[1].present.within``, ``advisory.expanded_sha256``), and for one of
     the file's own rules the op or field it is about (``ops[1].needed_from`` for ``op 1: only compat ops have
     needed_from``, ``ops[1]`` for ``op 1: compat ops need needed_from ...``, ``reproducibility``,
-    ``changes_requirements``, ``advisory.kind``); the model for a rule on several of its fields or on the model as a
+    ``changes_dependencies``, ``advisory.kind``); the model for a rule on several of its fields or on the model as a
     whole (``ops[0].replace_text`` for ``old and new are equal``, ``checks[1]`` for a check without a body); and ''
     for the file as a whole: a YAML error, or a rule on several of its fields (``a mixed file needs ops of at least
     two kinds``). ``message`` is the text Galaxy's load-time validation gives. Load logs the first problem of each
@@ -1194,7 +1194,7 @@ class PatchState(BaseModel):
     upstream: List[UpstreamInfo] = Field(default_factory=list)
     reproducibility: Optional[ReproducibilityLevel] = None
     reproducibility_doc: Optional[str] = None
-    changes_requirements: bool = False
+    changes_dependencies: bool = False
     advisory: Optional[AdvisoryInfo] = None
     detail: Optional[str] = None
     # later collections with a file for this key, in order, ignored for the tool
@@ -1223,7 +1223,7 @@ class PatchPolicy(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     reproducibility: ReproducibilityLevel = "ordinary_inputs"
-    requirement_changes: bool = True
+    dependency_changes: bool = True
 
 
 class CollectionSummary(BaseModel):

@@ -59,7 +59,7 @@ from galaxy.tool_util.patches import (
     NULL_MESSAGE,
     NULL_REQUIRED_MESSAGE,
     NULL_VALUE,
-    op_touches_requirements,
+    op_touches_dependencies,
     OpApplication,
     OpsApplication,
     OpsEvaluation,
@@ -77,7 +77,7 @@ from galaxy.tool_util.patches import (
     ScriptGuardOutcome,
     ScriptGuardResult,
     selector_problems,
-    selector_reaches_requirements,
+    selector_reaches_dependencies,
     SkippedPath,
     ToolPatchDatabase,
     UnitEvaluation,
@@ -343,12 +343,12 @@ def test_the_requirement_checks_are_exported() -> None:
         xmlutil,
     )
 
-    assert {"op_touches_requirements", "selector_reaches_requirements"} <= set(patches.__all__)
-    assert op_touches_requirements is model.op_touches_requirements
-    assert selector_reaches_requirements is xmlutil.selector_reaches_requirements
+    assert {"op_touches_dependencies", "selector_reaches_dependencies"} <= set(patches.__all__)
+    assert op_touches_dependencies is model.op_touches_dependencies
+    assert selector_reaches_dependencies is xmlutil.selector_reaches_dependencies
 
 
-# (op, what op_touches_requirements says, what selector_reaches_requirements says of its selector)
+# (op, what op_touches_dependencies says, what selector_reaches_dependencies says of its selector)
 @pytest.mark.parametrize(
     "op,touches,reaches",
     [
@@ -378,15 +378,15 @@ def test_op_touches_requirements_reads_the_selector_and_fragments(
     op: Dict[str, Any], touches: bool, reaches: bool
 ) -> None:
     body = PatchOp.model_validate(op).body
-    assert op_touches_requirements(body) is touches
-    assert selector_reaches_requirements(body.selector) is reaches
+    assert op_touches_dependencies(body) is touches
+    assert selector_reaches_dependencies(body.selector) is reaches
 
 
 # The requirement policy holds back only a unit that would apply, after the reproducibility cap.
 @pytest.mark.parametrize(
     "tool_text,reproducibility,state,code",
     [
-        pytest.param(REQUIREMENT_TOOL, "ordinary_inputs", "advisory", "requirement_changes_disabled", id="held_back"),
+        pytest.param(REQUIREMENT_TOOL, "ordinary_inputs", "advisory", "dependency_changes_disabled", id="held_back"),
         pytest.param(REQUIREMENT_TOOL, "rejects_inputs", "advisory", "reproducibility_above_cap", id="cap_first"),
         pytest.param(
             REQUIREMENT_TOOL.replace('version="1.0"', 'version="1.1"'),
@@ -401,9 +401,9 @@ def test_the_requirement_policy_after_the_reproducibility_cap(
     tmp_path: Path, tool_text: str, reproducibility: str, state: str, code: Optional[str]
 ) -> None:
     tool = write_tool(tmp_path / "req.xml", tool_text)
-    doc = security_doc(REQUIREMENT_OP, reproducibility="ordinary_inputs", changes_requirements=True)
+    doc = security_doc(REQUIREMENT_OP, reproducibility="ordinary_inputs", changes_dependencies=True)
     root = write_collection(tmp_path / "c", {LOCAL_PROBE: doc})
-    db = load_db(root, reproducibility=reproducibility, requirement_changes=False)
+    db = load_db(root, reproducibility=reproducibility, dependency_changes=False)
     (read,) = patch_states(db.apply_patches(tool))
     assert (read.state, read.advisory.code if read.advisory else None) == (state, code)
 
@@ -733,9 +733,9 @@ NESTED_PROBLEMS = {
         "reproducibility_doc is required with ops",
     ),
     "file_rule_changes_requirements": (
-        security_doc(QUOTE_LABEL, changes_requirements=True),
-        "changes_requirements",
-        "changes_requirements must be False for these ops",
+        security_doc(QUOTE_LABEL, changes_dependencies=True),
+        "changes_dependencies",
+        "changes_dependencies must be False for these ops",
     ),
     "file_rule_advisory_kind": (
         {**security_and_compat_doc([QUOTE_LABEL], [text_op("a", "b")]), "advisory": ADVISORY},
@@ -771,7 +771,7 @@ NESTED_PROBLEMS = {
     "file_rule_compat_requirements": (
         {**security_and_compat_doc([QUOTE_LABEL], [REQUIREMENT_OP]), "reproducibility": "unusual_inputs"},
         "",
-        "compat ops in a mixed file can't touch requirements",
+        "compat ops in a mixed file can't touch dependencies",
     ),
 }
 
@@ -990,14 +990,14 @@ def test_every_file_rule_broken_is_reported() -> None:
         reproducibility=None,
         reproducibility_doc=" ",
         needed_from="26.1",
-        changes_requirements=True,
+        changes_dependencies=True,
     )
     assert problems_of(doc) == [
         ("ops[1].needed_from", "op 1: only compat ops have needed_from"),
         ("needed_from", "needed_from is only for files with compat ops"),
         ("reproducibility", "reproducibility is required with ops"),
         ("reproducibility_doc", "reproducibility_doc is required with ops"),
-        ("changes_requirements", "changes_requirements must be False for these ops"),
+        ("changes_dependencies", "changes_dependencies must be False for these ops"),
     ]
 
 
@@ -2477,9 +2477,9 @@ def test_an_unknown_script_guard_still_mismatches_at_load(tmp_path: Path) -> Non
 EVALUATION_CONFIGS = {
     "default": {},
     "identical_cap": {"reproducibility": "identical"},
-    "no_requirement_changes": {"reproducibility": "rejects_inputs", "requirement_changes": False},
+    "no_requirement_changes": {"reproducibility": "rejects_inputs", "dependency_changes": False},
     "series_26_0": {"galaxy_series": "26.0"},
-    "series_26_1": {"galaxy_series": "26.1", "requirement_changes": False},
+    "series_26_1": {"galaxy_series": "26.1", "dependency_changes": False},
 }
 
 
@@ -2577,7 +2577,7 @@ EVALUATED_FILES = {
         security_doc(QUOTE_LABEL, script_sha256={**SCRIPT_GUARD, "sha256": FIXED_SHA256}),
         PROBE_TOOL,
     ),
-    "requirements": (security_doc(REQUIREMENT_OP, changes_requirements=True), REQUIREMENT_TOOL),
+    "requirements": (security_doc(REQUIREMENT_OP, changes_dependencies=True), REQUIREMENT_TOOL),
     "mixed": (MIXED_SECURITY_APPLIED_COMPAT_MISMATCH, PROBE_TOOL),
     "compat": (compat_doc(text_op("cat '$input1' >", "cat -- '$input1' >")), PROBE_TOOL),
     "python2to3": (python2to3_doc(NE_OP), PY2_TOOL),
