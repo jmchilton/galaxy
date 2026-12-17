@@ -131,7 +131,7 @@ class ToolPatchFileView(BaseModel):
     reproducibility: str | None = None
     reproducibility_doc: str | None = None
     reproducibility_reason: str | None = None
-    changes_requirements: bool = False
+    changes_dependencies: bool = False
     advisory: Advisory | None = None
     ops: list[PatchOpView] = []
     # What this Galaxy ignores in a file it loads: unknown keys, enum values read as their fallback, and
@@ -288,7 +288,7 @@ class ToolSecurityService:
         view.reproducibility = patch.reproducibility
         view.reproducibility_doc = patch.reproducibility_doc
         view.reproducibility_reason = patch.reproducibility_reason
-        view.changes_requirements = patch.changes_requirements
+        view.changes_dependencies = patch.changes_dependencies
         view.advisory = patch.advisory
         view.ops = [_op_view(patch, op) for op in patch.ops or []]
         view.ignored = patch.ignored + patch.dropped

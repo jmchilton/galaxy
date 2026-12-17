@@ -18,7 +18,7 @@ export function overviewFor(mode: ToolSecurityOverview["mode"], withPatches = tr
                           matched_files: 2,
                       },
                   ],
-                  policy: { reproducibility: "ordinary_inputs", requirement_changes: false },
+                  policy: { reproducibility: "ordinary_inputs", dependency_changes: false },
                   galaxy_series: "26.1",
                   process_state_counts: { applied: 1, mismatch: 1 },
               }
@@ -49,7 +49,7 @@ export function patchState(state: PatchState["state"], path = "patches/_local/cl
         upstream: [{ repo: "galaxyproject/tools-iuc", pr: 1, merge_commit: "0123456789abcdef" }],
         reproducibility: "unusual_inputs",
         reproducibility_doc: "Jobs with dots now print underscores.",
-        changes_requirements: false,
+        changes_dependencies: false,
     };
 }
 
@@ -120,7 +120,7 @@ export const PATCH_FILE: ToolPatchFileView = {
     upstream: [{ repo: "galaxyproject/tools-iuc", pr: 1, merge_commit: "0123456789abcdef" }],
     reproducibility: "unusual_inputs",
     reproducibility_doc: "Jobs with dots now print underscores.",
-    changes_requirements: false,
+    changes_dependencies: false,
     ops: [
         {
             op: "replace_text",

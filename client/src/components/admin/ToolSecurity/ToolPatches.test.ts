@@ -64,7 +64,9 @@ describe("ToolPatches", () => {
         expect(collections).toContain("test-patches");
         expect(collections).toContain("abcdef012345");
         expect(collections).not.toContain("abcdef0123456789");
-        expect(wrapper.find('[data-description="tool-patches-policy"]').text()).toContain("ordinary_inputs");
+        const policy = wrapper.find('[data-description="tool-patches-policy"]').text();
+        expect(policy).toContain("ordinary_inputs");
+        expect(policy).toContain("dependency changes not allowed");
         const states = wrapper
             .findAll('#g-table-tool-patches-tools [data-badge-type="patch"]')
             .map((w) => w.attributes("data-badge-value"));

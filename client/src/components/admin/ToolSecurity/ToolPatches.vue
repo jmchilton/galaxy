@@ -134,8 +134,8 @@ onMounted(async () => {
                 compact />
             <p data-description="tool-patches-policy">
                 Policy: reproducibility up to <strong>{{ tool_patches.policy.reproducibility }}</strong
-                >, requirement changes
-                <strong>{{ tool_patches.policy.requirement_changes ? "allowed" : "not allowed" }}</strong
+                >, dependency changes
+                <strong>{{ tool_patches.policy.dependency_changes ? "allowed" : "not allowed" }}</strong
                 >; Galaxy release series {{ tool_patches.galaxy_series ?? "not set" }}.
             </p>
             <p data-description="tool-patches-process-counts">

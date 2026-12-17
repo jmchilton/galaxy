@@ -244,6 +244,6 @@ def test_default_json_with_tool_patches_is_byte_identical_to_its_definition(tmp_
         [replace_text_op("command", echo, "echo 'identifier fixed' > 'output1';")], "unusual_inputs", "No identifier."
     )
     collection = str(write_collection(tmp_path / "c", {"_local/identifier_single_unsanitized/1.0.0.yml": patch}))
-    db = load_tool_patch_database([collection], reproducibility=REPRODUCIBILITY_LEVELS[-1], requirement_changes=True)
+    db = load_tool_patch_database([collection], reproducibility=REPRODUCIBILITY_LEVELS[-1], dependency_changes=True)
     main(["--json", tool, STRAY_QUOTE, "--tool-patch-path", collection])
     assert capsys.readouterr().out == _expected_json([tool, STRAY_QUOTE], db)

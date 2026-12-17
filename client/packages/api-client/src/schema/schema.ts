@@ -22289,16 +22289,16 @@ export interface components {
         /** PatchPolicy */
         PatchPolicy: {
             /**
+             * Dependency Changes
+             * @default true
+             */
+            dependency_changes: boolean;
+            /**
              * Reproducibility
              * @default ordinary_inputs
              * @enum {string}
              */
             reproducibility: "identical" | "rejects_inputs" | "unusual_inputs" | "ordinary_inputs";
-            /**
-             * Requirement Changes
-             * @default true
-             */
-            requirement_changes: boolean;
         };
         /**
          * PatchReviewModel
@@ -22326,10 +22326,10 @@ export interface components {
         PatchState: {
             advisory?: components["schemas"]["AdvisoryInfo"] | null;
             /**
-             * Changes Requirements
+             * Changes Dependencies
              * @default false
              */
-            changes_requirements: boolean;
+            changes_dependencies: boolean;
             /** Checks */
             checks?: ("passed" | "failed") | null;
             collection: components["schemas"]["CollectionRef"];
@@ -27037,10 +27037,10 @@ export interface components {
         ToolPatchFileView: {
             advisory?: components["schemas"]["Advisory"] | null;
             /**
-             * Changes Requirements
+             * Changes Dependencies
              * @default false
              */
-            changes_requirements: boolean;
+            changes_dependencies: boolean;
             /** Collection */
             collection: string;
             /** Collection Version */

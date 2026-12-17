@@ -198,7 +198,7 @@ def offline_patch_database(paths: Iterable[str]) -> ToolPatchDatabase:
     """The tool patch collections at ``paths``, in order, with every op applied whatever a site's policy or
     release series would allow, as offline reviews apply them. Raises ValueError when a path is not loadable."""
     paths = list(paths)
-    db = load_tool_patch_database(paths, reproducibility=REPRODUCIBILITY_LEVELS[-1], requirement_changes=True)
+    db = load_tool_patch_database(paths, reproducibility=REPRODUCIBILITY_LEVELS[-1], dependency_changes=True)
     if len(db.collections) != len(paths):
         raise ValueError("a --tool-patch-path is not a loadable tool patch collection (see the log)")
     return db

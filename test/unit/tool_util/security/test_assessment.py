@@ -362,7 +362,7 @@ def test_tool_assessment_schema_is_versioned() -> None:
     schema = json.dumps(ToolAssessment.model_json_schema(), sort_keys=True)
     assert (ASSESSMENT_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (
         1,
-        "bd28ecb367f5ae62789a18d19691b9a9",
+        "d18b3a3725e8d223a8e28df8045badb2",
     )
 
 

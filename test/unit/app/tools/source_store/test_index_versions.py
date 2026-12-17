@@ -154,8 +154,8 @@ def test_iter_entries_yields_each_entry_once(index_entry, tool_index):
 def test_index_schema_hash_is_pinned():
     # Published tool source store bundles are matched on this hash; a change
     # discards every deployed index until the bundles are republished.
-    # Last changed by patch states holding their upstream entries as UpstreamInfo.
-    assert INDEX_SCHEMA_HASH == "c05e14f84180e97d309b7c697f8baace"
+    # Last changed by the tool patch policy and states naming dependency changes.
+    assert INDEX_SCHEMA_HASH == "6f368140e703721447dde0404373c35a"
 
 
 def test_configured_entry_stays_default_over_newer_storage_only_version(index_entry, tool_index):
