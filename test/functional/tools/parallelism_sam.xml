@@ -1,0 +1,21 @@
+<tool id="parallelism_sam" name="Split file line-by-line and rebuild SAM dataset" version="1.0.0">
+    <parallelism method="multi" split_inputs="input1" split_mode="to_size" split_size="4" merge_outputs="out_file1" />
+    <command detect_errors="exit_code"><![CDATA[
+printf '@SQ\tSN:ref\tLN:45\n@SQ\tSN:ref2\tLN:40\n' > '$out_file1' &&
+(grep -v '^@' '$input1' || true) >> '$out_file1'
+    ]]></command>
+    <inputs>
+        <param name="input1" type="data" format="sam" label="SAM dataset"/>
+    </inputs>
+    <outputs>
+        <data name="out_file1" format="sam" />
+    </outputs>
+    <tests>
+        <test>
+            <param name="input1" value="sam_with_header.sam" ftype="sam"/>
+            <output name="out_file1" file="sam_with_header.sam" />
+        </test>
+    </tests>
+    <help>
+    </help>
+</tool>
