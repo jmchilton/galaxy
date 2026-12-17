@@ -149,15 +149,33 @@ class _PartiallyKnownValues(dict[str, Any]):
     def get(self, key: str, default: Any = None) -> Any:
         return self[key] if key in self else default
 
+    def _known_values(self) -> list[Any]:
+        values = list(super().values())
+        if any(value is UNKNOWN_VALUE for value in values):
+            raise _UnknownValueRead()
+        return values
+
+    def values(self) -> Any:
+        return self._known_values()
+
+    def items(self) -> Any:
+        return list(zip(self.keys(), self._known_values()))
+
+    def copy(self) -> "_PartiallyKnownValues":
+        return _PartiallyKnownValues(self)
+
 
 class _UnknownValues(dict[str, Any]):
-    """A conditional whose selected case is not known yet: reading any of its inputs raises."""
+    """A conditional whose selected case is not known yet: any use of it raises.
 
-    def __getitem__(self, key: str) -> NoReturn:
+    The state holds the inputs of a case, which may not be the one selected at runtime.
+    """
+
+    def _unknown(self, *args: Any, **kwargs: Any) -> NoReturn:
         raise _UnknownValueRead()
 
-    def get(self, key: str, default: Any = None) -> NoReturn:
-        raise _UnknownValueRead()
+    __getitem__ = __contains__ = __iter__ = __len__ = __bool__ = __eq__ = __ne__ = _unknown
+    get = keys = values = items = copy = _unknown
 
 
 def _partially_known_state(

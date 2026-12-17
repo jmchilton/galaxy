@@ -254,15 +254,16 @@ def execute(
     workflow_resource_parameters: WorkflowResourceParametersT | None = None,
     validate_outputs: bool = False,
     post_job_actions: list[model.PostJobAction] | None = None,
-    step_runtime_inputs: AbstractSet[str] = frozenset(),
+    step_unknown_inputs: AbstractSet[str] = frozenset(),
 ) -> "ExecutionTracker":
     """
     Execute a tool and return object containing summary (output data, number of
     failures, etc...).
 
     :param post_job_actions: the changes asked for the outputs of the run
-    :param step_runtime_inputs: for a workflow step, the inputs, by prefixed name, that are connected
-        or set at runtime. Output filters that read them depend on runtime when mapping over.
+    :param step_unknown_inputs: for a workflow step, the inputs, by prefixed name, that the workflow
+        editor doesn't know the value of: those connected or set at runtime. Output filters that read
+        them depend on runtime when mapping over.
     """
     completed_jobs = completed_jobs or {}
     return _execute(
@@ -284,7 +285,7 @@ def execute(
         validate_outputs,
         recorded_job_indexes,
         post_job_actions=post_job_actions,
-        step_runtime_inputs=step_runtime_inputs,
+        step_unknown_inputs=step_unknown_inputs,
     )
 
 
@@ -307,7 +308,7 @@ def _execute(
     validate_outputs: bool,
     recorded_job_indexes: set[int] | None = None,
     post_job_actions: list[model.PostJobAction] | None = None,
-    step_runtime_inputs: AbstractSet[str] = frozenset(),
+    step_unknown_inputs: AbstractSet[str] = frozenset(),
 ) -> "ExecutionTracker":
     if max_num_jobs is not None:
         assert invocation_step is not None
@@ -336,7 +337,7 @@ def _execute(
             invocation_step,
             completed_jobs=completed_jobs,
             recorded_job_indexes=recorded_job_indexes,
-            step_runtime_inputs=step_runtime_inputs,
+            step_unknown_inputs=step_unknown_inputs,
         )
     execution_cache = ToolExecutionCache(trans)
 
@@ -821,7 +822,7 @@ class ExecutionTracker:
         """Name and structure of the output collections this mapped-over run creates, by output name.
 
         The output filters are evaluated on the inputs the first job gets, except for the inputs
-        ``runtime_inputs`` names, which only the jobs know. A filter that reads one of them depends
+        ``unknown_inputs`` names, which only the jobs know. A filter that reads one of them depends
         on runtime: the collection is created, and a job that drops the output fills its element
         with a null. Other filters decide alike for every job.
 
@@ -869,13 +870,13 @@ class ExecutionTracker:
             # Like a job, so that a conversion started here is the one the first job starts otherwise.
             set_job_params(example_params)
         example_params.pop("__when_value__", None)
-        runtime_inputs = self.runtime_inputs
+        unknown_inputs = self.unknown_inputs
         self._replace_data_inputs_with_job_datasets(
-            example_params, history, convert=set_job_params is not None, skip=runtime_inputs
+            example_params, history, convert=set_job_params is not None, skip=unknown_inputs
         )
         plans = {}
         for output_name, output in self.tool.outputs.items():
-            if decide_output(self.tool, output, example_params, runtime_inputs) is OutputFilterDecision.DROP:
+            if decide_output(self.tool, output, example_params, unknown_inputs) is OutputFilterDecision.DROP:
                 continue
             plans[output_name] = ImplicitOutputPlan(
                 output=output,
@@ -919,8 +920,11 @@ class ExecutionTracker:
         self._implicit_collection_jobs = implicit_collection_jobs
 
     @property
-    def runtime_inputs(self) -> AbstractSet[str]:
-        """The inputs, by prefixed name, whose values differ between the jobs of this run: those mapped over."""
+    def unknown_inputs(self) -> AbstractSet[str]:
+        """The inputs, by prefixed name, that output planning counts as unknown: those mapped over.
+
+        Their values differ between the jobs of this run.
+        """
         assert self.collection_info
         return frozenset(self.collection_info.collections)
 
@@ -1161,21 +1165,21 @@ class WorkflowStepExecutionTracker(ExecutionTracker):
         invocation_step: model.WorkflowInvocationStep,
         completed_jobs: CompletedJobsT | None = None,
         recorded_job_indexes: set[int] | None = None,
-        step_runtime_inputs: AbstractSet[str] = frozenset(),
+        step_unknown_inputs: AbstractSet[str] = frozenset(),
     ):
         super().__init__(trans, tool, mapping_params, collection_info, completed_jobs=completed_jobs)
         self.invocation_step = invocation_step
         self.recorded_job_indexes = recorded_job_indexes or set()
-        self.step_runtime_inputs = step_runtime_inputs
+        self.step_unknown_inputs = step_unknown_inputs
 
     @property
-    def runtime_inputs(self) -> AbstractSet[str]:
+    def unknown_inputs(self) -> AbstractSet[str]:
         """Also the inputs connected or set at runtime, as the workflow editor counts them.
 
         Their values are known by now, but the editor decides which outputs a step offers without
         them. A step must create the collections of the outputs the editor offers.
         """
-        return super().runtime_inputs | self.step_runtime_inputs
+        return super().unknown_inputs | self.step_unknown_inputs
 
     def record_success(self, execution_slice, job, outputs):
         super().record_success(execution_slice, job, outputs)
