@@ -126,18 +126,22 @@ PositiveInt = Annotated[int, Field(strict=True, gt=0)]
 # the error type of an explicit null, and its message where Galaxy reads the key as absent
 NULL_VALUE = "null_value"
 """The pydantic error type of an explicit null that makes a collection's file invalid: on an optional key
-(``NULL_MESSAGE``) or as an entry of a list or mapping (``NULL_ENTRY_MESSAGE``). Such a null is never left out like
-wrongly typed metadata."""
+(``NULL_MESSAGE``), on a required key (``NULL_REQUIRED_MESSAGE``) or as an entry of a list or mapping
+(``NULL_ENTRY_MESSAGE``). Such a null is never left out like wrongly typed metadata."""
 NULL_MESSAGE = "Input is null; leave the key out"
 """The message of an explicit null on an optional key (``needed_from: null``), at the key's location (``needed_from``,
-``ops[0].kind``): Galaxy reads the key only as absent. A null on a required key fails as a value of the wrong type,
-with pydantic's message."""
+``ops[0].kind``): Galaxy reads the key only as absent. A null on a required key fails with
+``NULL_REQUIRED_MESSAGE``."""
 # the message of a null entry of a list or mapping (same error type)
 NULL_ENTRY_MESSAGE = "Input is null; leave the entry out"
 """The message of a null entry of a list or mapping (``upstream``, ``galaxy_change``, ``ops``, ``checks``,
 ``codes.yml``'s ``codes`` and a code's ``actions``), at the entry's location (``upstream[1]``, ``codes.some_code``)."""
 # the message of a null on a key Galaxy requires (same error type)
 NULL_REQUIRED_MESSAGE = "Input is null; give the key a value"
+"""The message of an explicit null on a required key (``repo: null`` in an upstream entry), at the key's location
+(``format_version``, ``ops[0].replace_text.path``, ``upstream[0].repo``, ``codes.partial_fix.level``). It makes the
+file invalid in metadata too: an upstream or galaxy_change entry, or a code, holding one isn't left out as it is for a
+value of the wrong type."""
 
 _OPS_ONLY_FIELDS = frozenset(
     {
