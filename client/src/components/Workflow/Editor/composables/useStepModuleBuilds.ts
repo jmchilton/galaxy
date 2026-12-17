@@ -102,7 +102,7 @@ export function useStepModuleBuilds(
         // The outputs follow from the step's state and connections, which undo-redo tracks. An output
         // that goes away keeps its connections and workflow outputs, which the editor shows as invalid.
         if (JSON.stringify(current.outputs) !== JSON.stringify(data.outputs)) {
-            stepStore.setStepOutputs(stepId, data.outputs);
+            stepStore.updateStep({ ...current, outputs: data.outputs });
         }
     }
 

@@ -96,20 +96,13 @@ describe("workflow outputs of outputs a step lacks", () => {
         return { stepStore, step };
     }
 
-    it("are kept by updates, which drop only those of the outputs they remove", () => {
+    it("are kept by updates, also of the outputs they remove", () => {
         const { stepStore, step } = addStep();
 
         stepStore.updateStepValue(step.id, "position", { left: 10, top: 10 });
         expect(stepStore.getStep(step.id)?.workflow_outputs).toEqual([workflowOutputTwo, workflowOutputThree]);
 
         stepStore.updateStep({ ...stepStore.getStep(step.id)!, outputs: [outputOne] });
-        expect(stepStore.getStep(step.id)?.workflow_outputs).toEqual([workflowOutputThree]);
-    });
-
-    it("are kept when the step's outputs are set", () => {
-        const { stepStore, step } = addStep();
-
-        stepStore.setStepOutputs(step.id, [outputOne]);
         expect(stepStore.getStep(step.id)?.outputs).toEqual([outputOne]);
         expect(stepStore.getStep(step.id)?.workflow_outputs).toEqual([workflowOutputTwo, workflowOutputThree]);
     });

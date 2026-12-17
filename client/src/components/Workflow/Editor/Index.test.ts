@@ -790,6 +790,40 @@ describe("Index", () => {
                 return { wrapper, source, target, otherSteps };
             }
 
+            it("keeps the workflow output of an output a refresh hides when it applies a queued form edit", async () => {
+                vi.useFakeTimers();
+                try {
+                    const { wrapper, source, target } = await mountConnectable();
+                    const connectionStore = useConnectionStore("workflow_id");
+                    connectionStore.addConnection(connection(target, source));
+                    await flushPromises();
+                    const workflowOutput = { output_name: "out_2", label: "labelled out_2" };
+                    stepStore.updateStep({ ...stepStore.getStep(target)!, workflow_outputs: [workflowOutput] });
+                    let resolveFirst!: (data: object) => void;
+                    mockGetModule.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)));
+
+                    emitDataChanged(wrapper, target, { text: "first" });
+                    emitDataChanged(wrapper, target, { text: "second" });
+                    // the refresh replaces the queued second edit, and applies it
+                    connectionStore.removeConnection(getConnectionId(connection(target, source)));
+                    await flushPromises();
+                    resolveFirst({ ...moduleData({ text: "first" }), outputs: connectedOutputs });
+                    await vi.advanceTimersByTimeAsync(1000);
+                    await flushPromises();
+
+                    expect(mockGetModule.mock.lastCall?.[0]).toMatchObject({ text: "second", input_connections: {} });
+                    expect(stepStore.getStep(target)?.outputs).toEqual(unconnectedOutputs);
+                    expect(stepStore.getStep(target)?.workflow_outputs).toEqual([workflowOutput]);
+
+                    // undoing the edit brings its output back, with the workflow output
+                    useUndoRedoStore("workflow_id").undo();
+                    expect(stepStore.getStep(target)?.outputs).toEqual(connectedOutputs);
+                    expect(stepStore.getStep(target)?.workflow_outputs).toEqual([workflowOutput]);
+                } finally {
+                    vi.useRealTimers();
+                }
+            });
+
             it("keeps the workflow output of an output a refresh hides", async () => {
                 vi.useFakeTimers();
                 try {
