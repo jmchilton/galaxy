@@ -233,6 +233,17 @@ class TestToolActionOutputs(ToolOutputsTestCase):
         # inherit_format: each element takes the format of the matching input element
         assert self._elements(hdca) == {"forward": ("txt", False), "reverse": ("fasta", False)}
 
+    def test_skipped_job_creates_its_outputs_as_skipped_nulls(self):
+        state = {**OUTPUT_FILTER_DEFAULTS, "produce_out_1": True, "produce_collection": True}
+        job, out_data = self._execute_writing_files("output_filter.xml", state, skip=True)
+
+        assert job.state == job.states.SKIPPED
+        assert sorted(out_data) == ["out_1"]
+        out_1 = out_data["out_1"]
+        assert (out_1.extension, out_1.state, out_1.blurb, out_1.visible) == ("expression.json", "ok", "skipped", False)
+        hdca = self._collections(job)["list_output"]
+        assert (hdca.visible, hdca.collection.populated_state) == (False, "ok")
+
     def test_type_source_collection_takes_input_collection_type(self):
         incoming = {"header": self._dataset("tabular"), "input_collect": self._pair()}
         job, _ = self._execute("collection_type_source.xml", incoming)
@@ -272,6 +283,11 @@ class TestToolActionOutputs(ToolOutputsTestCase):
                 yield
             finally:
                 model.Dataset.object_store = previous
+
+    def _execute_writing_files(self, tool_file: str, incoming: dict[str, Any], **kwds: Any):
+        """Execute like ``_execute``, on a disk object store, for jobs that write the datasets they create complete."""
+        with self._disk_object_store():
+            return self._execute(tool_file, incoming, **kwds)
 
     def test_mapped_job_fills_dropped_output_without_its_label(self):
         element = self._implicit_collection_element("list")
