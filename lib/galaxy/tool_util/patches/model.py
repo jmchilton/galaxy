@@ -613,8 +613,10 @@ def op_touches_dependencies(body: OpBody) -> bool:
     """Whether an op can change a tool's dependencies, read from the op alone: no tool is needed.
 
     Dependencies: the packages and containers a tool runs with. Galaxy reads them from the root's ``requirements``
-    element, as its ``requirement`` and ``container`` children. The ``resource`` and ``credentials`` children there
-    are outside this definition: an op on ``requirements/resource`` or ``requirements/credentials`` reads False.
+    element, as its ``requirement`` and ``container`` children. The ``resource`` and ``credentials`` children of
+    ``requirements`` are not dependencies: the selectors ``requirements/resource`` and ``requirements/credentials``
+    read False (:func:`selector_reaches_dependencies`), so an op with one of them reads False unless one of its
+    fragments holds a ``requirements``, ``requirement`` or ``container`` element.
 
     ``body`` is an op's body (``PatchOp.body``: a ``ReplaceText``, ``ReplaceElement``, ``AddElement`` or
     ``RemoveElement``). True when its selector (``path``, or ``parent`` for add_element) can select a
