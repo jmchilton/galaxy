@@ -348,6 +348,11 @@ def test_the_old_requirement_checks_are_not_exported(name: str) -> None:
 
     assert name not in patches.__all__
     assert not hasattr(patches, name)
+
+
+def test_no_export_is_named_for_requirements() -> None:
+    import galaxy.tool_util.patches as patches
+
     assert [n for n in patches.__all__ if "requirement" in n.lower()] == []
 
 
