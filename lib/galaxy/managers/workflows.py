@@ -1803,11 +1803,10 @@ class WorkflowContentsManager(UsesAnnotations):
                 "uuid": str(step.uuid) if step.uuid else None,
                 "when": step.when_expression,
                 "workflow_outputs": [],
+                "outputs_depend_on_connections": module.outputs_depend_on_connections(),
             }
             if step_defaults := step.input_defaults_dict():
                 step_dict["in"] = step_defaults
-            if isinstance(module, ToolModule):
-                step_dict["outputs_depend_on_connections"] = module.outputs_depend_on_connections()
             if tooltip:
                 step_dict["tooltip"] = module.get_tooltip(static_path="/static")
             # Connections

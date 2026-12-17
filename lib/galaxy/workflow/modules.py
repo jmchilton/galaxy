@@ -684,6 +684,13 @@ class WorkflowModule:
     def get_data_outputs(self):
         return self.get_all_outputs(data_only=True)
 
+    def outputs_depend_on_connections(self) -> bool:
+        """Whether the step's outputs may depend on which of its inputs are connected.
+
+        The workflow editor refreshes the outputs of such a step when its connections change.
+        """
+        return False
+
     def get_post_job_actions(self, incoming):
         return {}
 
@@ -868,18 +875,6 @@ def disconnected_subworkflow_inputs_message(input_steps: list[WorkflowStep]) -> 
     return f"Subworkflow has disconnected required input {input_names}"
 
 
-def step_inputs_given_at_runtime(step: WorkflowStep) -> frozenset[str]:
-    """Return the inputs, by prefixed name, that ``step`` is given values for when it runs.
-
-    Those are the connected inputs and the inputs with a step default, which replaces their value.
-    The value a parameter's default gives is known before the step runs, see ``step_parameter_defaults``.
-    """
-    connected = {connection.input_name for connection in step.input_connections}
-    return frozenset(
-        connected | {step_input.name for step_input in step.inputs if step_input.name and step_input.default_value_set}
-    )
-
-
 def output_filter_state(
     tool_inputs: ToolInputsT,
     state_inputs: dict[str, Any],
@@ -889,10 +884,10 @@ def output_filter_state(
     """Return the state a tool step's output filters are evaluated on, and the inputs it doesn't know.
 
     ``state_inputs`` is the step's configured state of ``tool_inputs``, with placeholders for the values
-    given at runtime. The unknown inputs, by prefixed name, are those in ``given_at_runtime`` (see
-    ``step_inputs_given_at_runtime``) and the parameters set at runtime. Another dataset input has no
-    dataset, whatever placeholder the state holds. If ``given_at_runtime`` is None, the step's
-    connections are not known, and every dataset input is unknown.
+    given at runtime. The unknown inputs, by prefixed name, are those in ``given_at_runtime`` (the
+    step's connected inputs and its inputs with a step default) and the parameters set at runtime.
+    Another dataset input has no dataset, whatever placeholder the state holds. If ``given_at_runtime``
+    is None, the step's connections are not known, and every dataset input is unknown.
 
     ``parameter_defaults`` holds the step defaults that replace the value of a parameter when the step
     runs, by prefixed name (see ``step_parameter_defaults``). Those values are known: the state takes
@@ -2990,12 +2985,11 @@ class ToolModule(WorkflowModule):
         self.runtime_post_job_actions: dict[str, Any] = {}
         self.workflow_outputs: list[dict[str, Any]] = []
         self.version_changes: list[str] = []
-        # Prefixed names of the inputs the step is given values for when it runs, see
-        # step_inputs_given_at_runtime; None if the step's connections are not known.
-        self.inputs_given_at_runtime: AbstractSet[str] | None = None
-        # The step defaults of the unconnected inputs, raw, by prefixed name; the output filters read
-        # those that parameters take as known values, see step_parameter_defaults.
-        self.unconnected_step_defaults: dict[str, Any] = {}
+        # What the step is given values for when it runs, which its output filters can't read or read
+        # as given (see _output_filter_state). The names of its connected inputs, None if they are not
+        # known, and its step input defaults (its ``in`` block), raw, by prefixed name.
+        self.connected_input_names: frozenset[str] | None = None
+        self.step_input_defaults: dict[str, Any] = {}
 
     # ---- Creating modules from various representations ---------------------
 
@@ -3057,7 +3051,7 @@ class ToolModule(WorkflowModule):
         module.post_job_actions = d.get("post_job_actions", {})
         module.workflow_outputs = d.get("workflow_outputs", [])
         if (input_connections := d.get("input_connections")) is not None:
-            module.inputs_given_at_runtime = frozenset(name for name, conns in input_connections.items() if conns)
+            module.connected_input_names = frozenset(name for name, conns in input_connections.items() if conns)
         if module.tool:
             message = ""
             if tool_id != module.tool_id:
@@ -3081,11 +3075,8 @@ class ToolModule(WorkflowModule):
             trans, step, tool_id=tool_id, tool_version=tool_version, tool_uuid=tool_uuid, **kwds
         )
         module.workflow_outputs = step.workflow_outputs
-        module.inputs_given_at_runtime = step_inputs_given_at_runtime(step)
-        connected_input_names = {connection.input_name for connection in step.input_connections}
-        module.unconnected_step_defaults = {
-            name: value for name, value in step.input_defaults.items() if name not in connected_input_names
-        }
+        module.connected_input_names = frozenset(connection.input_name for connection in step.input_connections)
+        module.step_input_defaults = step.input_defaults
         module.post_job_actions = {}
         for pja in step.post_job_actions:
             module.post_job_actions[pja.action_type] = pja
@@ -3296,14 +3287,23 @@ class ToolModule(WorkflowModule):
         tool = self.tool
         if tool is None or not tool_has_output_filters(tool):
             return set()
-        filter_state, unknown_inputs = output_filter_state(
-            tool.inputs,
-            self.state.inputs,
-            self.inputs_given_at_runtime,
-            step_parameter_defaults(tool.inputs, self.state.inputs, self.unconnected_step_defaults, (), self.trans.app),
-        )
-        decisions = decide_outputs(tool, filter_state, unknown_inputs)
+        decisions = decide_outputs(tool, *self._output_filter_state(self.state.inputs))
         return {name for name, decision in decisions.items() if decision is OutputFilterDecision.DROP}
+
+    def _output_filter_state(self, state_inputs: dict[str, Any]) -> tuple[dict[str, Any], set[str]]:
+        """Return the state the step's output filters read for tool state ``state_inputs``, and its unknowns.
+
+        See ``output_filter_state``: the step's connected inputs and its inputs with a step default are
+        given at runtime, and the step defaults that parameters take are known values.
+        """
+        assert self.tool
+        inputs = self.tool.inputs
+        connected = self.connected_input_names
+        given_at_runtime = None if connected is None else connected | self.step_input_defaults.keys()
+        parameter_defaults = step_parameter_defaults(
+            inputs, state_inputs, self.step_input_defaults, connected or (), self.trans.app
+        )
+        return output_filter_state(inputs, state_inputs, given_at_runtime, parameter_defaults)
 
     def get_config_form(self, step=None):
         if self.tool:
@@ -3461,22 +3461,18 @@ class ToolModule(WorkflowModule):
         return tool is not None and tool_has_output_filters(tool)
 
     def apply_step_defaults(self, step_in: dict[str, Any] | None) -> None:
-        """Count the inputs with a step default in ``step_in`` (a step's ``in`` block) as given at runtime.
+        """Take the step input defaults in ``step_in`` (a step's ``in`` block) for the output filters.
 
-        As saving the step does, a default whose tool form value the user changed is dropped. The
-        defaults of unconnected inputs are kept, for the output filters to read those parameters take
-        as known values. Nothing changes if the step's connections are not known.
+        As saving the step does, a default whose tool form value the user changed is dropped. Nothing
+        changes if the step's connections are not known.
         """
-        if self.inputs_given_at_runtime is None or not step_in:
+        if self.connected_input_names is None or not step_in:
             return
         defaults = {
             name: value["default"] for name, value in step_in.items() if isinstance(value, dict) and "default" in value
         }
-        connected_input_names = self.inputs_given_at_runtime
-        changed_in_form = self.step_input_defaults_changed_in_form(defaults, connected_input_names)
-        kept = defaults.keys() - changed_in_form
-        self.inputs_given_at_runtime = connected_input_names | kept
-        self.unconnected_step_defaults = {name: defaults[name] for name in kept if name not in connected_input_names}
+        changed_in_form = self.step_input_defaults_changed_in_form(defaults, self.connected_input_names)
+        self.step_input_defaults = {name: value for name, value in defaults.items() if name not in changed_in_form}
 
     def step_input_defaults_changed_in_form(
         self, defaults: dict[str, Any], connected_input_names: Collection[str]
@@ -3530,7 +3526,8 @@ class ToolModule(WorkflowModule):
     def _step_unknown_inputs(self, trans: "ProvidesAppContext", step: WorkflowStep) -> frozenset[str]:
         """The inputs, by prefixed name, the workflow editor doesn't know the value of for ``step``.
 
-        Only the output filters of a mapped-over run read them, see ``WorkflowStepExecutionTracker``.
+        ``step`` is the step this module was built from. Only the output filters of a mapped-over run
+        read them, see ``WorkflowStepExecutionTracker``.
         """
         if self.tool is None or not tool_has_output_filters(self.tool):
             return frozenset()
@@ -3539,15 +3536,7 @@ class ToolModule(WorkflowModule):
         stored_state.decode(
             self.step_state_to_tool_state(step.tool_inputs or {}), Bunch(inputs=self.tool.inputs), trans.app
         )
-        connected_input_names = {connection.input_name for connection in step.input_connections}
-        _, unknown_inputs = output_filter_state(
-            self.tool.inputs,
-            stored_state.inputs,
-            step_inputs_given_at_runtime(step),
-            step_parameter_defaults(
-                self.tool.inputs, stored_state.inputs, step.input_defaults, connected_input_names, trans.app
-            ),
-        )
+        _, unknown_inputs = self._output_filter_state(stored_state.inputs)
         return frozenset(unknown_inputs)
 
     def execute(

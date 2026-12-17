@@ -601,9 +601,8 @@ class WorkflowsAPIController(
             "config_form": module.get_config_form(),
             # Report step-level errors (e.g. inverted input bounds) as soon as they are entered, not only on reload.
             "errors": errors or module.get_errors() or None,
+            "outputs_depend_on_connections": module.outputs_depend_on_connections(),
         }
-        if isinstance(module, ToolModule):
-            step_dict["outputs_depend_on_connections"] = module.outputs_depend_on_connections()
         if module_type == "tool":
             step_dict["tool_version"] = module.get_version()
         return step_dict
