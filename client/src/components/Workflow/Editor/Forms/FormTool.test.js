@@ -86,6 +86,30 @@ describe("FormTool", () => {
         await flushPromises();
     });
 
+    it("rebuilds the step with its post job actions when an output is required", async () => {
+        const wrapper = mountTarget();
+        await flushPromises();
+        wrapper.vm.onChange({ input: "value" });
+        const rebuildsBefore = (wrapper.emitted("onSetData") || []).length;
+        const postJobActions = {
+            AssertOutputPresentActionout_1: {
+                action_type: "AssertOutputPresentAction",
+                output_name: "out_1",
+                action_arguments: {},
+            },
+        };
+
+        wrapper.vm.onChangePostJobActions(postJobActions);
+        wrapper.vm.onChangePostJobActions({ HideDatasetActionout_1: { action_type: "HideDatasetAction" } });
+
+        expect(wrapper.emitted("onChangePostJobActions")).toHaveLength(2);
+        // Hiding an output doesn't change which outputs the step offers, so only requiring one rebuilds it.
+        const rebuilds = wrapper.emitted("onSetData").slice(rebuildsBefore);
+        expect(rebuilds).toHaveLength(1);
+        expect(rebuilds[0][1].post_job_actions).toEqual(postJobActions);
+        expect(rebuilds[0][1].inputs).toEqual({ input: "value" });
+    });
+
     it("does not stamp UI metadata into a rules input payload", () => {
         const inputs = mountTarget([
             { name: "input", label: "input", type: "text", value: "value" },

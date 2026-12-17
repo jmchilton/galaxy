@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import FormSection from "./FormSection.vue";
 import GButton from "@/components/BaseComponents/GButton.vue";
 import FormElement from "@/components/Form/FormElement.vue";
+import FormOutput from "@/components/Workflow/Editor/Forms/FormOutput.vue";
 
 const localVue = getLocalVue();
 
@@ -44,6 +45,28 @@ describe("FormSection", () => {
         await wrapper.vm.$nextTick();
         expect(wrapper.emitted("onChange")).toEqual([[{}]]);
         expect(wrapper.findAllComponents(FormElement)).toHaveLength(1);
+    });
+
+    it("turns requiring an output on and off as a post job action", async () => {
+        const wrapper = mountFormSection();
+        const formOutput = wrapper.findComponent(FormOutput);
+        const key = "pja__output__AssertOutputPresentAction";
+
+        await formOutput.vm.$emit("onInput", true, key);
+        await formOutput.vm.$emit("onInput", false, key);
+
+        expect(wrapper.emitted("onChange")).toEqual([
+            [
+                {
+                    AssertOutputPresentActionoutput: {
+                        action_type: "AssertOutputPresentAction",
+                        output_name: "output",
+                        action_arguments: {},
+                    },
+                },
+            ],
+            [{}],
+        ]);
     });
 
     it("hides job-based actions when the step cannot execute them", () => {

@@ -22,7 +22,8 @@ export function formDataPayload(step: Step | undefined, formData: object): objec
 /**
  * The build_module request that refreshes a tool step's outputs from its tool state, or undefined
  * if its outputs don't depend on its connections or its tool isn't loaded (its tool form isn't
- * available, e.g. the tool is missing).
+ * available, e.g. the tool is missing). It carries the step's post job actions, as the tool form's
+ * requests do: an output the step asserts present stays offered when its filters drop it.
  */
 export function refreshOutputsPayload(step: Step): object | undefined {
     const toolForm = step.config_form;
@@ -36,6 +37,7 @@ export function refreshOutputsPayload(step: Step): object | undefined {
         tool_uuid: toolForm.uuid,
         tool_version: toolForm.version,
         tool_state: step.tool_state,
+        post_job_actions: step.post_job_actions ?? {},
         ...stepRuntimeInputs(step),
     };
 }

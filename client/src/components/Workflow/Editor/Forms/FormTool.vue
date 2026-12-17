@@ -71,6 +71,15 @@ import FormDisplay from "@/components/Form/FormDisplay.vue";
 import FormElement from "@/components/Form/FormElement.vue";
 import ToolCard from "@/components/Tool/ToolCard.vue";
 
+/** The names of the outputs that post job actions assert present, as a comparable string. */
+function assertedOutputs(postJobActions) {
+    return Object.values(postJobActions || {})
+        .filter((pja) => pja.action_type === "AssertOutputPresentAction")
+        .map((pja) => pja.output_name)
+        .sort()
+        .join(",");
+}
+
 export default {
     components: {
         FormDisplay,
@@ -207,7 +216,12 @@ export default {
             }
         },
         onChangePostJobActions(postJobActions) {
+            const assertionsChanged = assertedOutputs(postJobActions) !== assertedOutputs(this.postJobActions);
             this.$emit("onChangePostJobActions", this.stepId, postJobActions);
+            if (assertionsChanged && this.mainValues !== null) {
+                // The server offers asserted outputs and reports asserting one its filters drop.
+                this.postChanges(undefined, postJobActions);
+            }
         },
         onChangeVersion(newVersion) {
             this.messageText = `Now you are using '${this.configForm.name}' version ${newVersion}.`;
@@ -216,7 +230,7 @@ export default {
         onUpdateFavorites(user, newFavorites) {
             user.preferences["favorites"] = newFavorites;
         },
-        postChanges(newVersion) {
+        postChanges(newVersion, postJobActions = this.postJobActions) {
             const payload = Object.assign({}, this.mainValues);
             const options = this.configForm;
             const toolUuid = options.uuid;
@@ -232,6 +246,7 @@ export default {
                 tool_version: toolVersion,
                 type: "tool",
                 inputs: payload,
+                post_job_actions: postJobActions,
             });
         },
     },

@@ -26,6 +26,16 @@ describe("buildModule", () => {
         expect(refreshOutputsPayload(toolStep({ in: { a: { default: 1 } } }))).toMatchObject({
             in: { a: { default: 1 } },
         });
+        const postJobActions = {
+            AssertOutputPresentActionout_1: {
+                action_type: "AssertOutputPresentAction",
+                output_name: "out_1",
+                action_arguments: {},
+            },
+        };
+        expect(refreshOutputsPayload(toolStep({ post_job_actions: postJobActions }))).toMatchObject({
+            post_job_actions: postJobActions,
+        });
         expect(refreshOutputsPayload(toolStep({ outputs_depend_on_connections: undefined }))).toBeUndefined();
         expect(refreshOutputsPayload(toolStep({ config_form: {} }))).toBeUndefined();
         expect(refreshOutputsPayload(toolStep({ type: "subworkflow" }))).toBeUndefined();

@@ -931,6 +931,7 @@ describe("Index", () => {
                             tool_uuid: undefined,
                             tool_version: "1.0",
                             tool_state: { input_2: { __class__: "RuntimeValue" } },
+                            post_job_actions: {},
                             input_connections: { input_2: [{ id: source, output_name: "out_1" }] },
                         },
                         target,

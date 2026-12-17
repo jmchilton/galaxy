@@ -3,6 +3,14 @@
         <template v-slot:body>
             <FormOutputLabel :name="outputName" :step="step" />
             <FormElement
+                v-if="step.type === 'tool'"
+                :id="actionNames.AssertOutputPresentAction"
+                :model-value="Boolean(formData[actionNames.AssertOutputPresentAction])"
+                title="Require output"
+                type="boolean"
+                help="Fail the job instead of leaving this output out, or null, when the tool's output filters drop it or the step's condition skips the job. Use it for an output this workflow always needs that Galaxy can't tell is produced."
+                @update:model-value="onInput" />
+            <FormElement
                 :id="actionNames.RenameDatasetAction__newname"
                 :model-value="formData[actionNames.RenameDatasetAction__newname]"
                 :help="renameHelp"
@@ -82,6 +90,7 @@ import FormDatatype from "@/components/Workflow/Editor/Forms/FormDatatype.vue";
 import FormOutputLabel from "@/components/Workflow/Editor/Forms/FormOutputLabel.vue";
 
 const actions = [
+    "AssertOutputPresentAction",
     "RenameDatasetAction__newname",
     "ChangeDatatypeAction__newtype",
     "TagDatasetAction__tags",
