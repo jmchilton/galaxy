@@ -197,7 +197,7 @@ def _patch_database(parser: argparse.ArgumentParser, args: argparse.Namespace) -
     if args.guid and key_from_ids(args.guid, None, None) is None:
         parser.error("--guid is not a Tool Shed guid (<tool shed>/repos/<owner>/<repo>/<tool id>/<version>)")
     # Offline review applies every op, whatever a site's policy or release series would allow.
-    db = load_tool_patch_database(paths, reproducibility=REPRODUCIBILITY_LEVELS[-1], requirement_changes=True)
+    db = load_tool_patch_database(paths, reproducibility=REPRODUCIBILITY_LEVELS[-1], dependency_changes=True)
     if len(db.collections) != len(paths):
         parser.error("a --tool-patch-path is not a loadable tool patch collection (see the log)")
     return db

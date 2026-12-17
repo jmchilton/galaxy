@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from galaxy.config import GalaxyAppConfiguration
     from galaxy.tools.source_store.index import ToolIndexEntry
 
-# (paths, reproducibility, requirement_changes)
+# (paths, reproducibility, dependency_changes)
 _Settings = tuple[tuple[str, ...], ReproducibilityLevel, bool]
 
 # Keyed by config object, then settings; weak so configs stay picklable and collectable.
@@ -43,15 +43,15 @@ def tool_patch_database_from_config(config: "GalaxyAppConfiguration") -> ToolPat
     if not paths:
         return None
     reproducibility = cast(ReproducibilityLevel, config.tool_patch_reproducibility)
-    requirement_changes = bool(config.tool_patch_requirement_changes)
-    settings: _Settings = (paths, reproducibility, requirement_changes)
+    dependency_changes = bool(config.tool_patch_dependency_changes)
+    settings: _Settings = (paths, reproducibility, dependency_changes)
     with _databases_lock:
         databases = _databases.setdefault(config, {})
         if settings not in databases:
             databases[settings] = load_tool_patch_database(
                 list(paths),
                 reproducibility=reproducibility,
-                requirement_changes=requirement_changes,
+                dependency_changes=dependency_changes,
                 galaxy_series=VERSION_MAJOR,
             )
         return databases[settings]
