@@ -425,6 +425,23 @@ def unbuilt_collection_type_fallback(output: "ToolOutputCollection") -> str:
     return output.structure.collection_type or "list"
 
 
+def unbuilt_collection_type(
+    trans: "ProvidesHistoryContext",
+    output: "ToolOutputCollection",
+    input_collections: Mapping[str, "HistoryDatasetCollectionAssociation"],
+    input_collection_parameters: Mapping[str, "BaseDataToolParameter"],
+) -> str:
+    """Return the type of an output collection created without building it, e.g. for a job its filters drop.
+
+    The type may follow an input the output's filter checks for, which may be absent. Such a
+    collection is created empty, so a list stands in for a type that can't be told.
+    """
+    try:
+        return output_collection_type(trans, output, input_collections, input_collection_parameters)
+    except Exception:
+        return unbuilt_collection_type_fallback(output)
+
+
 def output_collection_type(
     trans: "ProvidesHistoryContext",
     output: "ToolOutputCollection",

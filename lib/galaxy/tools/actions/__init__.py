@@ -74,7 +74,7 @@ from galaxy.tools.output_planning import (
     input_ext_for,
     output_collection_type,
     OutputPlanner,
-    unbuilt_collection_type_fallback,
+    unbuilt_collection_type,
 )
 from galaxy.tools.parameters import update_dataset_ids
 from galaxy.tools.parameters.basic import (
@@ -99,7 +99,6 @@ if TYPE_CHECKING:
         DatasetCollection,
         DatasetInstance,
     )
-    from galaxy.tool_util.parser.output_objects import ToolOutputCollection
     from galaxy.tools import Tool
     from galaxy.webapps.base.webapp import GalaxyWebTransaction
 
@@ -1415,24 +1414,6 @@ class DefaultToolAction(ToolAction):
         if on_text:
             name += f" on {on_text}"
         return name
-
-
-def unbuilt_collection_type(
-    trans: ProvidesHistoryContext,
-    output: "ToolOutputCollection",
-    input_collections: Mapping[str, "HistoryDatasetCollectionAssociation"],
-    input_collection_parameters: Mapping[str, BaseDataToolParameter],
-) -> str:
-    """Return the type of an output collection created without building it, e.g. for a job its filters drop.
-
-    The type may follow an input the output's filter checks for, which may be absent. Such a
-    collection is created empty, so a list stands in for a type that can't be told.
-    """
-    try:
-        collection_type: str = output_collection_type(trans, output, input_collections, input_collection_parameters)
-    except Exception:
-        collection_type = unbuilt_collection_type_fallback(output)
-    return collection_type
 
 
 class OutputCollections:
