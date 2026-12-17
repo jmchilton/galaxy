@@ -159,6 +159,10 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
             "list(cond.values()) == []",
             "'a_value' not in cond",
             "bool(cond)",
+            "'a_value' not in str(cond)",
+            "'a_value' not in repr(cond)",
+            "'a_value' not in f'{cond}'",
+            "'a_value' not in '%s' % (cond,)",
         ],
     )
     def test_conditional_with_unknown_selector_cannot_be_inspected(self, filter_text):
@@ -172,10 +176,18 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
             "rep[1].copy().get('item') == 'other'",
             "dict(rep[1])['item'] is not None",
             "{**rep[1]}['item'] is not None",
+            "'keep' not in str(rep[1])",
+            "'keep' not in repr(rep)",
+            "'other' not in f'{rep[1]}'",
         ],
     )
     def test_unknown_value_is_not_exposed_through_values(self, filter_text):
         assert self._decide(filter_text, unknown_inputs={"rep_1|item"}) is RUNTIME
+
+    @pytest.mark.parametrize("filter_text", ["str(flag) == 'False'", "repr(flag) == 'False'", "f'{flag}' == 'False'"])
+    def test_unknown_value_has_no_text(self, filter_text):
+        # Reading flag raises in the state; its value raises too where it is kept, e.g. as a repeat item.
+        assert self._decide(filter_text, unknown_inputs={"flag"}) is RUNTIME
 
     def test_known_state_keeps_dict_views(self):
         # Wrapped state reads like a dict when nothing in it is unknown.

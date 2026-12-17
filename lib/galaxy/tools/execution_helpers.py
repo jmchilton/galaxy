@@ -123,7 +123,7 @@ class _UnknownValue:
         raise _UnknownValueRead()
 
     __bool__ = __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = _unknown
-    __contains__ = __getitem__ = __iter__ = __len__ = __str__ = __call__ = _unknown
+    __contains__ = __getitem__ = __iter__ = __len__ = __str__ = __repr__ = __format__ = __call__ = _unknown
     __hash__ = None  # type: ignore[assignment]
 
     def __getattr__(self, name: str) -> NoReturn:
@@ -181,6 +181,7 @@ class _UnknownValues(dict[str, Any]):
         raise _UnknownValueRead()
 
     __getitem__ = __contains__ = __iter__ = __len__ = __bool__ = __eq__ = __ne__ = _unknown
+    __repr__ = __str__ = __format__ = _unknown
     get = keys = values = items = copy = _unknown
 
 
