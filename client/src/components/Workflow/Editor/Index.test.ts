@@ -765,9 +765,10 @@ describe("Index", () => {
                 };
             }
 
-            async function mountConnectable() {
-                const { wrapper, stepIds } = await mountWithSteps(2);
-                const [source, target] = stepIds as [number, number];
+            /** Mounts a source step, a target whose outputs depend on its connections, and `others` more steps. */
+            async function mountConnectable(others = 0) {
+                const { wrapper, stepIds } = await mountWithSteps(2 + others);
+                const [source, target, ...otherSteps] = stepIds as [number, number, ...number[]];
                 stepStore.updateStep({
                     ...stepStore.getStep(target)!,
                     config_form: toolForm,
@@ -785,7 +786,7 @@ describe("Index", () => {
                         ? connectedOutputs
                         : unconnectedOutputs,
                 }));
-                return { wrapper, source, target };
+                return { wrapper, source, target, otherSteps };
             }
 
             it("keeps the workflow output of an output a refresh hides", async () => {
@@ -802,8 +803,6 @@ describe("Index", () => {
                     await vi.advanceTimersByTimeAsync(1000);
                     await flushPromises();
                     expect(stepStore.getStep(target)?.outputs).toEqual(unconnectedOutputs);
-                    // other edits of the step keep it too
-                    stepStore.updateStepValue(target, "position", { left: 10, top: 10 });
                     expect(stepStore.getStep(target)?.workflow_outputs).toEqual([workflowOutput]);
 
                     connectionStore.addConnection(connection(target, source));
@@ -948,15 +947,24 @@ describe("Index", () => {
             it.each([
                 ["whose outputs don't depend on its connections", { outputs_depend_on_connections: false }],
                 ["whose tool isn't loaded", { config_form: undefined }],
-            ])("doesn't refresh a step %s", async (_description, partialStep) => {
-                const { source, target } = await mountConnectable();
-                stepStore.updateStep({ ...stepStore.getStep(target)!, ...partialStep });
+            ])("refreshes a connected step but not one %s", async (_description, partialStep) => {
+                const { source, target, otherSteps } = await mountConnectable(1);
+                const other = otherSteps[0]!;
+                stepStore.updateStep({
+                    ...stepStore.getStep(other)!,
+                    config_form: toolForm,
+                    outputs_depend_on_connections: true,
+                    ...partialStep,
+                });
                 await nextTick();
 
-                useConnectionStore("workflow_id").addConnection(connection(target, source));
+                const connectionStore = useConnectionStore("workflow_id");
+                connectionStore.addConnection(connection(other, source));
+                connectionStore.addConnection(connection(target, source));
                 await flushPromises();
 
-                expect(mockGetModule).not.toHaveBeenCalled();
+                expect(mockGetModule).toHaveBeenCalledTimes(1);
+                expect(mockGetModule.mock.lastCall?.[1]).toBe(target);
             });
 
             it("refreshes again if the step changes while its outputs are computed", async () => {

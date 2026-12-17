@@ -31,16 +31,16 @@ describe("buildModule", () => {
         expect(refreshOutputsPayload(toolStep({ type: "subworkflow" }))).toBeUndefined();
     });
 
-    it("keys a step by its connected inputs", () => {
+    it("keys a step by which of its inputs are connected", () => {
         const link = { id: 0, output_name: "out" };
-        expect(connectedInputsKey(toolStep({ input_connections: { b: [link], a: link } }))).toBe(
-            JSON.stringify(["a", "b"]),
-        );
-        expect(connectedInputsKey(toolStep({ input_connections: { a: link, b: [], c: undefined } }))).toBe(
-            JSON.stringify(["a"]),
-        );
-        expect(connectedInputsKey(toolStep({ input_connections: { a: [link, { id: 2, output_name: "x" }] } }))).toBe(
-            JSON.stringify(["a"]),
-        );
+        const key = (input_connections: Step["input_connections"]) =>
+            connectedInputsKey(toolStep({ input_connections }));
+
+        expect(key({ a: link })).not.toBe(key({}));
+        expect(key({ a: link, b: link })).not.toBe(key({ a: link }));
+        // not by the order of the inputs, how many links an input has, or emptied inputs
+        expect(key({ b: [link], a: link })).toBe(key({ a: link, b: link }));
+        expect(key({ a: [link, { id: 2, output_name: "x" }] })).toBe(key({ a: link }));
+        expect(key({ a: link, b: [], c: undefined })).toBe(key({ a: link }));
     });
 });

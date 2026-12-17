@@ -130,6 +130,23 @@ describe("Node", () => {
         });
     });
 
+    it("renders an invalid terminal for a workflow output of an output the step lacks", async () => {
+        // e.g. one its tool's output filters drop now that the input they read is disconnected
+        const step = {
+            ...TOOL_STEP,
+            outputs: [{ name: "out_1", extensions: ["txt"] }],
+            workflow_outputs: [{ output_name: "out_2", label: "labelled out_2" }],
+        };
+        const { wrapper } = mountNode(mount, { step });
+        await flushPromises();
+
+        const outputs = wrapper.findAllComponents(NodeOutput).map((output) => output.props("output"));
+        expect(outputs).toHaveLength(2);
+        expect(outputs[0]).toMatchObject({ name: "out_1" });
+        expect(outputs[0]).not.toHaveProperty("valid", false);
+        expect(outputs[1]).toMatchObject({ name: "out_2", valid: false });
+    });
+
     it("lets keyboard users into the tool recommendations popover", async () => {
         galaxyConfig.enable_tool_recommendations = true;
         try {

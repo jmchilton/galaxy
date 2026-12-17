@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTestStep } from "@/components/Workflow/Editor/test_fixtures";
 import {
+    type DataOutput,
     getCombinedStepInputs,
     type InputTerminalSource,
     type NewStep,
@@ -71,6 +72,46 @@ describe("Connection Store", () => {
         expect(connectionStore.connections.length).toBe(1);
         stepStore.removeStep(stepOne.id);
         expect(connectionStore.connections.length).toBe(0);
+    });
+});
+
+describe("workflow outputs of outputs a step lacks", () => {
+    const outputOne: DataOutput = { name: "out_1", extensions: ["txt"], optional: false };
+    const outputTwo: DataOutput = { name: "out_2", extensions: ["txt"], optional: false };
+    const workflowOutputTwo = { output_name: "out_2", label: "labelled out_2" };
+    // e.g. of an output a refresh hid, or of a missing tool
+    const workflowOutputThree = { output_name: "out_3", label: "labelled out_3" };
+
+    beforeEach(() => {
+        setActivePinia(createPinia());
+    });
+
+    function addStep() {
+        const stepStore = useWorkflowStepStore("mock-workflow");
+        const step = stepStore.addStep({
+            ...workflowStepZero,
+            outputs: [outputOne, outputTwo],
+            workflow_outputs: [workflowOutputTwo, workflowOutputThree],
+        });
+        return { stepStore, step };
+    }
+
+    it("are kept by updates, which drop only those of the outputs they remove", () => {
+        const { stepStore, step } = addStep();
+
+        stepStore.updateStepValue(step.id, "position", { left: 10, top: 10 });
+        expect(stepStore.getStep(step.id)?.workflow_outputs).toEqual([workflowOutputTwo, workflowOutputThree]);
+
+        stepStore.updateStep({ ...stepStore.getStep(step.id)!, outputs: [outputOne] });
+        expect(stepStore.getStep(step.id)?.workflow_outputs).toEqual([workflowOutputThree]);
+    });
+
+    it("are kept when the step's outputs are set", () => {
+        const { stepStore, step } = addStep();
+
+        stepStore.setStepOutputs(step.id, [outputOne]);
+        expect(stepStore.getStep(step.id)?.outputs).toEqual([outputOne]);
+        expect(stepStore.getStep(step.id)?.workflow_outputs).toEqual([workflowOutputTwo, workflowOutputThree]);
     });
 });
 
