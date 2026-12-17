@@ -48,6 +48,7 @@ from galaxy.tool_util.patches import (
     NotAKeyReason,
     NULL_ENTRY_MESSAGE,
     NULL_MESSAGE,
+    NULL_REQUIRED_MESSAGE,
     NULL_VALUE,
     op_touches_requirements,
     OpApplication,
@@ -840,11 +841,12 @@ def test_every_null_entry_and_key_is_a_problem_at_its_own_location() -> None:
 def test_the_null_messages_are_exported() -> None:
     import galaxy.tool_util.patches as patches
 
-    assert {"NULL_VALUE", "NULL_MESSAGE", "NULL_ENTRY_MESSAGE"} <= set(patches.__all__)
-    assert (NULL_VALUE, NULL_MESSAGE, NULL_ENTRY_MESSAGE) == (
+    assert {"NULL_VALUE", "NULL_MESSAGE", "NULL_ENTRY_MESSAGE", "NULL_REQUIRED_MESSAGE"} <= set(patches.__all__)
+    assert (NULL_VALUE, NULL_MESSAGE, NULL_ENTRY_MESSAGE, NULL_REQUIRED_MESSAGE) == (
         "null_value",
         "Input is null; leave the key out",
         "Input is null; leave the entry out",
+        "Input is null; give the key a value",
     )
 
 
