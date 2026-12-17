@@ -105,6 +105,25 @@ class TestBuildWorkflowModule(ApiTestCase):
         assert _output_names(module) == ["out_1", "out_2"]
 
     @skip_without_tool("output_filter_with_input")
+    def test_build_module_reads_parameter_step_default(self):
+        # A step default replaces produce_out_1 when the step runs, so its value is known, and out_1's
+        # filter decides on it. A default whose form value the user changed is dropped, as on save.
+        connections = {"input_1": [{"id": 0, "output_name": "output"}]}
+        cases = [
+            ("false", False, ["out_3"]),
+            ("true", True, ["out_1", "out_3"]),
+            ("false", True, ["out_3"]),
+        ]
+        for form_value, step_default, expected in cases:
+            module = self._build_tool_module(
+                "output_filter_with_input",
+                inputs={"produce_out_1": form_value},
+                input_connections=connections,
+                **{"in": {"produce_out_1": {"default": step_default}}},
+            )
+            assert _output_names(module) == expected, (form_value, step_default)
+
+    @skip_without_tool("output_filter_with_input")
     def test_build_module_refreshes_outputs_from_step_tool_state(self):
         # The editor refreshes a step's outputs from its tool state, without form values, when
         # its connections change. The state is kept, not reset to the tool's defaults.

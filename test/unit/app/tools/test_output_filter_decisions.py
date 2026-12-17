@@ -11,7 +11,10 @@ from galaxy.tools.execution_helpers import (
     OutputFilterDecision,
 )
 from galaxy.util.unittest import TestCase
-from galaxy.workflow.modules import output_filter_state
+from galaxy.workflow.modules import (
+    output_filter_state,
+    step_parameter_defaults,
+)
 
 KEEP = OutputFilterDecision.KEEP
 DROP = OutputFilterDecision.DROP
@@ -81,6 +84,16 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
     def _decide(self, *filters: str, unknown_inputs=frozenset()) -> OutputFilterDecision:
         tool = self._tool(*filters)
         return decide_output(tool, tool.outputs["out"], STATE, frozenset(unknown_inputs))
+
+    def _decide_for_step_with_defaults(
+        self, filter_text: str, state_inputs: dict[str, Any], step_defaults: dict[str, Any], connected=frozenset()
+    ) -> OutputFilterDecision:
+        """Decide as a saved workflow step with raw input defaults ``step_defaults`` and inputs ``connected`` does."""
+        tool = self._tool(filter_text)
+        given_at_runtime = set(connected) | step_defaults.keys()
+        parameter_defaults = step_parameter_defaults(tool.inputs, state_inputs, step_defaults, connected, self.app)
+        state, unknown_inputs = output_filter_state(tool.inputs, state_inputs, given_at_runtime, parameter_defaults)
+        return decide_output(tool, tool.outputs["out"], state, unknown_inputs)
 
     def _decide_for_step(
         self, filter_text: str, state_inputs: dict[str, Any], given_at_runtime
@@ -188,3 +201,41 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
         # The workflow editor builds a step from its form, without its connections.
         state_inputs = {**STATE, "input": RUNTIME_VALUE}
         assert self._decide_for_step("input is not None", state_inputs, given_at_runtime=None) is RUNTIME
+
+    @pytest.mark.parametrize(
+        "filter_text, step_defaults, decision",
+        [
+            ("flag", {"flag": False}, DROP),
+            ("flag", {"flag": True}, KEEP),
+            ("not flag", {"flag": False}, KEEP),
+            ("sel == 'yes'", {"sel": "yes"}, KEEP),
+            ("sect['inner'] == 'a'", {"sect|inner": "b"}, DROP),
+            ("cond['a_value'] == 'x'", {"cond|a_value": "z"}, DROP),
+        ],
+    )
+    def test_step_parameter_with_step_default_takes_it(self, filter_text, step_defaults, decision):
+        # The step default replaces the parameter's value when the step runs, whatever the state holds.
+        state_inputs = {**STATE, "flag": not step_defaults.get("flag", False)}
+        assert self._decide_for_step_with_defaults(filter_text, state_inputs, step_defaults) is decision
+
+    def test_step_dataset_input_with_step_default_is_unknown(self):
+        state_inputs = {**STATE, "input": RUNTIME_VALUE}
+        step_defaults = {"input": {"class": "File", "location": "https://example.org/a.txt"}}
+        assert self._decide_for_step_with_defaults("input is not None", state_inputs, step_defaults) is RUNTIME
+
+    def test_step_parameter_set_at_runtime_with_step_default_is_unknown(self):
+        # The value given when the workflow runs replaces the step default.
+        state_inputs = {**STATE, "flag": RUNTIME_VALUE}
+        assert self._decide_for_step_with_defaults("flag", state_inputs, {"flag": False}) is RUNTIME
+
+    def test_connected_step_parameter_with_step_default_is_unknown(self):
+        assert self._decide_for_step_with_defaults("flag", STATE, {"flag": False}, connected={"flag"}) is RUNTIME
+
+    def test_step_parameter_defaults_are_decoded_as_the_tool_state(self):
+        tool = self._tool("flag")
+        defaults = {"flag": True, "sect|inner": 7, "input": {"class": "File"}, "sel": "no"}
+
+        parameter_defaults = step_parameter_defaults(tool.inputs, STATE, defaults, {"sel"}, self.app)
+
+        # a text default of 7 is the text "7"; dataset and connected inputs are left out
+        assert parameter_defaults == {"flag": True, "sect|inner": "7"}

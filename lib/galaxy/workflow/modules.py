@@ -11,6 +11,7 @@ from collections.abc import (
     Callable,
     Collection,
     Iterable,
+    Mapping,
     Set as AbstractSet,
 )
 from enum import StrEnum
@@ -870,13 +871,17 @@ def step_inputs_given_at_runtime(step: WorkflowStep) -> frozenset[str]:
     """Return the inputs, by prefixed name, that ``step`` is given values for when it runs.
 
     Those are the connected inputs and the inputs with a step default, which replaces their value.
+    The value a parameter's default gives is known before the step runs, see ``step_parameter_defaults``.
     """
     connected = {connection.input_name for connection in step.input_connections}
     return frozenset(connected | {step_input.name for step_input in step.inputs if step_input.default_value_set})
 
 
 def output_filter_state(
-    tool_inputs: ToolInputsT, state_inputs: dict[str, Any], given_at_runtime: AbstractSet[str] | None
+    tool_inputs: ToolInputsT,
+    state_inputs: dict[str, Any],
+    given_at_runtime: AbstractSet[str] | None,
+    parameter_defaults: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], set[str]]:
     """Return the state a tool step's output filters are evaluated on, and the inputs it doesn't know.
 
@@ -885,11 +890,18 @@ def output_filter_state(
     ``step_inputs_given_at_runtime``) and the parameters set at runtime. Another dataset input has no
     dataset, whatever placeholder the state holds. If ``given_at_runtime`` is None, the step's
     connections are not known, and every dataset input is unknown.
+
+    ``parameter_defaults`` holds the step defaults that replace the value of a parameter when the step
+    runs, by prefixed name (see ``step_parameter_defaults``). Those values are known: the state takes
+    them, also if ``given_at_runtime`` names the parameter.
     """
     state = make_dict_copy(state_inputs)
-    unknown_inputs = set(given_at_runtime or ())
+    parameter_defaults = parameter_defaults or {}
+    unknown_inputs = set(given_at_runtime or ()) - parameter_defaults.keys()
 
     def callback(input: ToolParameter, prefixed_name: str, value: Any, **kwargs: Any) -> Any:
+        if prefixed_name in parameter_defaults:
+            return parameter_defaults[prefixed_name]
         if prefixed_name in unknown_inputs:
             return NO_REPLACEMENT
         if input.type in ("data", "data_collection"):
@@ -2883,6 +2895,25 @@ def step_input_form_defaults(
     return form_defaults
 
 
+def step_parameter_defaults(
+    inputs: ToolInputsT,
+    state_inputs: dict[str, Any],
+    defaults: dict[str, Any],
+    connected_input_names: Collection[str],
+    app,
+) -> dict[str, Any]:
+    """Return the step input defaults that a step's parameters take when it runs, decoded, by prefixed name.
+
+    A step default replaces the value of an unconnected input when the step runs. For the parameters
+    ``step_input_form_defaults`` finds, the value is known before then. A default on a dataset input,
+    or on a parameter set at runtime or that changes other inputs, is not.
+    """
+    return {
+        form_default.name: form_default.value
+        for form_default in step_input_form_defaults(inputs, state_inputs, defaults, connected_input_names, app)
+    }
+
+
 def same_form_value(form_value: Any, default: Any) -> bool:
     """Compare a tool form value with a step input default, both decoded as the saved tool state.
 
@@ -2956,6 +2987,9 @@ class ToolModule(WorkflowModule):
         # Prefixed names of the inputs the step is given values for when it runs, see
         # step_inputs_given_at_runtime; None if the step's connections are not known.
         self.inputs_given_at_runtime: AbstractSet[str] | None = None
+        # The step defaults of the unconnected inputs, raw, by prefixed name; the output filters read
+        # those that parameters take as known values, see step_parameter_defaults.
+        self.unconnected_step_defaults: dict[str, Any] = {}
 
     # ---- Creating modules from various representations ---------------------
 
@@ -3042,6 +3076,10 @@ class ToolModule(WorkflowModule):
         )
         module.workflow_outputs = step.workflow_outputs
         module.inputs_given_at_runtime = step_inputs_given_at_runtime(step)
+        connected_input_names = {connection.input_name for connection in step.input_connections}
+        module.unconnected_step_defaults = {
+            name: value for name, value in step.input_defaults.items() if name not in connected_input_names
+        }
         module.post_job_actions = {}
         for pja in step.post_job_actions:
             module.post_job_actions[pja.action_type] = pja
@@ -3199,7 +3237,12 @@ class ToolModule(WorkflowModule):
         if self.tool:
             # An output whose filters depend on runtime is offered: the step has it, but it may be null.
             filter_state, unknown_inputs = output_filter_state(
-                self.tool.inputs, self.state.inputs, self.inputs_given_at_runtime
+                self.tool.inputs,
+                self.state.inputs,
+                self.inputs_given_at_runtime,
+                step_parameter_defaults(
+                    self.tool.inputs, self.state.inputs, self.unconnected_step_defaults, (), self.trans.app
+                ),
             )
             for name, tool_output in self.tool.outputs.items():
                 if decide_output(self.tool, tool_output, filter_state, unknown_inputs) is OutputFilterDecision.DROP:
@@ -3396,16 +3439,20 @@ class ToolModule(WorkflowModule):
     def add_step_defaults_given_at_runtime(self, step_in: dict[str, Any] | None) -> None:
         """Count the inputs with a step default in ``step_in`` (a step's ``in`` block) as given at runtime.
 
-        As saving the step does, a default whose tool form value the user changed is dropped. Nothing
-        changes if the step's connections are not known.
+        As saving the step does, a default whose tool form value the user changed is dropped. The
+        defaults of unconnected inputs are kept, for the output filters to read those parameters take
+        as known values. Nothing changes if the step's connections are not known.
         """
         if self.inputs_given_at_runtime is None or not step_in:
             return
         defaults = {
             name: value["default"] for name, value in step_in.items() if isinstance(value, dict) and "default" in value
         }
-        changed_in_form = self.step_input_defaults_changed_in_form(defaults, self.inputs_given_at_runtime)
-        self.inputs_given_at_runtime = self.inputs_given_at_runtime | (defaults.keys() - changed_in_form)
+        connected_input_names = self.inputs_given_at_runtime
+        changed_in_form = self.step_input_defaults_changed_in_form(defaults, connected_input_names)
+        kept = defaults.keys() - changed_in_form
+        self.inputs_given_at_runtime = connected_input_names | kept
+        self.unconnected_step_defaults = {name: defaults[name] for name in kept if name not in connected_input_names}
 
     def step_input_defaults_changed_in_form(
         self, defaults: dict[str, Any], connected_input_names: Collection[str]
@@ -3493,8 +3540,14 @@ class ToolModule(WorkflowModule):
             stored_state.decode(
                 self.step_state_to_tool_state(step.tool_inputs or {}), Bunch(inputs=self.tool.inputs), trans.app
             )
+            connected_input_names = {connection.input_name for connection in step.input_connections}
             _, step_unknown_inputs = output_filter_state(
-                self.tool.inputs, stored_state.inputs, step_inputs_given_at_runtime(step)
+                self.tool.inputs,
+                stored_state.inputs,
+                step_inputs_given_at_runtime(step),
+                step_parameter_defaults(
+                    self.tool.inputs, stored_state.inputs, step.input_defaults, connected_input_names, trans.app
+                ),
             )
         self.state, step_errors = self.compute_runtime_state(
             trans, step, step_updates=progress.param_map.get(step.id), replace_default_values=True
