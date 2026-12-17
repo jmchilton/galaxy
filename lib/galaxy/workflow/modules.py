@@ -118,6 +118,7 @@ from galaxy.tools.execute import (
 )
 from galaxy.tools.execution_helpers import (
     decide_outputs,
+    fixed_output_format,
     OutputFilterDecision,
     tool_has_output_filters,
 )
@@ -202,6 +203,7 @@ from galaxy.workflow.workflow_parameter_input_definitions import (
 )
 
 if TYPE_CHECKING:
+    from galaxy.datatypes.registry import Registry
     from galaxy.managers.context import (
         ProvidesAppContext,
         ProvidesHistoryContext,
@@ -875,13 +877,25 @@ def disconnected_subworkflow_inputs_message(input_steps: list[WorkflowStep]) -> 
     return f"Subworkflow has disconnected required input {input_names}"
 
 
+class OutputFilterState(NamedTuple):
+    """The state the output filters of a workflow step are evaluated on, see ``output_filter_state``."""
+
+    state: dict[str, Any]
+    # Inputs, by prefixed name, whose values are known only when the step runs.
+    unknown_inputs: set[str]
+    # The datatypes of some unknown dataset inputs, which a filter can read, by prefixed name.
+    declared_extensions: dict[str, str]
+
+
 def output_filter_state(
     tool_inputs: ToolInputsT,
     state_inputs: dict[str, Any],
     given_at_runtime: AbstractSet[str] | None,
     parameter_defaults: Mapping[str, Any] | None = None,
-) -> tuple[dict[str, Any], set[str]]:
-    """Return the state a tool step's output filters are evaluated on, and the inputs it doesn't know.
+    declared_formats: Mapping[str, str] | None = None,
+    datatypes_registry: "Registry | None" = None,
+) -> OutputFilterState:
+    """Return the state a tool step's output filters are evaluated on, and what it doesn't know of it.
 
     ``state_inputs`` is the step's configured state of ``tool_inputs``, with placeholders for the values
     given at runtime. The unknown inputs, by prefixed name, are those in ``given_at_runtime`` (the
@@ -892,15 +906,27 @@ def output_filter_state(
     ``parameter_defaults`` holds the step defaults that replace the value of a parameter when the step
     runs, by prefixed name (see ``step_parameter_defaults``). Those values are known: the state takes
     them, also if ``given_at_runtime`` names the parameter.
+
+    ``declared_formats`` holds the datatypes of connected datasets (see ``step_input_declared_formats``),
+    which ``datatypes_registry`` resolves. A filter can read the datatype of such an input when the
+    input accepts it as is; otherwise a job would convert the dataset to another datatype.
     """
     state = make_dict_copy(state_inputs)
     parameter_defaults = parameter_defaults or {}
     unknown_inputs = set(given_at_runtime or ()) - parameter_defaults.keys()
+    declared_extensions: dict[str, str] = {}
+    assert not declared_formats or datatypes_registry is not None
 
     def callback(input: ToolParameter, prefixed_name: str, value: Any, **kwargs: Any) -> Any:
         if prefixed_name in parameter_defaults:
             return parameter_defaults[prefixed_name]
         if prefixed_name in unknown_inputs:
+            ext = declared_formats.get(prefixed_name) if declared_formats else None
+            if ext and isinstance(input, DataToolParameter) and input.type == "data" and not input.multiple:
+                assert datatypes_registry is not None
+                datatype = datatypes_registry.get_datatype_by_extension(ext)
+                if datatype is not None and datatype.matches_any(input.formats):
+                    declared_extensions[prefixed_name] = ext
             return NO_REPLACEMENT
         if input.type in ("data", "data_collection"):
             if given_at_runtime is None:
@@ -918,7 +944,56 @@ def output_filter_state(
         no_replacement_value=NO_REPLACEMENT,
         replace_conditional_test_values=False,
     )
-    return state, unknown_inputs
+    return OutputFilterState(state, unknown_inputs, declared_extensions)
+
+
+def _step_tool(trans: "ProvidesHistoryContext", step: WorkflowStep) -> Tool | None:
+    """Return the tool of tool step ``step``, as its module finds it."""
+    module = getattr(step, "module", None)  # set on the steps of an invocation
+    if isinstance(module, ToolModule):
+        return module.tool
+    return ToolModule(
+        trans,
+        step.effective_tool_id,
+        tool_version=step.tool_version,
+        tool_uuid=step.tool_uuid,
+        exact_tools=False,
+        view_only=True,
+        step_user_defined_tool=step.user_defined_tool,
+    ).tool
+
+
+def step_input_declared_formats(trans: "ProvidesHistoryContext", step: WorkflowStep) -> dict[str, str]:
+    """Return the datatype the connected datasets of ``step`` have, from the workflow alone, by input name.
+
+    That is the inputs connected only to a tool output with a fixed format (``fixed_output_format``),
+    which no post job action of its step changes. Every dataset of such an output, and every element
+    of its collection when its step maps over, has that datatype. Its step must run unconditionally
+    and the output must have no filter, so that no element is a null. Datasets of workflow inputs,
+    which their user chooses, have no such datatype; nor do inputs with a step default.
+    """
+    connections_by_input: dict[str, list[WorkflowStepConnection]] = {}
+    for connection in step.input_connections:
+        connections_by_input.setdefault(connection.input_name, []).append(connection)
+    defaults = {step_input.name for step_input in step.inputs if step_input.default_value_set}
+    declared_formats: dict[str, str] = {}
+    for input_name, connections in connections_by_input.items():
+        if len(connections) != 1 or input_name in defaults:
+            continue
+        output_step, output_name = connections[0].output_step, connections[0].output_name
+        if output_step.type != "tool" or output_step.when_expression or not output_name:
+            continue
+        if any(
+            pja.action_type == "ChangeDatatypeAction" and pja.output_name == output_name
+            for pja in output_step.post_job_actions
+        ):
+            continue
+        tool = _step_tool(trans, output_step)
+        output = tool.outputs.get(output_name) if tool else None
+        if output is None or output.filters or (format := fixed_output_format(output)) is None:
+            continue
+        declared_formats[input_name] = format
+    return declared_formats
 
 
 def _missing_element_failure(
@@ -2990,6 +3065,9 @@ class ToolModule(WorkflowModule):
         # known, and its step input defaults (its ``in`` block), raw, by prefixed name.
         self.connected_input_names: frozenset[str] | None = None
         self.step_input_defaults: dict[str, Any] = {}
+        # The step the module is built from, whose connections give the datatypes of connected datasets.
+        self._workflow_step: WorkflowStep | None = None
+        self._input_declared_formats: Mapping[str, str] | None = None
 
     # ---- Creating modules from various representations ---------------------
 
@@ -3077,6 +3155,7 @@ class ToolModule(WorkflowModule):
         module.workflow_outputs = step.workflow_outputs
         module.connected_input_names = frozenset(connection.input_name for connection in step.input_connections)
         module.step_input_defaults = step.input_defaults
+        module._workflow_step = step
         module.post_job_actions = {}
         for pja in step.post_job_actions:
             module.post_job_actions[pja.action_type] = pja
@@ -3229,6 +3308,16 @@ class ToolModule(WorkflowModule):
             visit_input_values(self.tool.inputs, self.state.inputs, callback)
         return inputs
 
+    def input_declared_formats(self) -> Mapping[str, str]:
+        """The datatypes of the connected datasets of the step, see ``step_input_declared_formats``.
+
+        Empty if the module wasn't built from a workflow step, whose connections it follows.
+        """
+        if self._input_declared_formats is None:
+            step = self._workflow_step
+            self._input_declared_formats = step_input_declared_formats(self.trans, step) if step else {}
+        return self._input_declared_formats
+
     def get_all_outputs(self, data_only=False):
         data_outputs = []
         if self.tool:
@@ -3290,11 +3379,12 @@ class ToolModule(WorkflowModule):
         decisions = decide_outputs(tool, *self._output_filter_state(self.state.inputs))
         return {name for name, decision in decisions.items() if decision is OutputFilterDecision.DROP}
 
-    def _output_filter_state(self, state_inputs: dict[str, Any]) -> tuple[dict[str, Any], set[str]]:
+    def _output_filter_state(self, state_inputs: dict[str, Any]) -> OutputFilterState:
         """Return the state the step's output filters read for tool state ``state_inputs``, and its unknowns.
 
         See ``output_filter_state``: the step's connected inputs and its inputs with a step default are
-        given at runtime, and the step defaults that parameters take are known values.
+        given at runtime, the step defaults that parameters take are known values, and a filter can read
+        the datatype of a connected dataset that the workflow determines (``input_declared_formats``).
         """
         assert self.tool
         inputs = self.tool.inputs
@@ -3303,7 +3393,14 @@ class ToolModule(WorkflowModule):
         parameter_defaults = step_parameter_defaults(
             inputs, state_inputs, self.step_input_defaults, connected or (), self.trans.app
         )
-        return output_filter_state(inputs, state_inputs, given_at_runtime, parameter_defaults)
+        return output_filter_state(
+            inputs,
+            state_inputs,
+            given_at_runtime,
+            parameter_defaults,
+            self.input_declared_formats(),
+            self.trans.app.datatypes_registry,
+        )
 
     def get_config_form(self, step=None):
         if self.tool:
@@ -3523,21 +3620,25 @@ class ToolModule(WorkflowModule):
                 f"Tool {self.tool_id} missing. Cannot recover runtime state.", tool_id=self.tool_id
             )
 
-    def _step_unknown_inputs(self, trans: "ProvidesAppContext", step: WorkflowStep) -> frozenset[str]:
+    def _step_unknown_inputs(
+        self, trans: "ProvidesAppContext", step: WorkflowStep
+    ) -> tuple[frozenset[str], Mapping[str, str]]:
         """The inputs, by prefixed name, the workflow editor doesn't know the value of for ``step``.
 
-        ``step`` is the step this module was built from. Only the output filters of a mapped-over run
-        read them, see ``WorkflowStepExecutionTracker``.
+        Also returns the datatypes the editor reads for some of those inputs, the connected datasets,
+        by prefixed name. ``step`` is the step this module was built from, whose connections
+        ``input_declared_formats`` follows. Only the output filters of a mapped-over run read them,
+        see ``WorkflowStepExecutionTracker``.
         """
         if self.tool is None or not tool_has_output_filters(self.tool):
-            return frozenset()
+            return frozenset(), {}
         # The stored state, as the editor sees it: the invoker replaced its runtime values in self.state.
         stored_state = DefaultToolState()
         stored_state.decode(
             self.step_state_to_tool_state(step.tool_inputs or {}), Bunch(inputs=self.tool.inputs), trans.app
         )
-        _, unknown_inputs = self._output_filter_state(stored_state.inputs)
-        return frozenset(unknown_inputs)
+        filter_state = self._output_filter_state(stored_state.inputs)
+        return frozenset(filter_state.unknown_inputs), filter_state.declared_extensions
 
     def execute(
         self,
@@ -3747,6 +3848,9 @@ class ToolModule(WorkflowModule):
             recorded_job_indexes=recorded_job_indexes,
         )
         try:
+            step_unknown_inputs, step_declared_extensions = (
+                self._step_unknown_inputs(trans, step) if collection_info else (frozenset(), {})
+            )
             mapping_params = MappingParameters(
                 tool_state.inputs,
                 param_combinations,
@@ -3781,7 +3885,8 @@ class ToolModule(WorkflowModule):
                 recorded_job_indexes=recorded_job_indexes,
                 workflow_resource_parameters=resource_parameters,
                 credentials_context=credentials_context,
-                step_unknown_inputs=self._step_unknown_inputs(trans, step) if collection_info else frozenset(),
+                step_unknown_inputs=step_unknown_inputs,
+                step_declared_extensions=step_declared_extensions,
             )
             complete = True
         except PartialJobExecution as pje:

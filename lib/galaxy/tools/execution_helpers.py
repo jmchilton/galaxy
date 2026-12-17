@@ -8,6 +8,7 @@ import logging
 from collections.abc import (
     Iterable,
     Iterator,
+    Mapping,
     Set as AbstractSet,
 )
 from enum import Enum
@@ -25,6 +26,12 @@ from galaxy.model import (
     DatasetInstance,
     History,
 )
+from galaxy.tool_util.parser.output_actions import (
+    FormatToolOutputAction,
+    ToolOutputActionConditional,
+    ToolOutputActionGroup,
+)
+from galaxy.tool_util.parser.output_objects import ToolOutput
 from galaxy.tools.parameters.grouping import (
     Conditional,
     Repeat,
@@ -133,6 +140,21 @@ class _UnknownValue:
 UNKNOWN_VALUE = _UnknownValue()
 
 
+class _DeclaredExtensionDataset(_UnknownValue):
+    """A dataset of which only the datatype is known, from the format its upstream output declares.
+
+    Reading ``ext`` or ``extension`` gives the datatype, as on a dataset. The dataset exists: its
+    upstream output is never null. Any other use raises ``_UnknownValueRead``.
+    """
+
+    def __init__(self, ext: str):
+        self.ext = self.extension = ext
+
+    def __bool__(self) -> bool:  # type: ignore[override]
+        # The dataset exists, as ``is not None`` finds too.
+        return True
+
+
 class _PartiallyKnownValues(dict[str, Any]):
     """Tool state an output filter reads, in which reading an unknown input raises ``_UnknownValueRead``.
 
@@ -186,11 +208,16 @@ class _UnknownValues(dict[str, Any]):
 
 
 def _partially_known_state(
-    inputs: "ToolInputsT", values: dict[str, Any], unknown_inputs: AbstractSet[str], prefix: str = ""
+    inputs: "ToolInputsT",
+    values: dict[str, Any],
+    unknown_inputs: AbstractSet[str],
+    declared_extensions: Mapping[str, str],
+    prefix: str = "",
 ) -> _PartiallyKnownValues:
     """Copy ``values``, the state of ``inputs``, marking the inputs named in ``unknown_inputs`` unknown.
 
-    ``unknown_inputs`` holds prefixed names, as ``visit_input_values`` builds them.
+    An unknown dataset input in ``declared_extensions`` has a known datatype only. Both hold
+    prefixed names, as ``visit_input_values`` builds them.
     """
     state = _PartiallyKnownValues(values)
     for input in inputs.values():
@@ -199,7 +226,9 @@ def _partially_known_state(
             if isinstance(value, list):
                 state[input.name] = [
                     (
-                        _partially_known_state(input.inputs, item, unknown_inputs, f"{prefix}{input.name}_{index}|")
+                        _partially_known_state(
+                            input.inputs, item, unknown_inputs, declared_extensions, f"{prefix}{input.name}_{index}|"
+                        )
                         if isinstance(item, dict)
                         else item
                     )
@@ -223,14 +252,17 @@ def _partially_known_state(
             case_inputs: ToolInputsT = {}
             if 0 <= current_case < len(input.cases):
                 case_inputs = input.cases[current_case].inputs or {}
-            state[input.name] = _partially_known_state(case_inputs, value, unknown_inputs, conditional_prefix)
+            state[input.name] = _partially_known_state(
+                case_inputs, value, unknown_inputs, declared_extensions, conditional_prefix
+            )
         elif isinstance(input, Section):
             if isinstance(value, dict):
                 state[input.name] = _partially_known_state(
-                    input.inputs, value, unknown_inputs, f"{prefix}{input.name}|"
+                    input.inputs, value, unknown_inputs, declared_extensions, f"{prefix}{input.name}|"
                 )
-        elif f"{prefix}{input.name}" in unknown_inputs:
-            state[input.name] = UNKNOWN_VALUE
+        elif (prefixed_name := f"{prefix}{input.name}") in unknown_inputs:
+            ext = declared_extensions.get(prefixed_name)
+            state[input.name] = UNKNOWN_VALUE if ext is None else _DeclaredExtensionDataset(ext)
     return state
 
 
@@ -239,9 +271,19 @@ def tool_has_output_filters(tool: "Tool") -> bool:
     return any(output.filters for output in tool.outputs.values())
 
 
-def _filter_namespace(tool: "Tool", incoming: dict[str, Any], unknown_inputs: AbstractSet[str]) -> dict[str, Any]:
-    """The tool state output filters are evaluated on, in which reading an input of ``unknown_inputs`` raises."""
-    return _partially_known_state(tool.inputs, incoming, unknown_inputs) if unknown_inputs else incoming
+def _filter_namespace(
+    tool: "Tool",
+    incoming: dict[str, Any],
+    unknown_inputs: AbstractSet[str],
+    declared_extensions: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """The tool state output filters are evaluated on, in which reading an input of ``unknown_inputs`` raises.
+
+    Of the unknown dataset inputs in ``declared_extensions``, a filter can read the datatype given there.
+    """
+    if not unknown_inputs:
+        return incoming
+    return _partially_known_state(tool.inputs, incoming, unknown_inputs, declared_extensions or {})
 
 
 def _decide(tool: "Tool", output: "ToolOutputBase", namespace: dict[str, Any]) -> OutputFilterDecision:
@@ -262,22 +304,27 @@ def decide_output(
     output: "ToolOutputBase",
     incoming: dict[str, Any],
     unknown_inputs: AbstractSet[str] = frozenset(),
+    declared_extensions: Mapping[str, str] | None = None,
 ) -> OutputFilterDecision:
     """Decide whether the filters of ``output`` create it for tool state ``incoming``.
 
     Each filter is evaluated on ``incoming``. ``unknown_inputs`` names the inputs, by prefixed
     name, whose values are known only when a job runs: a filter that reads one of them depends
     on runtime, unless an earlier filter drops the output. A filter that fails keeps the output.
+
+    ``declared_extensions`` gives the datatype of some unknown dataset inputs, by prefixed name:
+    a filter can read their ``ext`` (or ``extension``), but nothing else.
     """
     if not output.filters:
         return OutputFilterDecision.KEEP
-    return _decide(tool, output, _filter_namespace(tool, incoming, unknown_inputs))
+    return _decide(tool, output, _filter_namespace(tool, incoming, unknown_inputs, declared_extensions))
 
 
 def decide_outputs(
     tool: "Tool",
     incoming: dict[str, Any],
     unknown_inputs: AbstractSet[str] = frozenset(),
+    declared_extensions: Mapping[str, str] | None = None,
 ) -> dict[str, OutputFilterDecision]:
     """Decide, as ``decide_output`` does, for each output of ``tool``, by output name, in tool order.
 
@@ -290,9 +337,46 @@ def decide_outputs(
             decisions[name] = OutputFilterDecision.KEEP
             continue
         if namespace is None:
-            namespace = _filter_namespace(tool, incoming, unknown_inputs)
+            namespace = _filter_namespace(tool, incoming, unknown_inputs, declared_extensions)
         decisions[name] = _decide(tool, output, namespace)
     return decisions
+
+
+# Declared formats a job doesn't create its dataset with: they follow an input, or the datatype is
+# set when the job finishes.
+_UNFIXED_FORMATS = ("input", "data", *UNRESOLVED_EXTENSIONS)
+
+
+def _actions_may_change_format(group: ToolOutputActionGroup) -> bool:
+    for action in group.actions:
+        if isinstance(action, FormatToolOutputAction):
+            return True
+        if isinstance(action, ToolOutputActionConditional) and any(
+            _actions_may_change_format(case) for case in action.cases
+        ):
+            return True
+    return False
+
+
+def fixed_output_format(output: "ToolOutputBase") -> str | None:
+    """Return the datatype of every dataset that tool output ``output`` creates, or None if it varies.
+
+    The datatype varies if the output takes it from an input (``format_source``), if
+    ``change_format`` or a format ``<action>`` may change it, if a dataset discovered after the job
+    becomes the output (``assign_primary_output``), or if it is set when the job finishes. Output
+    collections have no single datatype.
+    """
+    if (
+        type(output) is not ToolOutput
+        or output.format_source is not None
+        or output.change_format
+        or any(description.assign_primary_output for description in output.dataset_collector_descriptions)
+        or (output.actions is not None and _actions_may_change_format(output.actions))
+        or not output.format
+        or output.format in _UNFIXED_FORMATS
+    ):
+        return None
+    return str(output.format)
 
 
 def filter_output(tool: "Tool", output: "ToolOutputBase", incoming: dict[str, Any]) -> bool:

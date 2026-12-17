@@ -10,6 +10,7 @@ import typing
 from abc import abstractmethod
 from collections.abc import (
     Callable,
+    Mapping,
     Sequence,
     Set as AbstractSet,
 )
@@ -260,6 +261,7 @@ def execute(
     validate_outputs: bool = False,
     post_job_actions: list[model.PostJobAction] | None = None,
     step_unknown_inputs: AbstractSet[str] = frozenset(),
+    step_declared_extensions: Mapping[str, str] | None = None,
 ) -> "ExecutionTracker":
     """
     Execute a tool and return object containing summary (output data, number of
@@ -269,6 +271,8 @@ def execute(
     :param step_unknown_inputs: for a workflow step, the inputs, by prefixed name, that the workflow
         editor doesn't know the value of: those connected or set at runtime. Output filters that read
         them depend on runtime when mapping over.
+    :param step_declared_extensions: for a workflow step, the datatypes of some of those inputs,
+        by prefixed name, that the workflow determines. Output filters can read them.
     """
     completed_jobs = completed_jobs or {}
     return _execute(
@@ -291,6 +295,7 @@ def execute(
         recorded_job_indexes,
         post_job_actions=post_job_actions,
         step_unknown_inputs=step_unknown_inputs,
+        step_declared_extensions=step_declared_extensions,
     )
 
 
@@ -314,6 +319,7 @@ def _execute(
     recorded_job_indexes: set[int] | None = None,
     post_job_actions: list[model.PostJobAction] | None = None,
     step_unknown_inputs: AbstractSet[str] = frozenset(),
+    step_declared_extensions: Mapping[str, str] | None = None,
 ) -> "ExecutionTracker":
     if max_num_jobs is not None:
         assert invocation_step is not None
@@ -343,6 +349,7 @@ def _execute(
             completed_jobs=completed_jobs,
             recorded_job_indexes=recorded_job_indexes,
             step_unknown_inputs=step_unknown_inputs,
+            step_declared_extensions=step_declared_extensions,
         )
     execution_cache = ToolExecutionCache(trans)
 
@@ -845,7 +852,8 @@ class ExecutionTracker:
         The output filters are evaluated on the inputs the first job gets, except for the inputs
         ``unknown_inputs`` names, which only the jobs know. A filter that reads one of them depends
         on runtime: the collection is created, and a job that drops the output fills its element
-        with a null. Other filters decide alike for every job.
+        with a null. Other filters decide alike for every job. Of the unknown inputs in
+        ``declared_extensions``, filters read the datatype given there, not that of the job datasets.
 
         A run passes ``set_job_params``, and inputs that job would convert are converted, which starts
         the conversion with the parameters the job starts it with. Without it, as for the outputs
@@ -896,7 +904,7 @@ class ExecutionTracker:
             example_params, history, convert=set_job_params is not None, skip=unknown_inputs
         )
         plans = {}
-        decisions = decide_outputs(self.tool, example_params, unknown_inputs)
+        decisions = decide_outputs(self.tool, example_params, unknown_inputs, self.declared_extensions)
         for output_name, output in self.tool.outputs.items():
             decision = decisions[output_name]
             if decision is OutputFilterDecision.DROP:
@@ -953,6 +961,11 @@ class ExecutionTracker:
         """
         assert self.collection_info
         return frozenset(self.collection_info.collections) | batched_input_names(self.mapping_params.param_template)
+
+    @property
+    def declared_extensions(self) -> Mapping[str, str]:
+        """The datatypes of unknown dataset inputs that output planning reads, by prefixed name: none."""
+        return {}
 
     def _replace_data_inputs_with_job_datasets(
         self, params: dict[str, Any], history: model.History | None, convert: bool, skip: AbstractSet[str]
@@ -1192,11 +1205,13 @@ class WorkflowStepExecutionTracker(ExecutionTracker):
         completed_jobs: CompletedJobsT | None = None,
         recorded_job_indexes: set[int] | None = None,
         step_unknown_inputs: AbstractSet[str] = frozenset(),
+        step_declared_extensions: Mapping[str, str] | None = None,
     ):
         super().__init__(trans, tool, mapping_params, collection_info, completed_jobs=completed_jobs)
         self.invocation_step = invocation_step
         self.recorded_job_indexes = recorded_job_indexes or set()
         self.step_unknown_inputs = step_unknown_inputs
+        self.step_declared_extensions = step_declared_extensions or {}
 
     @property
     def unknown_inputs(self) -> AbstractSet[str]:
@@ -1206,6 +1221,15 @@ class WorkflowStepExecutionTracker(ExecutionTracker):
         them. A step must create the collections of the outputs the editor offers.
         """
         return super().unknown_inputs | self.step_unknown_inputs
+
+    @property
+    def declared_extensions(self) -> Mapping[str, str]:
+        """The datatypes of connected datasets as the workflow editor determines them.
+
+        They come from the formats the upstream outputs declare, not from the datasets, so that
+        the step creates the collections of the outputs the editor offers.
+        """
+        return self.step_declared_extensions
 
     def record_success(self, execution_slice, job, outputs):
         super().record_success(execution_slice, job, outputs)

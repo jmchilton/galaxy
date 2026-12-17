@@ -3193,10 +3193,13 @@ steps:
             for step in downloaded_workflow["steps"].values()
             if step["label"] and step["label"].startswith("on_")
         }
-        # The filters read the datatype of a connected dataset, so they depend on runtime.
         assert outputs_by_label == {
-            "on_tabular": ["out_tabular", "out_txt"],
-            "on_txt": ["out_tabular", "out_txt"],
+            # The filters read the datatype of a dataset of an output with a declared format.
+            "on_tabular": ["out_tabular"],
+            "on_txt": ["out_txt"],
+            # Otherwise they depend on runtime: the datatype follows an input, or the workflow's
+            # user chooses it, or a job would convert it, or the upstream output may be null, or
+            # a post job action changes it.
             "on_input_format": ["out_tabular", "out_txt"],
             "on_workflow_input": ["out_tabular", "out_txt"],
             "on_converted_txt": ["out_tabular", "out_txt"],
@@ -11363,11 +11366,12 @@ steps:
             )
             return [element["object"]["file_ext"] for element in hdca["elements"]]
 
-        # The filters read the datatype of a connected dataset, so they depend on runtime: the
-        # step creates both collections, and the jobs fill the elements they drop with nulls.
-        assert editor_outputs["on_tabular"] == ["out_tabular", "out_txt"]
+        # The filters read the declared format of the upstream output, so the step creates only
+        # the collection of out_tabular.
+        assert editor_outputs["on_tabular"] == ["out_tabular"]
         assert extensions(on_tabular, "out_tabular") == ["tabular"] * 2
-        assert extensions(on_tabular, "out_txt") == ["expression.json"] * 2
+        # The upstream output takes the datatype of its input, so the filters depend on runtime:
+        # the step creates both collections, and the jobs fill the elements they drop with nulls.
         assert editor_outputs["on_input_format"] == ["out_tabular", "out_txt"]
         assert extensions(on_input_format, "out_tabular") == ["expression.json"] * 2
         assert extensions(on_input_format, "out_txt") == ["txt"] * 2
@@ -11453,11 +11457,18 @@ steps:
             self.dataset_populator.get_job_details(job["id"], full=True).json() for job in on_tabular["jobs"]
         ]
         assert all(job["state"] == "ok" for job in on_tabular_jobs), on_tabular_jobs
-        # The filters read the datatype of a connected dataset, so they depend on runtime: the
-        # step creates both collections, and each job decides on the datatype its input has.
-        assert sorted(on_tabular["output_collections"]) == ["out_tabular", "out_txt"]
+        # The step decides on the declared format, tabular, and creates only the collection of
+        # out_tabular. Each job decides on the datatype its input has, txt: it fills its element of
+        # out_tabular with a null, and creates out_txt, a hidden dataset in no collection.
+        assert sorted(on_tabular["output_collections"]) == ["out_tabular"]
         assert extensions("out_tabular") == ["expression.json"] * 2
-        assert extensions("out_txt") == ["txt"] * 2
+        out_txt_datasets = [
+            self.dataset_populator.get_history_dataset_details(
+                history_id, content_id=job["outputs"]["out_txt"]["id"], assert_ok=False
+            )
+            for job in on_tabular_jobs
+        ]
+        assert [(dataset["extension"], dataset["visible"]) for dataset in out_txt_datasets] == [("txt", False)] * 2
 
     @skip_without_tool("output_filter_on_input_ext")
     def test_delayed_map_over_keeps_output_filtered_on_unresolved_input_ext(self, test_http_server):

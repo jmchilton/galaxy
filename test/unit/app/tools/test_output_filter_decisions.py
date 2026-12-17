@@ -11,6 +11,7 @@ from galaxy.tools import execution_helpers
 from galaxy.tools.execution_helpers import (
     decide_output,
     decide_outputs,
+    fixed_output_format,
     OutputFilterDecision,
     tool_has_output_filters,
 )
@@ -61,6 +62,18 @@ FILTER_TOOL = """<tool id="filter_decisions" name="filter_decisions" version="1.
 </tool>
 """
 
+OUTPUTS_TOOL = """<tool id="fixed_formats" name="fixed_formats" version="1.0">
+    <command>true</command>
+    <inputs>
+        <param name="flag" type="boolean" checked="false" />
+        <param name="input" type="data" format="txt" />
+    </inputs>
+    <outputs>
+        OUTPUTS
+    </outputs>
+</tool>
+"""
+
 STATE: dict[str, Any] = {
     "flag": False,
     "export": False,
@@ -85,9 +98,9 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
         filter_elements = "\n".join(f"<filter>{escape(filter_text)}</filter>" for filter_text in filters)
         return self._init_tool(FILTER_TOOL.replace("FILTERS", filter_elements), tool_id="filter_decisions")
 
-    def _decide(self, *filters: str, unknown_inputs=frozenset()) -> OutputFilterDecision:
+    def _decide(self, *filters: str, unknown_inputs=frozenset(), declared_extensions=None) -> OutputFilterDecision:
         tool = self._tool(*filters)
-        return decide_output(tool, tool.outputs["out"], STATE, frozenset(unknown_inputs))
+        return decide_output(tool, tool.outputs["out"], STATE, frozenset(unknown_inputs), declared_extensions)
 
     def _decide_for_step_with_defaults(
         self, filter_text: str, state_inputs: dict[str, Any], step_defaults: dict[str, Any], connected=frozenset()
@@ -96,16 +109,16 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
         tool = self._tool(filter_text)
         given_at_runtime = set(connected) | step_defaults.keys()
         parameter_defaults = step_parameter_defaults(tool.inputs, state_inputs, step_defaults, connected, self.app)
-        state, unknown_inputs = output_filter_state(tool.inputs, state_inputs, given_at_runtime, parameter_defaults)
-        return decide_output(tool, tool.outputs["out"], state, unknown_inputs)
+        filter_state = output_filter_state(tool.inputs, state_inputs, given_at_runtime, parameter_defaults)
+        return decide_output(tool, tool.outputs["out"], filter_state.state, filter_state.unknown_inputs)
 
     def _decide_for_step(
         self, filter_text: str, state_inputs: dict[str, Any], given_at_runtime
     ) -> OutputFilterDecision:
         """Decide as a workflow step whose state is ``state_inputs`` and given ``given_at_runtime`` does."""
         tool = self._tool(filter_text)
-        state, unknown_inputs = output_filter_state(tool.inputs, state_inputs, given_at_runtime)
-        return decide_output(tool, tool.outputs["out"], state, unknown_inputs)
+        filter_state = output_filter_state(tool.inputs, state_inputs, given_at_runtime)
+        return decide_output(tool, tool.outputs["out"], filter_state.state, filter_state.unknown_inputs)
 
     @pytest.mark.parametrize(
         "filter_text",
@@ -243,6 +256,113 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
 
     def test_connected_step_parameter_with_step_default_is_unknown(self):
         assert self._decide_for_step_with_defaults("flag", STATE, {"flag": False}, connected={"flag"}) is RUNTIME
+
+    def _first_output_format(self, outputs: str) -> str | None:
+        tool = self._init_tool(OUTPUTS_TOOL.replace("OUTPUTS", outputs), tool_id="fixed_formats")
+        format: str | None = fixed_output_format(next(iter(tool.outputs.values())))
+        return format
+
+    @pytest.mark.parametrize(
+        "outputs, format",
+        [
+            ('<data name="out" format="tabular" />', "tabular"),
+            ('<data name="out" format="tabular"><filter>flag</filter></data>', "tabular"),
+            (
+                (
+                    '<data name="out" format="tabular"><actions><action type="metadata" name="dbkey" default="hg19" />'
+                    "</actions></data>"
+                ),
+                "tabular",
+            ),
+            ('<data name="out" format_source="input" />', None),
+            ('<data name="out" format="input" />', None),
+            ('<data name="out" format="data" />', None),
+            ('<data name="out" format="auto" />', None),
+            (
+                (
+                    '<data name="out" format="tabular"><change_format><when input="flag" value="true" format="txt" />'
+                    "</change_format></data>"
+                ),
+                None,
+            ),
+            (
+                (
+                    '<data name="out" format="tabular"><actions><conditional name="flag"><when value="true">'
+                    '<action type="format" default="txt" /></when></conditional></actions></data>'
+                ),
+                None,
+            ),
+            (
+                (
+                    '<data name="out" format="tabular"><discover_datasets pattern="__designation__" '
+                    'assign_primary_output="true" /></data>'
+                ),
+                None,
+            ),
+            ('<collection name="out" type="list"><data name="a" format="tabular" /></collection>', None),
+            ('<output name="out" type="integer" from="out" />', None),
+        ],
+    )
+    def test_fixed_output_format(self, outputs: str, format: str | None) -> None:
+        assert self._first_output_format(outputs) == format
+
+    @pytest.mark.parametrize(
+        "filter_text, decision",
+        [
+            ("input.ext == 'txt'", KEEP),
+            ("input.ext == 'tabular'", DROP),
+            ("input.extension == 'txt'", KEEP),
+            ("input.ext in ['tabular', 'csv']", DROP),
+            ("input.ext.startswith('t')", KEEP),
+        ],
+    )
+    def test_declared_extension_decides(self, filter_text: str, decision: OutputFilterDecision) -> None:
+        assert self._decide(filter_text, unknown_inputs={"input"}, declared_extensions={"input": "txt"}) is decision
+
+    @pytest.mark.parametrize(
+        "filter_text",
+        [
+            "input.name == 'x'",
+            "input.datatype is not None",
+            "input.metadata.columns == 2",
+            "input == 'txt'",
+            "hasattr(input, 'dataset')",
+        ],
+    )
+    def test_only_the_declared_extension_is_known(self, filter_text: str) -> None:
+        assert self._decide(filter_text, unknown_inputs={"input"}, declared_extensions={"input": "txt"}) is RUNTIME
+
+    @pytest.mark.parametrize(
+        "filter_text, decision",
+        [
+            ("input is None", DROP),
+            ("input is not None and input.ext == 'txt'", KEEP),
+            ("input and input.ext == 'txt'", KEEP),
+            ("not input", DROP),
+        ],
+    )
+    def test_dataset_with_declared_extension_exists(self, filter_text: str, decision: OutputFilterDecision) -> None:
+        assert self._decide(filter_text, unknown_inputs={"input"}, declared_extensions={"input": "txt"}) is decision
+
+    def test_declared_extension_of_a_known_input_is_ignored(self) -> None:
+        # Only unknown inputs are replaced; a known input keeps its value.
+        assert self._decide("input is not None", declared_extensions={"input": "txt"}) is DROP
+
+    def test_declared_extension_alongside_unknown_values(self) -> None:
+        assert (
+            self._decide(
+                "input.ext == 'txt' and flag", unknown_inputs={"input", "flag"}, declared_extensions={"input": "txt"}
+            )
+            is RUNTIME
+        )
+        assert (
+            self._decide(
+                "input.ext == 'tabular' and flag",
+                unknown_inputs={"input", "flag"},
+                declared_extensions={"input": "txt"},
+            )
+            is DROP
+        )
 
 
 MULTI_OUTPUT_TOOL = """<tool id="filter_decisions_multi" name="filter_decisions_multi" version="1.0">
