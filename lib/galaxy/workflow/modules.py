@@ -40,7 +40,10 @@ from galaxy.exceptions import (
     ToolInputsNotReadyException,
     ToolMissingException,
 )
-from galaxy.job_execution.actions.post import ActionBox
+from galaxy.job_execution.actions.post import (
+    ActionBox,
+    AssertOutputPresentAction,
+)
 from galaxy.job_execution.compute_environment import ComputeEnvironment
 from galaxy.managers.credentials import _build_user_credentials_query
 from galaxy.managers.tool_source import get_or_create_tool_source
@@ -873,6 +876,13 @@ def disconnected_required_subworkflow_inputs(step: WorkflowStep, subworkflow: Wo
 def disconnected_subworkflow_inputs_message(input_steps: list[WorkflowStep]) -> str:
     input_names = ", ".join(f"'{workflow_step_name(input_step)}'" for input_step in input_steps)
     return f"Subworkflow has disconnected required input {input_names}"
+
+
+def _outputs_text(names: list[str]) -> str:
+    """Name outputs in a step error, with the verb: "Output 'a' is", "Outputs 'a', 'b' are"."""
+    if len(names) == 1:
+        return f"Output {names[0]!r} is"
+    return f"Outputs {', '.join(map(repr, names))} are"
 
 
 def output_filter_state(
@@ -2990,6 +3000,10 @@ class ToolModule(WorkflowModule):
         # known, and its step input defaults (its ``in`` block), raw, by prefixed name.
         self.connected_input_names: frozenset[str] | None = None
         self.step_input_defaults: dict[str, Any] = {}
+        # The outputs the step asserts present, see AssertOutputPresentAction.
+        self.asserted_outputs: AbstractSet[str] = frozenset()
+        # Whether the step has a when condition.
+        self.has_when = False
 
     # ---- Creating modules from various representations ---------------------
 
@@ -3049,6 +3063,8 @@ class ToolModule(WorkflowModule):
                 f"omit tool_id or pass '{module.tool.id}' when referencing a tool by tool_uuid"
             )
         module.post_job_actions = d.get("post_job_actions", {})
+        module.asserted_outputs = AssertOutputPresentAction.asserted_outputs((module.post_job_actions or {}).values())
+        module.has_when = bool(d.get("when"))
         module.workflow_outputs = d.get("workflow_outputs", [])
         if (input_connections := d.get("input_connections")) is not None:
             module.connected_input_names = frozenset(name for name, conns in input_connections.items() if conns)
@@ -3080,6 +3096,8 @@ class ToolModule(WorkflowModule):
         module.post_job_actions = {}
         for pja in step.post_job_actions:
             module.post_job_actions[pja.action_type] = pja
+        module.asserted_outputs = AssertOutputPresentAction.asserted_outputs(step.post_job_actions)
+        module.has_when = bool(step.when_expression)
         if module.tool:
             message = ""
             if tool_id and (
@@ -3161,6 +3179,34 @@ class ToolModule(WorkflowModule):
                 return f"{self.tool_id} is not installed"
             else:
                 return "Tool is not installed"
+        if not self.asserted_outputs:
+            return None
+        errors = []
+        unknown = sorted(name for name in self.asserted_outputs if name not in self.tool.outputs)
+        if unknown:
+            errors.append(f"{_outputs_text(unknown)} required to be present, but the tool has no such output.")
+        dropped = sorted(self.asserted_outputs & self._outputs_filters_drop())
+        if dropped:
+            errors.append(
+                f"{_outputs_text(dropped)} required to be present, but the tool's output filters drop "
+                f"{'them' if len(dropped) > 1 else 'it'} with the step's parameters."
+            )
+        if self.has_when and self.asserts_outputs_of_model_operation:
+            errors.append(
+                "Outputs of this tool can't be required to be present on a step with a condition: a skipped job "
+                "of this tool can't fail on its own."
+            )
+        if not errors:
+            return None
+        prefix = f"{self.tool_id}: " if include_tool_id else ""
+        return prefix + " ".join(errors)
+
+    @property
+    def asserts_outputs_of_model_operation(self) -> bool:
+        """Whether the step asserts outputs of a tool whose jobs copy their inputs, which can't fail alone."""
+        return isinstance(self.tool, DatabaseOperationTool) and any(
+            name in self.tool.outputs for name in self.asserted_outputs
+        )
 
     def get_inputs(self):
         return self.tool.inputs if self.tool else {}
@@ -3232,7 +3278,9 @@ class ToolModule(WorkflowModule):
     def get_all_outputs(self, data_only=False):
         data_outputs = []
         if self.tool:
-            dropped = self._outputs_filters_drop()
+            # An asserted output is offered even if its filters drop it, which get_errors reports, so
+            # its connections and its assertion stay editable.
+            dropped = self._outputs_filters_drop() - self.asserted_outputs
             for name, tool_output in self.tool.outputs.items():
                 if name in dropped:
                     continue
@@ -3715,6 +3763,22 @@ class ToolModule(WorkflowModule):
 
             param_combinations.append(execution_state.inputs)
 
+        if self.asserts_outputs_of_model_operation and any(
+            params.get("__when_value__") is False for params in param_combinations
+        ):
+            # Checked before any job is created: the jobs of these tools copy their inputs, and a skipped
+            # one can't be created failed.
+            raise FailWorkflowEvaluation(
+                why=InvocationFailureWorkflowParameterInvalid(
+                    reason=FailureReason.workflow_parameter_invalid,
+                    workflow_step_id=step.id,
+                    details=(
+                        f"Step {step.order_index + 1} requires outputs of tool {tool.id} to be present, "
+                        "but its 'when' condition skipped a job, which this tool can't fail alone."
+                    ),
+                )
+            )
+
         # One ToolRequest row per step execution (the whole map-over, Batch
         # form), never per-iteration. Linkage to the resulting Jobs (and
         # output ICJ collections) happens in execute.py via the standard
@@ -3782,6 +3846,7 @@ class ToolModule(WorkflowModule):
                 workflow_resource_parameters=resource_parameters,
                 credentials_context=credentials_context,
                 step_unknown_inputs=self._step_unknown_inputs(trans, step) if collection_info else frozenset(),
+                asserted_outputs=self.asserted_outputs,
             )
             complete = True
         except PartialJobExecution as pje:
@@ -3885,7 +3950,9 @@ class ToolModule(WorkflowModule):
         effective_post_job_actions = step.post_job_actions[:]
         for key, value in self.runtime_post_job_actions.items():
             effective_post_job_actions.append(self.__to_pja(key, value, None))
-        return effective_post_job_actions
+        # The step's asserted outputs are checked as its jobs are created, see execute(asserted_outputs=...);
+        # an assertion asked for at runtime is not one.
+        return [pja for pja in effective_post_job_actions if pja.action_type != AssertOutputPresentAction.name]
 
     def _handle_mapped_over_post_job_actions(self, step, step_inputs, step_outputs, replacement_dict):
         ActionBox.apply_to_mapped_over(

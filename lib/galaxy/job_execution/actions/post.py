@@ -4,6 +4,11 @@ immediate_actions listed below.
 """
 
 import re
+from collections.abc import (
+    Iterable,
+    Mapping,
+)
+from typing import Any
 
 from markupsafe import escape
 
@@ -94,6 +99,46 @@ class ValidateOutputsAction(DefaultJobAction):
     @classmethod
     def get_short_str(cls, pja):
         return "Validate tool outputs."
+
+
+class AssertOutputPresentAction(DefaultJobAction):
+    """Asserts that a workflow step output is present, for outputs Galaxy can't tell are.
+
+    The workflow author sets it on a step output whose filters depend on runtime, e.g. on a
+    parameter set when the workflow runs, or on a step whose ``when`` always holds. It is enforced
+    where filters and ``when`` are evaluated, as the step's jobs are created (``DefaultToolAction``):
+    a job whose filters drop the output, or that ``when`` skips, is created failed, its outputs in
+    the error state, rather than leave the output out or fill its collection element with a null.
+
+    Only filters and ``when`` are checked. An output that goes missing as the job runs, e.g. a
+    discovered collection that finds nothing or a ``from_work_dir`` file the tool doesn't write,
+    is not.
+
+    It does nothing as a post job action.
+    """
+
+    name = "AssertOutputPresentAction"
+    verbose_name = "Assert Output Present"
+
+    @classmethod
+    def get_short_str(cls, pja: PostJobAction) -> str:
+        return f"Require output '{escape(pja.output_name)}' to be present."
+
+    @classmethod
+    def asserted_outputs(cls, pjas: Iterable[PostJobAction | Mapping[str, Any]]) -> frozenset[str]:
+        """Return the names of the outputs that ``pjas``, the post job actions of a step, assert present.
+
+        The actions are models, or dictionaries as workflow descriptions give them.
+        """
+        names = set()
+        for pja in pjas:
+            if isinstance(pja, Mapping):
+                action_type, output_name = pja.get("action_type"), pja.get("output_name")
+            else:
+                action_type, output_name = pja.action_type, pja.output_name
+            if action_type == cls.name and output_name:
+                names.add(output_name)
+        return frozenset(names)
 
 
 class ChangeDatatypeAction(DefaultJobAction):
@@ -535,6 +580,7 @@ class ActionBox:
         "DeleteIntermediatesAction": DeleteIntermediatesAction,
         "TagDatasetAction": TagDatasetAction,
         "RemoveTagDatasetAction": RemoveTagDatasetAction,
+        "AssertOutputPresentAction": AssertOutputPresentAction,
     }
     public_actions = [
         "RenameDatasetAction",

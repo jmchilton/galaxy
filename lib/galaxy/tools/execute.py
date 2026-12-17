@@ -260,6 +260,7 @@ def execute(
     validate_outputs: bool = False,
     post_job_actions: list[model.PostJobAction] | None = None,
     step_unknown_inputs: AbstractSet[str] = frozenset(),
+    asserted_outputs: AbstractSet[str] = frozenset(),
 ) -> "ExecutionTracker":
     """
     Execute a tool and return object containing summary (output data, number of
@@ -269,6 +270,8 @@ def execute(
     :param step_unknown_inputs: for a workflow step, the inputs, by prefixed name, that the workflow
         editor doesn't know the value of: those connected or set at runtime. Output filters that read
         them depend on runtime when mapping over.
+    :param asserted_outputs: for a workflow step, the outputs it asserts present, see
+        ``AssertOutputPresentAction``. A job that would miss one is created failed.
     """
     completed_jobs = completed_jobs or {}
     return _execute(
@@ -291,6 +294,7 @@ def execute(
         recorded_job_indexes,
         post_job_actions=post_job_actions,
         step_unknown_inputs=step_unknown_inputs,
+        asserted_outputs=asserted_outputs,
     )
 
 
@@ -314,6 +318,7 @@ def _execute(
     recorded_job_indexes: set[int] | None = None,
     post_job_actions: list[model.PostJobAction] | None = None,
     step_unknown_inputs: AbstractSet[str] = frozenset(),
+    asserted_outputs: AbstractSet[str] = frozenset(),
 ) -> "ExecutionTracker":
     if max_num_jobs is not None:
         assert invocation_step is not None
@@ -343,6 +348,7 @@ def _execute(
             completed_jobs=completed_jobs,
             recorded_job_indexes=recorded_job_indexes,
             step_unknown_inputs=step_unknown_inputs,
+            asserted_outputs=asserted_outputs,
         )
     execution_cache = ToolExecutionCache(trans)
 
@@ -393,6 +399,7 @@ def _execute(
             credentials_context=credentials_context,
             flush_job=False,
             skip=skip,
+            asserted_outputs=execution_tracker.asserted_outputs,
         )
         if job:
             if tool_request:
@@ -469,11 +476,17 @@ def _execute(
     # No handler picks up a job that is committed without a handler, so the handler is
     # assigned in the transaction that creates the jobs.
     enqueue_before_commit = not fetch_with_celery and job_manager.enqueue_within_transaction
+    # Jobs created skipped, or failed because they miss an asserted output, never run.
+    jobs_to_run = [
+        job
+        for job in execution_tracker.successful_jobs
+        if job.state not in (model.Job.states.SKIPPED, model.Job.states.ERROR)
+    ]
     if enqueue_before_commit:
         try:
             # The handler assignment log names the job by id.
             trans.sa_session.flush()
-            for job in execution_tracker.successful_jobs:
+            for job in jobs_to_run:
                 job_manager.enqueue(job, tool=tool, flush=False)
         except Exception:
             # The caller may commit this session while handling the error.
@@ -482,7 +495,7 @@ def _execute(
     # Make sure collections, implicit jobs etc are flushed even if there are no precreated output datasets
     trans.sa_session.commit()
 
-    for job2 in execution_tracker.successful_jobs:
+    for job2 in jobs_to_run:
         if fetch_with_celery:
             job_id = job2.id
             from galaxy.celery.tasks import (
@@ -558,6 +571,8 @@ ExecutionErrorsT = str | Exception
 
 
 class ExecutionTracker:
+    # The outputs the workflow step asserts present: its jobs create them, or fail.
+    asserted_outputs: AbstractSet[str] = frozenset()
     execution_errors: list[ExecutionErrorsT]
     successful_jobs: list[model.Job]
     output_datasets: list[tuple[str, model.HistoryDatasetAssociation]]
@@ -845,7 +860,8 @@ class ExecutionTracker:
         The output filters are evaluated on the inputs the first job gets, except for the inputs
         ``unknown_inputs`` names, which only the jobs know. A filter that reads one of them depends
         on runtime: the collection is created, and a job that drops the output fills its element
-        with a null. Other filters decide alike for every job.
+        with a null. Other filters decide alike for every job. The collections of the asserted outputs
+        are always created: a job that drops the output fails instead.
 
         A run passes ``set_job_params``, and inputs that job would convert are converted, which starts
         the conversion with the parameters the job starts it with. Without it, as for the outputs
@@ -899,14 +915,19 @@ class ExecutionTracker:
         decisions = decide_outputs(self.tool, example_params, unknown_inputs)
         for output_name, output in self.tool.outputs.items():
             decision = decisions[output_name]
-            if decision is OutputFilterDecision.DROP:
+            asserted = output_name in self.asserted_outputs
+            if decision is OutputFilterDecision.DROP and not asserted:
                 continue
-            elements_may_be_null = decision is OutputFilterDecision.RUNTIME
+            # Jobs may drop the output, also an asserted one, but a job that drops an asserted output fails:
+            # its element is an error, not a null.
+            elements_may_be_null = decision is OutputFilterDecision.RUNTIME and not asserted
             plans[output_name] = ImplicitOutputPlan(
                 output=output,
                 # A label that fails to render, e.g. reading an input the filter checks for, falls back.
                 name=self.output_name(trans, history, params, output, incoming=label_state),
-                structure=self._mapped_output_structure(trans, output, may_be_dropped=elements_may_be_null),
+                structure=self._mapped_output_structure(
+                    trans, output, may_be_dropped=decision is not OutputFilterDecision.KEEP
+                ),
                 elements_may_be_null=elements_may_be_null,
             )
         return plans
@@ -1192,11 +1213,13 @@ class WorkflowStepExecutionTracker(ExecutionTracker):
         completed_jobs: CompletedJobsT | None = None,
         recorded_job_indexes: set[int] | None = None,
         step_unknown_inputs: AbstractSet[str] = frozenset(),
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ):
         super().__init__(trans, tool, mapping_params, collection_info, completed_jobs=completed_jobs)
         self.invocation_step = invocation_step
         self.recorded_job_indexes = recorded_job_indexes or set()
         self.step_unknown_inputs = step_unknown_inputs
+        self.asserted_outputs = asserted_outputs
 
     @property
     def unknown_inputs(self) -> AbstractSet[str]:

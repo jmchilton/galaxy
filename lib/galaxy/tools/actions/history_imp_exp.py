@@ -2,7 +2,10 @@ import datetime
 import logging
 import os
 import tempfile
-from collections.abc import Iterable
+from collections.abc import (
+    Iterable,
+    Set as AbstractSet,
+)
 
 from galaxy.job_execution.setup import JobWorkingDirectory
 from galaxy.model import (
@@ -68,6 +71,7 @@ class ImportHistoryToolAction(ToolAction):
         set_output_hid: bool = DEFAULT_SET_OUTPUT_HID,
         flush_job: bool = True,
         skip: bool = False,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ) -> ToolActionExecuteResult:
         #
         # Create job.
@@ -146,6 +150,7 @@ class ExportHistoryToolAction(ToolAction):
         set_output_hid: bool = DEFAULT_SET_OUTPUT_HID,
         flush_job: bool = True,
         skip: bool = False,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ) -> ToolActionExecuteResult:
         trans.check_user_activation()
         #

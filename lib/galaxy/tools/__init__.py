@@ -14,6 +14,7 @@ from collections.abc import (
     Mapping,
     MutableMapping,
     Sequence,
+    Set as AbstractSet,
 )
 from contextlib import (
     contextmanager,
@@ -2687,6 +2688,7 @@ class Tool(AbstractTool, UsesDictVisibleKeys, MaybeToolParameterBundle):
         credentials_context: CredentialsContext | None,
         flush_job: bool,
         skip: bool,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ):
         """
         Return a pair with whether execution is successful as well as either
@@ -2708,6 +2710,7 @@ class Tool(AbstractTool, UsesDictVisibleKeys, MaybeToolParameterBundle):
                 credentials_context=credentials_context,
                 flush_job=flush_job,
                 skip=skip,
+                asserted_outputs=asserted_outputs,
             )
             job = rval[0]
             out_data = rval[1]
@@ -2841,6 +2844,7 @@ class Tool(AbstractTool, UsesDictVisibleKeys, MaybeToolParameterBundle):
         set_output_hid: bool = DEFAULT_SET_OUTPUT_HID,
         flush_job: bool = True,
         skip: bool = False,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ):
         if incoming is None:
             incoming = {}
@@ -2862,6 +2866,7 @@ class Tool(AbstractTool, UsesDictVisibleKeys, MaybeToolParameterBundle):
                 set_output_hid=set_output_hid,
                 flush_job=flush_job,
                 skip=skip,
+                asserted_outputs=asserted_outputs,
             )
         except exceptions.ToolExecutionError as exc:
             job = exc.job

@@ -177,6 +177,25 @@ steps:
         assert _output_names(refreshed) == ["out_1"]
         assert filtered["outputs_depend_on_connections"] is True
 
+    @skip_without_tool("output_filter_with_input_optional")
+    def test_build_module_refresh_keeps_asserted_outputs(self):
+        # Refreshing hides out_2 when input_2 is disconnected, unless the step asserts it present: an
+        # asserted output stays offered, so its connections and its assertion stay editable.
+        connections = {"input_1": [{"id": 0, "output_name": "output"}]}
+        refreshed = self._refresh_outputs("output_filter_with_input_optional", {}, connections)
+        assert _output_names(refreshed) == ["out_1"]
+        post_job_actions = {
+            "AssertOutputPresentActionout_2": {
+                "action_type": "AssertOutputPresentAction",
+                "output_name": "out_2",
+                "action_arguments": {},
+            }
+        }
+        refreshed = self._refresh_outputs(
+            "output_filter_with_input_optional", {}, connections, post_job_actions=post_job_actions
+        )
+        assert _output_names(refreshed) == ["out_1", "out_2"]
+
     @skip_without_tool("output_filter_with_input")
     @skip_without_tool("cat1")
     def test_build_module_says_whether_outputs_depend_on_connections(self):
@@ -187,7 +206,7 @@ steps:
     def _build_tool_module(self, tool_id: str, inputs=None, **extra):
         return self.workflow_populator.build_module(step_type="tool", content_id=tool_id, inputs=inputs, **extra)
 
-    def _refresh_outputs(self, tool_id: str, tool_state, input_connections):
+    def _refresh_outputs(self, tool_id: str, tool_state, input_connections, **extra):
         """Refresh a tool step's outputs from its tool state and connections, as the editor does."""
         return self.workflow_populator.build_module(
             step_type="tool",
@@ -195,6 +214,7 @@ steps:
             refresh_outputs=True,
             tool_state=tool_state,
             input_connections=input_connections,
+            **extra,
         )
 
     def test_build_module_multiple_integer_parameter(self):

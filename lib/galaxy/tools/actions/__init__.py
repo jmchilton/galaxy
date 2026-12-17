@@ -5,6 +5,7 @@ from abc import abstractmethod
 from collections.abc import (
     Iterable,
     Mapping,
+    Set as AbstractSet,
 )
 from typing import (
     Any,
@@ -21,7 +22,10 @@ from galaxy.exceptions import (
     ItemAccessibilityException,
     RequestParameterInvalidException,
 )
-from galaxy.job_execution.actions.post import ActionBox
+from galaxy.job_execution.actions.post import (
+    ActionBox,
+    AssertOutputPresentAction,
+)
 from galaxy.managers.context import (
     ProvidesHistoryContext,
     ProvidesUserContext,
@@ -36,6 +40,7 @@ from galaxy.model import (
     JobCredentialsContextAssociation,
     LibraryDatasetDatasetAssociation,
     WorkflowRequestInputParameter,
+    WorkflowStep,
 )
 from galaxy.model.dataset_collections.adapters import CollectionAdapter
 from galaxy.model.dataset_collections.builder import CollectionBuilder
@@ -99,6 +104,7 @@ if TYPE_CHECKING:
         DatasetCollection,
         DatasetInstance,
     )
+    from galaxy.tool_util.parser.output_objects import ToolOutputBase
     from galaxy.tools import Tool
     from galaxy.webapps.base.webapp import GalaxyWebTransaction
 
@@ -227,8 +233,13 @@ class ToolAction:
         set_output_hid: bool = DEFAULT_SET_OUTPUT_HID,
         flush_job: bool = True,
         skip: bool = False,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ) -> ToolActionExecuteResult:
-        """Perform target tool action."""
+        """Perform target tool action.
+
+        :param skip: create the job skipped, its outputs nulls, as for a workflow step ``when`` skips
+        :param asserted_outputs: the outputs a workflow step asserts present, see ``AssertOutputPresentAction``
+        """
 
     @abstractmethod
     def get_output_name(
@@ -599,11 +610,16 @@ class DefaultToolAction(ToolAction):
         set_output_hid: bool = DEFAULT_SET_OUTPUT_HID,
         flush_job: bool = True,
         skip: bool = False,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ) -> ToolActionExecuteResult:
         """
         Executes a tool, creating job and tool outputs, associating them, and
         submitting the job to the job queue. If history is not specified, use
         trans.history as destination for tool's output datasets.
+
+        A job whose filters drop one of ``asserted_outputs``, or that is skipped while asserting
+        outputs, is created failed instead: its outputs, the asserted ones included, are created
+        in the error state, and it is not run.
         """
         trans.check_user_activation()
         incoming = incoming or {}
@@ -625,9 +641,9 @@ class DefaultToolAction(ToolAction):
         # Build name for output datasets based on tool name and input names
         on_text = self._get_on_text(inp_data, inp_dataset_collections)
         if not completed_job:
-            for name, data in list(inp_data.items()):
-                if isinstance(data, LibraryDatasetDatasetAssociation):
-                    inp_data[name] = data.to_history_dataset_association(None)
+            convert_library_inputs(inp_data)
+        if rerun_remap_job_id is not None and not asserted_outputs:
+            asserted_outputs = rerun_asserted_outputs(trans, rerun_remap_job_id)
         input_ext = self._add_input_details(tool, incoming, inp_data)
         # Collect chromInfo dataset and add as parameters to incoming
         chrom_info, db_dataset = execution_cache.get_chrom_info(tool.id, incoming[DBKEY])
@@ -647,7 +663,14 @@ class DefaultToolAction(ToolAction):
             job_params=job_params,
             mapping_over=dataset_collection_elements is not None,
             input_collection_parameters=input_collection_parameters,
+            asserted_outputs=asserted_outputs,
         )
+        dropped_asserted_outputs = planner.dropped_asserted_outputs()
+        missing_asserted_outputs = missing_asserted_outputs_message(planner, skip, dropped_asserted_outputs)
+        if missing_asserted_outputs and completed_job:
+            # The job fails, a cached job can't stand in for it. Its inputs are those of a job not cached.
+            completed_job = None
+            convert_library_inputs(inp_data)
         on_text = planner.on_text
         input_collections = planner.input_collections
         input_dbkey = incoming[DBKEY]
@@ -849,17 +872,48 @@ class DefaultToolAction(ToolAction):
                 handle_output(name, output)
                 log.info(f"Handled output named {name} for tool {tool.id} {handle_output_timer}")
 
+        # The outputs the filters drop that this job still creates, the asserted ones and the null
+        # placeholders below, are not built like the outputs it includes: their label, format and
+        # structure may read the inputs their filter checks for. They take the default name.
+        unbuilt_name = self._get_default_data_name(None, tool, on_text=on_text)
+
+        # The asserted outputs the filters drop are created only to carry the failure of the job.
+        for name in dropped_asserted_outputs:
+            output = tool.outputs[name]
+            if tool_output_is_collection(output):
+                collection_type = unbuilt_collection_type(trans, output, input_collections, input_collection_parameters)
+                output_collections.create_collection(
+                    output=output,
+                    name=name,
+                    collection_type=collection_type,
+                    hdca_name=unbuilt_name,
+                    elements=app.dataset_collection_manager.ELEMENTS_UNINITIALIZED,
+                )
+            else:
+                failed_data = HistoryDatasetAssociation(
+                    extension=unbuilt_output_format(output), create_dataset=True, flush=False
+                )
+                assert failed_data.dataset is not None
+                failed_data.designation = name
+                failed_data.dbkey = str(input_dbkey)
+                failed_data.name = unbuilt_name
+                failed_data.visible = dataset_collection_elements is None
+                trans.sa_session.add(failed_data)
+                app.security_agent.set_all_dataset_permissions(
+                    failed_data.dataset, output_permissions, new=True, flush=False
+                )
+                if dataset_collection_elements is not None and name in dataset_collection_elements:
+                    dataset_collection_elements[name].hda = failed_data
+                out_data[name] = failed_data
+
         # A mapped-over job fills the implicit collection element of an output that its filters
         # drop with a skipped placeholder, the null value a skipped job produces. The placeholders
-        # are not outputs of the job, the tool never writes them. They are not built like the
-        # outputs it includes: their label and structure may read the inputs their filter checks for.
+        # are not outputs of the job, the tool never writes them.
         placeholders: list[HistoryDatasetAssociation] = []
         if dataset_collection_elements is not None:
             placeholder_permissions = (
                 output_permissions if not completed_job else app.security_agent.history_get_default_permissions(history)
             )
-
-            placeholder_name = self._get_default_data_name(None, tool, on_text=on_text)
 
             def skipped_placeholder(name) -> HistoryDatasetAssociation:
                 data = HistoryDatasetAssociation(extension="expression.json", create_dataset=True, flush=False)
@@ -867,7 +921,7 @@ class DefaultToolAction(ToolAction):
                 data.visible = False
                 data.designation = name
                 data.dbkey = str(input_dbkey)
-                data.name = placeholder_name
+                data.name = unbuilt_name
                 data.info = "Not produced, the output filter excluded this output for this element."
                 trans.sa_session.add(data)
                 app.security_agent.set_all_dataset_permissions(
@@ -919,7 +973,9 @@ class DefaultToolAction(ToolAction):
         job_setup_timer = ExecutionTimer()
         # Create the job object
         job, galaxy_session = self._new_job_for_session(trans, tool, history)
-        if skip:
+        if missing_asserted_outputs:
+            fail_job_at_creation(job, out_data, output_collections, missing_asserted_outputs)
+        elif skip:
             job.state = job.states.SKIPPED
             for output_collection in output_collections.out_collections.values():
                 output_collection.mark_as_populated()
@@ -1060,6 +1116,9 @@ class DefaultToolAction(ToolAction):
                     current_job.parameters.append(p.copy())
             remapped_hdas = self.__remap_data_inputs(old_job=old_job, current_job=current_job)
             for jtod in old_job.output_datasets:
+                if jtod.name not in out_data:
+                    # The rerun doesn't create this output, e.g. a filter drops it; its dependents stay paused.
+                    continue
                 for job_to_remap, jtid in [(jtid.job, jtid) for jtid in jtod.dataset.dependent_jobs]:
                     if (trans.user is not None and job_to_remap.user_id == trans.user.id) or (
                         trans.user is None and galaxy_session and job_to_remap.session_id == galaxy_session.id
@@ -1090,7 +1149,8 @@ class DefaultToolAction(ToolAction):
         remapped_hdas = {}
         old_output_datasets = {jtod.name: jtod.dataset for jtod in old_job.output_datasets}
         for jtod in current_job.output_datasets:
-            remapped_hdas[old_output_datasets[jtod.name]] = jtod.dataset
+            if jtod.name in old_output_datasets:
+                remapped_hdas[old_output_datasets[jtod.name]] = jtod.dataset
         return remapped_hdas
 
     def __remap_parameters(self, job_to_remap, jtid, jtod, out_data):
@@ -1145,6 +1205,7 @@ class DefaultToolAction(ToolAction):
         mapping_over: bool = False,
         input_collection_parameters: dict[str, BaseDataToolParameter] | None = None,
         unconverted_inputs: Iterable[str] = (),
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ) -> OutputPlanner:
         """Return the planner of the outputs of a job with the prepared ``incoming`` and inputs."""
         # wrapped params are used by change_format action and by output.label; only perform this wrapping once, as needed
@@ -1165,6 +1226,7 @@ class DefaultToolAction(ToolAction):
             mapping_over=mapping_over,
             input_collection_parameters=input_collection_parameters or {},
             unconverted_inputs=unconverted_inputs,
+            asserted_outputs=asserted_outputs,
         )
 
     def preview_output_planner(
@@ -1416,6 +1478,78 @@ class DefaultToolAction(ToolAction):
         return name
 
 
+def convert_library_inputs(inp_data: LegacyUnprefixedDict) -> None:
+    """Replace the library datasets among the inputs of a job with history datasets."""
+    for name, data in list(inp_data.items()):
+        if isinstance(data, LibraryDatasetDatasetAssociation):
+            inp_data[name] = data.to_history_dataset_association(None)
+
+
+def rerun_asserted_outputs(trans: ProvidesHistoryContext, rerun_remap_job_id: int) -> AbstractSet[str]:
+    """Return the outputs the workflow step of a rerun job asserts present.
+
+    A rerun that takes over the dependents of a workflow job keeps its assertions, so it fails
+    like the job did rather than leave the dependents waiting on an output it doesn't create.
+    """
+    old_job = trans.sa_session.get(Job, rerun_remap_job_id)
+    invocation_step = old_job.effective_workflow_invocation_step if old_job else None
+    if invocation_step is None:
+        return frozenset()
+    workflow_step: WorkflowStep = invocation_step.workflow_step
+    asserted: AbstractSet[str] = AssertOutputPresentAction.asserted_outputs(workflow_step.post_job_actions)
+    return asserted
+
+
+def unbuilt_output_format(output: "ToolOutputBase") -> str:
+    """Return the format of a dataset output created without building it: its own, unless that follows the inputs."""
+    output_format: str | None = getattr(output, "format", None)
+    if not output_format or output_format == "input" or getattr(output, "format_source", None):
+        return "data"
+    return output_format
+
+
+def missing_asserted_outputs_message(planner: OutputPlanner, skip: bool, dropped: Mapping[str, str]) -> str | None:
+    """Explain why a job misses the outputs its workflow step asserts present, or return None if it has them.
+
+    A skipped job misses them all, another job those its filters drop: ``dropped`` gives the
+    filter that drops each, see ``OutputPlanner.dropped_asserted_outputs``.
+    """
+    if skip:
+        names = [name for name in planner.tool.outputs if name in planner.asserted_outputs]
+        reason = "its 'when' condition skipped this job"
+    else:
+        names = list(dropped)
+        reason = "; ".join(f"filter `{filter_text}` drops '{name}'" for name, filter_text in dropped.items())
+    if not names:
+        return None
+    outputs = f"output{'s' if len(names) > 1 else ''} {', '.join(map(repr, names))}"
+    return f"The workflow step requires {outputs} to be present, but {reason}."
+
+
+def fail_job_at_creation(
+    job: Job,
+    out_data: OutputDatasetsT,
+    output_collections: "OutputCollections",
+    message: str,
+) -> None:
+    """Create ``job`` failed, with its outputs in the error state, so it doesn't run.
+
+    Jobs that read the outputs fail or pause as on any failed input. Collections whose elements
+    the job would discover are marked failed.
+    """
+    job.state = job.states.ERROR
+    job.info = message
+    for data in out_data.values():
+        data.state = data.states.ERROR
+        data.info = message
+        data.blurb = "error"
+    collections = list(output_collections.out_collections.values())
+    collections.extend(hdca.collection for hdca in output_collections.out_collection_instances.values())
+    for collection in collections:
+        if collection.populated_state == collection.populated_states.NEW:
+            collection.handle_population_failed(message)
+
+
 class OutputCollections:
     """Keeps track of collections (DC or HDCA) created by actions.
 
@@ -1458,7 +1592,14 @@ class OutputCollections:
         self.hdca_tags = hdca_tags  # only tags inherited from input HDCAs
 
     def create_collection(
-        self, output, name, collection_type=None, completed_job=None, propagate_hda_tags=True, **element_kwds
+        self,
+        output,
+        name,
+        collection_type=None,
+        completed_job=None,
+        propagate_hda_tags=True,
+        hdca_name=None,
+        **element_kwds,
     ):
         input_collections = self.input_collections
         collections_manager = self.trans.app.dataset_collection_manager
@@ -1493,7 +1634,7 @@ class OutputCollections:
                 # self.trans.sa_session.add(self.dataset_collection_elements[name])
             self.out_collections[name] = dc
         else:
-            hdca_name = self.tool_action.get_output_name(
+            hdca_name = hdca_name or self.tool_action.get_output_name(
                 output,
                 None,
                 self.tool,

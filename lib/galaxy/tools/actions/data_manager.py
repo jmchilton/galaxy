@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Set as AbstractSet
 
 from galaxy.model import (
     DataManagerJobAssociation,
@@ -49,6 +50,7 @@ class DataManagerToolAction(DefaultToolAction):
         set_output_hid: bool = DEFAULT_SET_OUTPUT_HID,
         flush_job: bool = True,
         skip: bool = False,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ) -> ToolActionExecuteResult:
         rval = super().execute(
             tool,
@@ -66,6 +68,7 @@ class DataManagerToolAction(DefaultToolAction):
             set_output_hid=set_output_hid,
             flush_job=flush_job,
             skip=skip,
+            asserted_outputs=asserted_outputs,
         )
         assoc = DataManagerJobAssociation(job=rval[0], data_manager_id=tool.data_manager_id)
         trans.sa_session.add(assoc)

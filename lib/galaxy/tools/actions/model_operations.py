@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Set as AbstractSet
 from typing import (
     TYPE_CHECKING,
 )
@@ -70,10 +71,14 @@ class ModelOperationToolAction(DefaultToolAction):
         set_output_hid: bool = DEFAULT_SET_OUTPUT_HID,
         flush_job: bool = True,
         skip: bool = False,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ) -> ToolActionExecuteResult:
         from galaxy.tools import DatabaseOperationTool
 
         assert isinstance(tool, DatabaseOperationTool)
+        # Asserted outputs are not checked here: the outputs of these jobs may share datasets with
+        # their inputs, so a job can't be created failed. A workflow step checks it before creating
+        # any job (ToolModule.execute).
         incoming = incoming or {}
         trans.check_user_activation()
 

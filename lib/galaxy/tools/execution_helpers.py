@@ -245,16 +245,24 @@ def _filter_namespace(tool: "Tool", incoming: dict[str, Any], unknown_inputs: Ab
 
 
 def _decide(tool: "Tool", output: "ToolOutputBase", namespace: dict[str, Any]) -> OutputFilterDecision:
+    return _decide_and_dropping_filter(tool, output, namespace)[0]
+
+
+def _decide_and_dropping_filter(
+    tool: "Tool", output: "ToolOutputBase", namespace: dict[str, Any]
+) -> tuple[OutputFilterDecision, str | None]:
+    """Decide on ``namespace``, also returning the text of the filter that drops the output."""
     depends_on_runtime = False
     for filter in output.filters:
+        filter_text = (filter.text or "").strip()
         try:
-            if not eval((filter.text or "").strip(), globals(), namespace):
-                return OutputFilterDecision.DROP
+            if not eval(filter_text, globals(), namespace):
+                return OutputFilterDecision.DROP, filter_text
         except _UnknownValueRead:
             depends_on_runtime = True
         except Exception as e:
             log.debug(f"Tool {tool.id} output {output.name}: dataset output filter ({filter.text}) failed: {e}")
-    return OutputFilterDecision.RUNTIME if depends_on_runtime else OutputFilterDecision.KEEP
+    return (OutputFilterDecision.RUNTIME if depends_on_runtime else OutputFilterDecision.KEEP), None
 
 
 def decide_output(
@@ -295,9 +303,17 @@ def decide_outputs(
     return decisions
 
 
+def dropping_filter(tool: "Tool", output: "ToolOutputBase", incoming: dict[str, Any]) -> str | None:
+    """Return the text of the filter of ``output`` that drops it for tool state ``incoming``, or None.
+
+    Every value in ``incoming`` is known.
+    """
+    return _decide_and_dropping_filter(tool, output, incoming)[1]
+
+
 def filter_output(tool: "Tool", output: "ToolOutputBase", incoming: dict[str, Any]) -> bool:
     """Whether the filters of ``output`` drop it for tool state ``incoming``, in which every value is known."""
-    return decide_output(tool, output, incoming) is OutputFilterDecision.DROP
+    return dropping_filter(tool, output, incoming) is not None
 
 
 def on_text_for_names(names: list[str] | None, prefix: str | None = None) -> str:

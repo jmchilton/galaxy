@@ -11,6 +11,7 @@ from galaxy.tools import execution_helpers
 from galaxy.tools.execution_helpers import (
     decide_output,
     decide_outputs,
+    dropping_filter,
     OutputFilterDecision,
     tool_has_output_filters,
 )
@@ -243,6 +244,11 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
 
     def test_connected_step_parameter_with_step_default_is_unknown(self):
         assert self._decide_for_step_with_defaults("flag", STATE, {"flag": False}, connected={"flag"}) is RUNTIME
+
+    def test_dropping_filter_names_the_first_filter_that_drops(self):
+        tool = self._tool("sel == 'no'", "flag", "not export")
+        assert dropping_filter(tool, tool.outputs["out"], STATE) == "flag"
+        assert dropping_filter(tool, tool.outputs["out"], {**STATE, "flag": True}) is None
 
 
 MULTI_OUTPUT_TOOL = """<tool id="filter_decisions_multi" name="filter_decisions_multi" version="1.0">

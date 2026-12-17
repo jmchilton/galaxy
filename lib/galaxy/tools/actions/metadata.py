@@ -1,5 +1,6 @@
 import logging
 import os
+from collections.abc import Set as AbstractSet
 from typing import (
     Any,
 )
@@ -60,6 +61,7 @@ class SetMetadataToolAction(ToolAction):
         set_output_hid: bool = DEFAULT_SET_OUTPUT_HID,
         flush_job: bool = True,
         skip: bool = False,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ):
         """
         Execute using a web transaction.

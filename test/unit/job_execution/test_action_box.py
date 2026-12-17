@@ -5,6 +5,7 @@ import logging
 
 from galaxy.job_execution.actions.post import (
     ActionBox,
+    AssertOutputPresentAction,
     DefaultJobAction,
 )
 from galaxy.model import (
@@ -115,3 +116,17 @@ def test_apply_requested_to_job_also_attaches_the_actions_it_runs():
 
     assert (hda.name, hda.visible) == ("renamed", True)
     assert attached == ["HideDatasetAction", "RenameDatasetAction"]
+
+
+def test_asserted_outputs_of_a_step():
+    pjas = [
+        PostJobAction("AssertOutputPresentAction", output_name="out1"),
+        PostJobAction("HideDatasetAction", output_name="out2"),
+    ]
+    assert AssertOutputPresentAction.asserted_outputs(pjas) == {"out1"}
+    # As a workflow description gives them
+    described = [
+        {"action_type": "AssertOutputPresentAction", "output_name": "out3", "action_arguments": {}},
+        {"action_type": "HideDatasetAction", "output_name": "out4"},
+    ]
+    assert AssertOutputPresentAction.asserted_outputs(described) == {"out3"}

@@ -244,6 +244,77 @@ class TestToolActionOutputs(ToolOutputsTestCase):
         hdca = self._collections(job)["list_output"]
         assert (hdca.visible, hdca.collection.populated_state) == (False, "ok")
 
+    def test_asserted_output_kept_by_its_filter_is_created_as_usual(self):
+        state = {**OUTPUT_FILTER_DEFAULTS, "produce_out_1": True}
+        job, out_data = self._execute("output_filter.xml", state, asserted_outputs={"out_1"})
+
+        assert job.state == job.states.NEW
+        assert sorted(out_data) == ["out_1"]
+        assert out_data["out_1"].state == "new"
+
+    def test_asserted_output_dropped_by_its_filter_fails_the_job(self):
+        job, out_data = self._execute("output_filter.xml", OUTPUT_FILTER_DEFAULTS, asserted_outputs={"out_1", "out_2"})
+
+        message = (
+            "The workflow step requires outputs 'out_1', 'out_2' to be present, but filter `produce_out_1 is True` "
+            "drops 'out_1'; filter `filter_text_1 in [\"foo\", \"bar\"]` drops 'out_2'."
+        )
+        assert (job.state, job.info) == (job.states.ERROR, message)
+        # The asserted outputs are created, in the error state, so jobs that read them don't run.
+        assert sorted(out_data) == ["out_1", "out_2"]
+        for data in out_data.values():
+            assert (data.state, data.info, data.extension) == ("error", message, "txt")
+
+    def test_asserted_discovered_collection_dropped_by_its_filter_fails_to_populate(self):
+        job, _ = self._execute("output_filter.xml", OUTPUT_FILTER_DEFAULTS, asserted_outputs={"list_output"})
+
+        assert job.state == job.states.ERROR
+        collection = self._collections(job)["list_output"].collection
+        assert (collection.populated_state, collection.populated_state_message) == ("failed", job.info)
+
+    def _execute_tool(self, tool_xml: str, incoming: dict[str, Any], **kwds: Any):
+        tool = self._init_tool(tool_xml)
+        job, out_data, *_ = DefaultToolAction().execute(
+            tool=tool, trans=cast(ProvidesHistoryContext, self.trans), history=self.history, incoming=incoming, **kwds
+        )
+        return job, out_data
+
+    def test_asserted_collection_structured_like_the_input_its_filter_checks_for(self):
+        job, _ = self._execute_tool(STRUCTURED_LIKE_FILTERED_TOOL, {"input1": None}, asserted_outputs={"output"})
+
+        assert job.state == job.states.ERROR
+        hdca = self._collections(job)["output"]
+        # Created empty and failed; the type of an absent input stands in as a list.
+        assert (hdca.name, hdca.collection.collection_type, hdca.collection.populated_state) == (
+            "structured_like_filtered",
+            "list",
+            "failed",
+        )
+        assert hdca.collection.elements == []
+
+    def test_asserted_output_labelled_from_the_case_its_filter_checks_for(self):
+        incoming = {"cond": {"sel": "a", "__current_case__": 0}}
+        job, out_data = self._execute_tool(LABEL_FILTERED_TOOL, incoming, asserted_outputs={"out"})
+
+        assert job.state == job.states.ERROR
+        out = out_data["out"]
+        # The label is not rendered, it reads cond.txt, which case 'a' doesn't have.
+        assert (out.name, out.extension, out.state) == ("label_filtered", "txt", "error")
+
+    def test_skipped_job_with_asserted_outputs_fails(self):
+        state = {**OUTPUT_FILTER_DEFAULTS, "produce_out_1": True}
+        job, out_data = self._execute("output_filter.xml", state, skip=True, asserted_outputs={"out_1"})
+
+        message = "The workflow step requires output 'out_1' to be present, but its 'when' condition skipped this job."
+        assert (job.state, job.info) == (job.states.ERROR, message)
+        assert (out_data["out_1"].state, out_data["out_1"].extension) == ("error", "txt")
+
+    def test_skipped_job_asserting_another_tools_outputs_is_skipped(self):
+        state = {**OUTPUT_FILTER_DEFAULTS, "produce_out_1": True}
+        job, _ = self._execute_writing_files("output_filter.xml", state, skip=True, asserted_outputs={"not_an_output"})
+
+        assert job.state == job.states.SKIPPED
+
     def test_type_source_collection_takes_input_collection_type(self):
         incoming = {"header": self._dataset("tabular"), "input_collect": self._pair()}
         job, _ = self._execute("collection_type_source.xml", incoming)
@@ -467,6 +538,51 @@ class TestRerunRemap(ToolOutputsTestCase):
         )
 
         assert [(name, hda.name) for name, hda in tracker.output_datasets] == [("out_file1", "my name")]
+
+    def _use_output_filter_tool(self) -> None:
+        self.toolbox_tool = self._init_tool_for_path(functional_test_tool_path("output_filter.xml"))
+        self.app._toolbox = cast(Any, _SingleToolToolbox(self.toolbox_tool))
+
+    def _paused_job_reading(self, hda: model.HistoryDatasetAssociation) -> model.Job:
+        job = model.Job()
+        job.user = self.trans.user
+        job.add_input_dataset("input1", hda)
+        job.state = job.states.PAUSED
+        self.app.model.context.add(job)
+        return job
+
+    def test_rerun_without_an_output_remaps_the_dependents_of_the_others(self):
+        self._use_output_filter_tool()
+        both = {**OUTPUT_FILTER_DEFAULTS, "produce_out_1": True, "filter_text_1": "foo"}
+        old_job, old_out_data = self._execute("output_filter.xml", both)
+        reads_out_1 = self._paused_job_reading(old_out_data["out_1"])
+        reads_out_2 = self._paused_job_reading(old_out_data["out_2"])
+        self.app.model.context.commit()
+        new_job, out_data = self._execute("output_filter.xml", {**both, "produce_out_1": False})
+        assert sorted(out_data) == ["out_2"]
+
+        self._remap(old_job, new_job, out_data)
+
+        assert reads_out_2.state == reads_out_2.states.NEW
+        assert reads_out_2.input_datasets[0].dataset == out_data["out_2"]
+        # The rerun has no out_1 for it: it stays paused on the old output.
+        assert reads_out_1.state == reads_out_1.states.PAUSED
+        assert reads_out_1.input_datasets[0].dataset == old_out_data["out_1"]
+
+    def test_rerun_of_a_workflow_job_keeps_the_assertions_of_its_step(self):
+        self._use_output_filter_tool()
+        state = {**OUTPUT_FILTER_DEFAULTS, "produce_out_1": True}
+        old_job, _ = self._execute("output_filter.xml", state)
+        workflow_step = self._run_by_workflow_step(old_job)
+        model.PostJobAction("AssertOutputPresentAction", workflow_step, output_name="out_1")
+        self.app.model.context.commit()
+
+        new_job, out_data = self._execute(
+            "output_filter.xml", {**state, "produce_out_1": False}, rerun_remap_job_id=old_job.id
+        )
+
+        assert new_job.state == new_job.states.ERROR
+        assert out_data["out_1"].state == "error"
 
     def _run_by_workflow_step(self, job: model.Job) -> model.WorkflowStep:
         workflow = model.Workflow()

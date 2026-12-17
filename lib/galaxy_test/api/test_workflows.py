@@ -3097,6 +3097,96 @@ steps:
         # repeat_cond_output's filter reads the connected selector, so it depends on runtime.
         assert self._editor_step_output_names(workflow_id, "producer") == ["repeat_cond_output"]
 
+    @skip_without_tool("output_filter_with_input")
+    def test_export_editor_rejects_asserting_an_output_its_filters_drop(self):
+        workflow_id = self._upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1: data
+steps:
+  producer:
+    tool_id: output_filter_with_input
+    in:
+      input_1: input1
+    state:
+      produce_out_1: false
+    post_job_actions:
+      AssertOutputPresentActionout_1:
+        action_type: AssertOutputPresentAction
+        output_name: out_1
+      AssertOutputPresentActionout_3:
+        action_type: AssertOutputPresentAction
+        output_name: out_3
+      AssertOutputPresentActionout_gone:
+        action_type: AssertOutputPresentAction
+        output_name: out_gone
+""")
+        downloaded_workflow = self._download_workflow(workflow_id, style="editor")
+        producer = next(step for step in downloaded_workflow["steps"].values() if step["label"] == "producer")
+        # produce_out_1 is set and drops out_1. The step still offers it, so the assertion can be undone.
+        assert producer["errors"] == (
+            "Output 'out_gone' is required to be present, but the tool has no such output. "
+            "Output 'out_1' is required to be present, but the tool's output filters drop it with the step's parameters."
+        )
+        assert [output["name"] for output in producer["outputs"]] == ["out_1", "out_3"]
+
+    @skip_without_tool("output_filter_with_input")
+    def test_build_module_reports_asserting_an_output_its_filters_drop(self):
+        post_job_actions = {
+            "AssertOutputPresentActionout_2": {
+                "action_type": "AssertOutputPresentAction",
+                "output_name": "out_2",
+                "action_arguments": {},
+            }
+        }
+        payload = {"type": "tool", "tool_id": "output_filter_with_input", "post_job_actions": post_job_actions}
+        build_module_response = self._post("workflows/build_module", data=payload, json=True)
+        self._assert_status_code_is(build_module_response, 200)
+        module = build_module_response.json()
+        assert "Output 'out_2' is required to be present" in module["errors"]
+        assert "out_2" in [output["name"] for output in module["outputs"]]
+
+    @skip_without_tool("cat1")
+    def test_asserted_output_round_trips(self):
+        workflow = """
+class: GalaxyWorkflow
+inputs:
+  input1: data
+steps:
+  first_cat:
+    tool_id: cat1
+    in:
+      input1: input1
+    out:
+      out_file1:
+        hide: true
+    post_job_actions:
+      AssertOutputPresentActionout_file1:
+        action_type: AssertOutputPresentAction
+        output_name: out_file1
+"""
+
+        def assert_asserted(workflow_id: str) -> dict[str, Any]:
+            native: dict[str, Any] = self._download_workflow(workflow_id)
+            step = next(step for step in native["steps"].values() if step["label"] == "first_cat")
+            pja = step["post_job_actions"]["AssertOutputPresentActionout_file1"]
+            assert (pja["action_type"], pja["output_name"]) == ("AssertOutputPresentAction", "out_file1")
+            assert "HideDatasetActionout_file1" in step["post_job_actions"]
+            return native
+
+        # Galaxy converts the format2 description, then the format2 export is imported again.
+        workflow_id = self._upload_yaml_workflow(workflow, round_trip_format_conversion=True)
+        native = assert_asserted(workflow_id)
+        format2 = self._download_workflow(workflow_id, style="format2")
+        first_cat = format2["steps"]["first_cat"]
+        # gxformat2 has no out: key for it, so it stays in the step's post_job_actions.
+        assert first_cat["post_job_actions"]["AssertOutputPresentActionout_file1"]["action_type"] == (
+            "AssertOutputPresentAction"
+        ), first_cat
+        assert first_cat["out"] == {"out_file1": {"hide": True}}, first_cat
+        # The .ga round trip.
+        assert_asserted(self.workflow_populator.create_workflow(native))
+
     @skip_without_tool("output_filter_exception_1")
     def test_export_editor_filtered_outputs_exception_handling(self):
         workflow_id = self._upload_yaml_workflow("""
@@ -10959,8 +11049,21 @@ steps:
         consumed_output: str,
         first_ext: str = "txt",
         tool_id: str = "output_filter_on_input_ext",
+        asserted_output: str | None = None,
     ):
-        """Map ``tool_id`` over a list and feed ``consumed_output`` into a mapped-over cat."""
+        """Map ``tool_id`` over a list and feed ``consumed_output`` into a mapped-over cat.
+
+        The step asserts ``asserted_output`` present, if given.
+        """
+        post_job_actions = (
+            f"""
+    post_job_actions:
+      AssertOutputPresentAction{asserted_output}:
+        action_type: AssertOutputPresentAction
+        output_name: {asserted_output}"""
+            if asserted_output
+            else ""
+        )
         summary = self._run_workflow(
             f"""
 class: GalaxyWorkflow
@@ -10972,7 +11075,7 @@ steps:
   output_filter:
     tool_id: {tool_id}
     in:
-      input_1: input1
+      input_1: input1{post_job_actions}
   consumer:
     tool_id: cat
     in:
@@ -11228,6 +11331,181 @@ steps:
         # The filter reads a connected value, so the step creates out_1 whatever the first element says.
         invocation = self._run_filter_on_connected_parameter(history_id, [False, True])
         self._assert_out_1_extensions(history_id, invocation, ["expression.json", "txt"])
+
+    def _assert_failed_on_asserted_output(self, history_id: str, dataset_id: str, message_part: str) -> None:
+        """Assert the dataset is the errored output of a job created failed for a missing asserted output."""
+        dataset = self.dataset_populator.get_history_dataset_details(history_id, dataset_id=dataset_id, assert_ok=False)
+        assert dataset["state"] == "error", dataset
+        assert dataset["file_ext"] != "expression.json"
+        assert "requires output" in dataset["misc_info"]
+        assert message_part in dataset["misc_info"]
+        job = self.dataset_populator.get_job_details(dataset["creating_job"], full=True).json()
+        assert job["state"] == "error"
+        assert not job["command_line"]
+
+    def _assert_consumer_did_not_run_on(self, history_id: str, step: dict[str, Any], expected_ok: int) -> None:
+        """Assert the jobs of ``step`` that read a failed asserted output failed or paused."""
+        states = sorted(job["state"] for job in step["jobs"])
+        assert states.count("ok") == expected_ok, states
+        assert all(state in ("ok", "error", "paused") for state in states), states
+
+    @skip_without_tool("output_filter_on_input_ext")
+    def test_map_over_asserted_output_filtered_for_some_elements(self, history_id):
+        # The step asserts out_txt present: the job of element B, which drops it, fails instead of
+        # filling its element with a null, so the consumer doesn't run on B.
+        invocation = self._run_output_filter_on_input_ext(
+            history_id, second_ext="tabular", consumed_output="out_txt", asserted_output="out_txt"
+        )
+        assert invocation["state"] in ("scheduled", "completed"), invocation
+        assert not invocation["messages"], invocation["messages"]
+        out_txt = self.dataset_populator.get_history_collection_details(
+            history_id, content_id=invocation["steps"][1]["output_collections"]["out_txt"]["id"], assert_ok=False
+        )
+        element_a, element_b = out_txt["elements"]
+        assert (element_a["object"]["state"], element_a["object"]["file_ext"]) == ("ok", "txt")
+        self._assert_failed_on_asserted_output(
+            history_id, element_b["object"]["id"], "filter `input_1.ext != 'tabular'`"
+        )
+        # out_tabular is not asserted, element A's job still fills it with a null.
+        assert self._output_extensions(history_id, invocation, "out_tabular") == ["expression.json", "tabular"]
+        self._assert_consumer_did_not_run_on(history_id, invocation["steps"][2], expected_ok=1)
+
+    @skip_without_tool("output_filter_with_input")
+    def test_asserted_output_filtered_on_runtime_parameter(self, history_id):
+        # produce_out_1 is set when the workflow runs, and the value given drops out_1, which the
+        # step asserts present: its job fails, and the consumer doesn't run.
+        workflow_id = self._upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1: data
+steps:
+  producer:
+    tool_id: output_filter_with_input
+    in:
+      input_1: input1
+    tool_state:
+      produce_out_1:
+        __class__: RuntimeValue
+    post_job_actions:
+      AssertOutputPresentActionout_1:
+        action_type: AssertOutputPresentAction
+        output_name: out_1
+  consumer:
+    tool_id: cat
+    in:
+      input1: producer/out_1
+""")
+        hda = self.dataset_populator.new_dataset(history_id, content="a", wait=True)
+        invocation_id = self.workflow_populator.invoke_workflow_and_assert_ok(
+            workflow_id,
+            history_id=history_id,
+            inputs={"input1": {"src": "hda", "id": hda["id"]}},
+            request={"parameters": dumps({"1": {"produce_out_1": False}}), "parameters_normalized": True},
+            inputs_by="name",
+        )
+        self.workflow_populator.wait_for_invocation_and_jobs(
+            history_id=history_id, workflow_id=workflow_id, invocation_id=invocation_id, assert_ok=False
+        )
+        invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
+        assert invocation["state"] in ("scheduled", "completed"), invocation
+        assert not invocation["messages"], invocation["messages"]
+        out_1 = invocation["steps"][1]["outputs"]["out_1"]
+        self._assert_failed_on_asserted_output(history_id, out_1["id"], "filter `produce_out_1 is True`")
+        self._assert_consumer_did_not_run_on(history_id, invocation["steps"][2], expected_ok=0)
+
+    @skip_without_tool("cat1")
+    def test_asserted_output_of_a_skipped_step(self, history_id):
+        summary = self._run_workflow(
+            """
+class: GalaxyWorkflow
+inputs:
+  should_run:
+    type: boolean
+  some_file:
+    type: data
+steps:
+  cat1:
+    tool_id: cat1
+    in:
+      input1: some_file
+      should_run: should_run
+    when: $(inputs.should_run)
+    post_job_actions:
+      AssertOutputPresentActionout_file1:
+        action_type: AssertOutputPresentAction
+        output_name: out_file1
+  consumer:
+    tool_id: cat1
+    in:
+      input1: cat1/out_file1
+test_data:
+  some_file:
+    value: 1.bed
+    type: File
+  should_run:
+    value: false
+    type: raw
+""",
+            history_id=history_id,
+            assert_ok=False,
+            wait=True,
+        )
+        invocation = self.workflow_populator.get_invocation(summary.invocation_id, step_details=True)
+        assert invocation["state"] in ("scheduled", "completed"), invocation
+        assert not invocation["messages"], invocation["messages"]
+        cat1_step, consumer_step = invocation["steps"][2], invocation["steps"][3]
+        assert [job["state"] for job in cat1_step["jobs"]] == ["error"]
+        out_file1 = cat1_step["outputs"]["out_file1"]
+        self._assert_failed_on_asserted_output(history_id, out_file1["id"], "'when' condition skipped")
+        self._assert_consumer_did_not_run_on(history_id, consumer_step, expected_ok=0)
+
+    @skip_without_tool("__FILTER_FAILED_DATASETS__")
+    def test_asserted_output_of_a_skipped_model_operation(self, history_id):
+        # The jobs of model operations copy their inputs and can't be created failed: the step is
+        # rejected in the editor, and fails the invocation before it creates any job.
+        summary = self._run_workflow(
+            """
+class: GalaxyWorkflow
+inputs:
+  should_run:
+    type: boolean
+  input1:
+    type: collection
+    collection_type: list
+steps:
+  filter:
+    tool_id: __FILTER_FAILED_DATASETS__
+    in:
+      input: input1
+      should_run: should_run
+    when: $(inputs.should_run)
+    post_job_actions:
+      AssertOutputPresentActionoutput:
+        action_type: AssertOutputPresentAction
+        output_name: output
+test_data:
+  input1:
+    collection_type: list
+    elements:
+      - identifier: A
+        content: "a"
+  should_run:
+    value: false
+    type: raw
+""",
+            history_id=history_id,
+            assert_ok=False,
+            wait=True,
+        )
+        editor_workflow = self._download_workflow(summary.workflow_id, style="editor")
+        filter_step = next(step for step in editor_workflow["steps"].values() if step["label"] == "filter")
+        assert "can't be required to be present on a step with a condition" in filter_step["errors"]
+        invocation = self.workflow_populator.get_invocation(summary.invocation_id, step_details=True)
+        assert invocation["state"] == "failed", invocation
+        [message] = invocation["messages"]
+        assert message["reason"] == "workflow_parameter_invalid"
+        assert "'when' condition skipped a job" in message["details"]
+        assert not invocation["steps"][2]["jobs"]
 
     @skip_without_tool("output_filter_on_input_ext")
     def test_delayed_map_over_keeps_output_filtered_on_unresolved_input_ext(self, test_http_server):

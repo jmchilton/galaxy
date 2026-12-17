@@ -1,7 +1,10 @@
 import json
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import (
+    Iterable,
+    Set as AbstractSet,
+)
 
 from galaxy.exceptions import (
     RequestParameterInvalidException,
@@ -63,6 +66,7 @@ class BaseUploadToolAction(ToolAction):
         set_output_hid: bool = DEFAULT_SET_OUTPUT_HID,
         flush_job: bool = True,
         skip: bool = False,
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ) -> ToolActionExecuteResult:
         trans.check_user_activation()
         incoming = incoming or {}

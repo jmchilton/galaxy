@@ -9,6 +9,7 @@ from collections.abc import (
     Iterable,
     Iterator,
     Mapping,
+    Set as AbstractSet,
 )
 from dataclasses import dataclass
 from typing import (
@@ -36,6 +37,7 @@ from galaxy.tool_util.parser.output_objects import (
     ToolExpressionOutput,
 )
 from galaxy.tools.execution_helpers import (
+    dropping_filter,
     filter_output,
     ToolExecutionCache,
 )
@@ -178,6 +180,7 @@ class OutputPlanner:
         mapping_over: bool,
         input_collection_parameters: Mapping[str, "BaseDataToolParameter"],
         unconverted_inputs: Iterable[str],
+        asserted_outputs: AbstractSet[str] = frozenset(),
     ):
         """
         :param incoming: populated tool state, read by output filters
@@ -187,6 +190,9 @@ class OutputPlanner:
             ``type_source`` of output collections
         :param unconverted_inputs: inputs left in a datatype a run would convert them from; formats
             that follow them are not known
+        :param asserted_outputs: the outputs the workflow step asserts present (see
+            ``AssertOutputPresentAction``); those the filters drop are neither included nor excluded,
+            see ``dropped_asserted_outputs``
         """
         self.trans = trans
         self.tool = tool
@@ -203,6 +209,7 @@ class OutputPlanner:
         self.mapping_over = mapping_over
         self.input_collection_parameters = input_collection_parameters
         self.unconverted_inputs = frozenset(unconverted_inputs)
+        self.asserted_outputs = asserted_outputs
         # format_source names an input without its section or conditional prefix
         self._unconverted_names = {
             name.rsplit("|", 1)[-1] for name in self.unconverted_inputs
@@ -219,10 +226,23 @@ class OutputPlanner:
                 yield name, output
 
     def excluded_outputs(self) -> Iterator[tuple[str, "ToolOutputBase"]]:
-        """Yield the tool outputs that the output filters drop, in tool order."""
+        """Yield the tool outputs that the output filters drop, but for the asserted outputs, in tool order."""
         for name, output in self.tool.outputs.items():
-            if not self.creates(output):
+            if name not in self.asserted_outputs and not self.creates(output):
                 yield name, output
+
+    def dropped_asserted_outputs(self) -> dict[str, str]:
+        """Return the text of the filter that drops each asserted output it drops, by output name.
+
+        The job fails. It creates these outputs only to carry the failure, without building them
+        like the outputs it includes: their labels, formats and structure may read inputs the
+        filter checks for.
+        """
+        dropped = {}
+        for name, output in self.tool.outputs.items():
+            if name in self.asserted_outputs and (filter_text := dropping_filter(self.tool, output, self.incoming)):
+                dropped[name] = filter_text
+        return dropped
 
     def format(self, output: "ToolOutput") -> str | None:
         """Return the format of a dataset output, before ``<actions>`` run on the created dataset."""
