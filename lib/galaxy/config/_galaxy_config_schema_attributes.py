@@ -113,7 +113,7 @@ class GalaxyAppConfigurationAttributes:
     biotools_content_directory: str | None
     tool_patch_paths: list[Any]
     tool_patch_reproducibility: str
-    tool_patch_requirement_changes: bool
+    tool_patch_dependency_changes: bool
     biotools_use_api: bool
     biotools_service_cache_type: str
     biotools_service_cache_data_dir: str
