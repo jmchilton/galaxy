@@ -10,8 +10,8 @@ written for a newer Galaxy still loads. Authoring rules live in the collection's
 
 Values are read with their YAML type: a number is not read as a boolean or a string, nor a boolean or a float as an
 integer. An optional key is left out, not given null: an explicit null makes the file invalid, in metadata too, unless
-null is the field's documented value (a code's ``url``). So does a null entry of a list or of ``codes.yml``'s
-``codes``: it is reported where it is, never left out like a wrongly typed entry.
+null is the field's documented value (a code's ``url``). So does a null on a required key, and a null entry of a list
+or of ``codes.yml``'s ``codes``: each is reported where it is, never left out like a wrongly typed value or entry.
 
 Because Galaxy ignores metadata it doesn't know, a new field that changes whether or how ops apply needs a
 ``format_version`` bump: older releases would otherwise apply the ops without it.
@@ -136,6 +136,8 @@ with pydantic's message."""
 NULL_ENTRY_MESSAGE = "Input is null; leave the entry out"
 """The message of a null entry of a list or mapping (``upstream``, ``galaxy_change``, ``ops``, ``checks``,
 ``codes.yml``'s ``codes`` and a code's ``actions``), at the entry's location (``upstream[1]``, ``codes.some_code``)."""
+# the message of a null on a key Galaxy requires (same error type)
+NULL_REQUIRED_MESSAGE = "Input is null; give the key a value"
 
 _OPS_ONLY_FIELDS = frozenset(
     {
@@ -260,9 +262,10 @@ class FormatModel(BaseModel):
     """A model of a collection's files (patch files, ``codes.yml``, ``collection.yml``).
 
     An optional key is left out or given a value: an explicit null on a field with a default fails with
-    ``NULL_MESSAGE``, unless the field is ``nullable``. A null on a required field fails as a value of the wrong type.
-    The entries of list and mapping fields are ``Entry``: a null entry fails with ``NULL_ENTRY_MESSAGE``. A patch
-    file's ``provenance`` and ``fixes`` are the exception: their contents aren't validated, nulls included.
+    ``NULL_MESSAGE``, unless the field is ``nullable``. A null on a required field fails with
+    ``NULL_REQUIRED_MESSAGE``, in metadata too: it isn't left out like a value of the wrong type. The entries of
+    list and mapping fields are ``Entry``: a null entry fails with ``NULL_ENTRY_MESSAGE``. A patch file's
+    ``provenance`` and ``fixes`` are the exception: their contents aren't validated, nulls included.
     So a plain ``model_dump()``, which writes absent optional fields as null, doesn't validate back: dump with
     ``exclude_none=True`` for the form a file writes.
     """
@@ -275,8 +278,9 @@ class FormatModel(BaseModel):
     def _refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
         name = info.field_name
         assert name is not None
-        if value is None and name not in cls.nullable and not cls.model_fields[name].is_required():
-            raise PydanticCustomError(NULL_VALUE, NULL_MESSAGE)
+        if value is None and name not in cls.nullable:
+            required = cls.model_fields[name].is_required()
+            raise PydanticCustomError(NULL_VALUE, NULL_REQUIRED_MESSAGE if required else NULL_MESSAGE)
         return value
 
 
@@ -348,7 +352,8 @@ class _MetadataFile(_MetadataModel):
 
     # fields whose value is left out, as if absent, when it fails validation
     droppable: ClassVar[frozenset[str]] = frozenset()
-    # list or mapping fields whose entries are left out one by one when they fail validation (a null entry fails)
+    # list or mapping fields whose entries are left out one by one when they fail validation (a null entry, or a null
+    # in one, fails)
     droppable_entries: ClassVar[frozenset[str]] = frozenset()
 
     _ignored: list[str] = PrivateAttr(default_factory=list)
