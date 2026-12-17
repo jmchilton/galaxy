@@ -29,6 +29,7 @@ function previewOutput(name: string, fields: Partial<ToolOutputPreview> = {}): T
         hidden: false,
         dynamic: false,
         mapped_over: false,
+        elements_may_be_null: false,
         ...fields,
     };
 }
@@ -98,6 +99,21 @@ describe("ToolFormOutputs", () => {
 
         expect(previewRequests).toEqual([REQUEST]);
         expect(outputNames(wrapper)).toEqual(["out_file1"]);
+    });
+
+    it("says when a mapped-over output may have null elements", async () => {
+        const mapped = { output_type: "collection" as const, collection_type: "list", mapped_over: true };
+        usePreviewResponse([
+            previewOutput("always", mapped),
+            previewOutput("sometimes", { ...mapped, elements_may_be_null: true }),
+        ]);
+        const wrapper = mountOutputs();
+        await openSection(wrapper);
+        const details = (name: string) =>
+            wrapper.find(`[data-output-name='${name}'] [data-description='output details']`).text();
+
+        expect(details("always")).not.toContain("some elements may be null");
+        expect(details("sometimes")).toContain("some elements may be null");
     });
 
     it("emits the new name typed for an output", async () => {

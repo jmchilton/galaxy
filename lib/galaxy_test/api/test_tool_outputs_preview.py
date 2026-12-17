@@ -23,6 +23,7 @@ def _output(name: str, label: str | None, output_type: str, **fields: Any) -> di
         "hidden": False,
         "dynamic": False,
         "mapped_over": False,
+        "elements_may_be_null": False,
     }
     output.update(fields)
     return output
@@ -168,6 +169,78 @@ class TestToolOutputsPreviewApi(ApiTestCase):
             )
         ]
 
+    @skip_without_tool("output_filter_by_element")
+    def test_map_over_with_filters_on_mapped_input_may_have_null_elements(self):
+        hdca_id = self._mixed_list([("text", "a\n", "txt"), ("table", "a\tb\n", "tabular")])
+        hid = self.dataset_populator.get_history_collection_details(self.history.id, content_id=hdca_id)["hid"]
+
+        preview = self._preview(
+            "output_filter_by_element", {"input_1": {"__class__": "Batch", "values": [{"src": "hdca", "id": hdca_id}]}}
+        )
+
+        label = f"output_filter_by_element on collection {hid}"
+        mapped = {"mapped_over": True, "element_count": 2}
+        assert preview["job_count"] == 2
+        # in the order a run creates them, collections first
+        assert preview["outputs"] == [
+            # the filters read the mapped-over input: the table's job leaves these outputs out
+            _output(
+                "txt_only_pair", label, "collection", collection_type="list:paired", elements_may_be_null=True, **mapped
+            ),
+            _output(
+                "txt_only_list",
+                label,
+                "collection",
+                collection_type="list:list",
+                dynamic=True,
+                elements_may_be_null=True,
+                **mapped,
+            ),
+            _output("always", label, "collection", format="txt", collection_type="list", **mapped),
+            _output(
+                "txt_only",
+                label,
+                "collection",
+                format="txt",
+                collection_type="list",
+                elements_may_be_null=True,
+                **mapped,
+            ),
+        ]
+
+    @skip_without_tool("output_filter_by_element")
+    def test_map_over_where_first_job_drops_output_leaves_its_format_unknown(self):
+        hdca_id = self._mixed_list([("table", "a\tb\n", "tabular"), ("text", "a\n", "txt")])
+
+        preview = self._preview(
+            "output_filter_by_element", {"input_1": {"__class__": "Batch", "values": [{"src": "hdca", "id": hdca_id}]}}
+        )
+
+        outputs = {output["name"]: output for output in preview["outputs"]}
+        assert list(outputs) == ["txt_only_pair", "txt_only_list", "always", "txt_only"]
+        assert (outputs["always"]["format"], outputs["always"]["elements_may_be_null"]) == ("txt", False)
+        # the first job creates no txt_only dataset to take a format from
+        assert (outputs["txt_only"]["format"], outputs["txt_only"]["elements_may_be_null"]) == (None, True)
+
+    @skip_without_tool("output_filter_with_input")
+    def test_map_over_marks_only_outputs_filtered_on_mapped_inputs(self):
+        hdca = self.history.with_list([("a", "1\n"), ("b", "2\n")])
+        inputs = {
+            "input_1": {"__class__": "Batch", "values": [hdca.src_dict]},
+            "produce_out_1": False,
+            "filter_text_1": "foo",
+        }
+
+        preview = self._preview("output_filter_with_input", inputs)
+
+        outputs = {output["name"]: output for output in preview["outputs"]}
+        # out_1 is dropped for every job, out_2 kept for every job, out_3 reads the mapped-over input
+        assert {name: output["elements_may_be_null"] for name, output in outputs.items()} == {
+            "out_2": False,
+            "out_3": True,
+        }
+        assert outputs["out_3"]["format"] == "txt"
+
     @skip_without_tool("cat_data_and_sleep")
     def test_input_from_url_is_not_described(self):
         history_before = self._history_state()
@@ -276,6 +349,16 @@ class TestToolOutputsPreviewApi(ApiTestCase):
     def _dataset(self, content: str, file_type: str) -> dict[str, str]:
         hda = self.dataset_populator.new_dataset(self.history.id, content=content, file_type=file_type, wait=True)
         return {"src": "hda", "id": hda["id"]}
+
+    def _mixed_list(self, elements: list[tuple[str, str, str]]) -> str:
+        """Create a list of datasets of different datatypes from (name, content, datatype) triples."""
+        contents = [
+            {"src": "pasted", "paste_content": content, "ext": ext, "name": name} for name, content, ext in elements
+        ]
+        response = self.dataset_collection_populator.create_list_in_history(
+            self.history.id, contents=contents, wait=True
+        )
+        return response.json()["outputs"][0]["id"]
 
     def _history_state(self) -> tuple[list[tuple[int, str]], list[str]]:
         """The history's items and jobs, to check a preview added none."""

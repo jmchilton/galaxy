@@ -50,6 +50,9 @@ const details = computed(() => {
     if (output.dynamic) {
         parts.push(localize("datasets found when the job runs"));
     }
+    if (output.elements_may_be_null) {
+        parts.push(localize("some elements may be null"));
+    }
     return parts.join(" · ");
 });
 

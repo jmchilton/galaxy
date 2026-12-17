@@ -877,12 +877,14 @@ class ExecutionTracker:
         )
         plans = {}
         for output_name, output in self.tool.outputs.items():
-            if decide_output(self.tool, output, example_params, unknown_inputs) is OutputFilterDecision.DROP:
+            decision = decide_output(self.tool, output, example_params, unknown_inputs)
+            if decision is OutputFilterDecision.DROP:
                 continue
             plans[output_name] = ImplicitOutputPlan(
                 output=output,
                 name=self.output_name(trans, history, params, output, incoming=label_state),
                 structure=self._mapped_output_structure(trans, output),
+                elements_may_be_null=decision is OutputFilterDecision.RUNTIME,
             )
         return plans
 

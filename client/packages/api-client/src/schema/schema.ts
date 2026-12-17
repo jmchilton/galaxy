@@ -26855,8 +26855,14 @@ export interface components {
              */
             element_count?: number | null;
             /**
+             * Elements May Be Null
+             * @description Whether jobs of a mapped-over run may leave out this output, because its filters read inputs only the jobs know, such as the mapped-over ones. Such a job fills its element of the collection with a skipped, null dataset, or for a collection output with a collection of them.
+             * @default false
+             */
+            elements_may_be_null: boolean;
+            /**
              * Format
-             * @description The datatype of the created dataset, or of all datasets in the collection; null if the job decides it or the collection mixes datatypes.
+             * @description The datatype of the created dataset, or of all datasets in the collection; null if the job decides it or the collection mixes datatypes. With ``elements_may_be_null``, the datatype of the datasets the jobs create, without the null elements; null if the first job doesn't create the output.
              */
             format?: string | null;
             /**
