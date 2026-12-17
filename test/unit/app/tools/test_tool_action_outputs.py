@@ -3,11 +3,12 @@
 Pins what ``DefaultToolAction.execute`` creates, and what the output planner describes without
 creating anything. Uses the tools in ``test/functional/tools``."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import (
     Any,
     cast,
 )
-from unittest import mock
 
 import pytest
 
@@ -16,6 +17,7 @@ from galaxy.app_unittest_utils import tools_support
 from galaxy.managers.collections import DatasetCollectionManager
 from galaxy.managers.context import ProvidesHistoryContext
 from galaxy.objectstore import BaseObjectStore
+from galaxy.objectstore.unittest_utils import Config as ObjectStoreConfig
 from galaxy.schema.tool_outputs import (
     ToolOutputActions,
     ToolOutputPreview,
@@ -259,21 +261,36 @@ class TestToolActionOutputs(ToolOutputsTestCase):
             element_index=0,
         )
 
+    @contextmanager
+    def _disk_object_store(self) -> Iterator[None]:
+        """Store datasets on disk, for jobs that write files when they are created, e.g. the nulls of placeholders."""
+        previous = model.Dataset.object_store
+        with ObjectStoreConfig(store_by="uuid") as (_, object_store):
+            self.app.object_store = object_store
+            model.Dataset.object_store = object_store
+            try:
+                yield
+            finally:
+                model.Dataset.object_store = previous
+
     def test_mapped_job_fills_dropped_output_without_its_label(self):
         element = self._implicit_collection_element("list")
         incoming = {"cond": {"sel": "a", "__current_case__": 0}}
 
-        # The mock object store can't hold the null the placeholder is written with.
-        with mock.patch.object(model.HistoryDatasetAssociation, "set_skipped"):
+        with self._disk_object_store():
             self._execute_tool(LABEL_FILTERED_TOOL, incoming, dataset_collection_elements={"out": element})
 
-        # The label reads cond.txt, which case 'a' doesn't have: the null takes the default name.
-        assert element.hda is not None
-        assert (element.hda.name, element.hda.extension, element.hda.visible) == (
-            "label_filtered",
-            "expression.json",
-            False,
-        )
+            # The label reads cond.txt, which case 'a' doesn't have: the null takes the default name.
+            hda = element.hda
+            assert hda is not None
+            assert (hda.name, hda.extension, hda.visible, hda.blurb) == (
+                "label_filtered",
+                "expression.json",
+                False,
+                "skipped",
+            )
+            with open(hda.get_file_name()) as null:
+                assert null.read() == "null"
 
     def test_mapped_job_fills_dropped_collection_structured_like_the_input_its_filter_checks_for(self):
         element = self._implicit_collection_element("list:list")
