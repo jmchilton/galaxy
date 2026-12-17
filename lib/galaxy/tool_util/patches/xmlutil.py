@@ -312,17 +312,17 @@ def _below(selected: str) -> str:
 
 
 def selector_reaches_dependencies(path: str) -> bool:
-    """Whether ``path`` can select a ``requirements``, ``requirement`` or ``container`` element by its tag, or where
-    Galaxy reads requirements.
+    """Whether ``path`` can select a ``requirements``, ``requirement`` or ``container`` element (``DEPENDENCY_TAGS``)
+    by its tag, or where Galaxy reads a tool's dependencies (:func:`op_touches_dependencies` defines them).
 
     ``path`` is a selector as an op's ``path`` or ``parent`` writes it: lxml ElementPath, relative to the tool root.
     It is read on its own, without a tool. True when the elements it selects come from a step naming one of the three
     tags, wherever they sit (``requirements/requirement``, ``inputs//container``, ``requirements/requirement/..``),
-    or when ``*`` can select one of the three where Galaxy reads requirements: the root's ``requirements`` child and
+    or when ``*`` can select one of the three where Galaxy reads dependencies: the root's ``requirements`` child and
     that element's children (``*``, ``requirements/*``). Where the selector is ambiguous, or this can't read it, the
     answer errs towards True. False otherwise, and False promises no more than that: ``inputs/*`` reads False though
-    it selects a ``container`` placed under ``inputs`` (which Galaxy doesn't read as a requirement), and
-    ``requirements/resource`` and ``requirements/credentials`` read False though Galaxy reads those elements too.
+    it selects a ``container`` placed under ``inputs`` (which Galaxy doesn't read as a dependency).
+    ``requirements/resource`` and ``requirements/credentials`` read False: those elements aren't dependencies.
     :func:`op_touches_dependencies` reads an op's selector with it, for the ``tool_patch_dependency_changes`` option
     and the rule on a file's ``changes_dependencies``.
 
