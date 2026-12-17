@@ -1,0 +1,20 @@
+<tool id="output_filter_format_source_by_element" name="output_filter_format_source_by_element" version="1.0.0" profile="24.0">
+    <!-- An output that takes the datatype of its input and is filtered on it, so when mapped over a list it is created only for the tabular elements. -->
+    <command><![CDATA[
+cp '$input_1' '$always'
+#if $input_1.ext == 'tabular'
+&& cp '$input_1' '$tabular_only'
+#end if
+    ]]></command>
+    <inputs>
+        <param name="input_1" type="data" format="txt,tabular" />
+    </inputs>
+    <outputs>
+        <data name="always" format_source="input_1" />
+        <data name="tabular_only" format_source="input_1">
+            <filter>input_1.ext == "tabular"</filter>
+        </data>
+    </outputs>
+    <tests>
+    </tests>
+</tool>

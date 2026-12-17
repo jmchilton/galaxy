@@ -209,7 +209,7 @@ class TestToolOutputsPreviewApi(ApiTestCase):
         ]
 
     @skip_without_tool("output_filter_by_element")
-    def test_map_over_where_first_job_drops_output_leaves_its_format_unknown(self):
+    def test_map_over_where_first_job_drops_output_keeps_its_declared_format(self):
         hdca_id = self._mixed_list([("table", "a\tb\n", "tabular"), ("text", "a\n", "txt")])
 
         preview = self._preview(
@@ -219,8 +219,33 @@ class TestToolOutputsPreviewApi(ApiTestCase):
         outputs = {output["name"]: output for output in preview["outputs"]}
         assert list(outputs) == ["txt_only_pair", "txt_only_list", "always", "txt_only"]
         assert (outputs["always"]["format"], outputs["always"]["elements_may_be_null"]) == ("txt", False)
-        # the first job creates no txt_only dataset to take a format from
-        assert (outputs["txt_only"]["format"], outputs["txt_only"]["elements_may_be_null"]) == (None, True)
+        # every txt_only dataset a job creates is txt, also if the first job creates none
+        assert (outputs["txt_only"]["format"], outputs["txt_only"]["elements_may_be_null"]) == ("txt", True)
+
+    @skip_without_tool("output_filter_format_source_by_element")
+    def test_map_over_where_first_job_drops_output_following_input_leaves_its_format_unknown(self):
+        hdca_id = self._mixed_list([("text", "a\n", "txt"), ("table", "a\tb\n", "tabular")])
+
+        preview = self._preview(
+            "output_filter_format_source_by_element",
+            {"input_1": {"__class__": "Batch", "values": [{"src": "hdca", "id": hdca_id}]}},
+        )
+
+        formats = {output["name"]: (output["format"], output["elements_may_be_null"]) for output in preview["outputs"]}
+        # the first job's txt says nothing of the tabular_only datasets the other jobs create
+        assert formats == {"always": ("txt", False), "tabular_only": (None, True)}
+
+    @skip_without_tool("output_filter_format_source_by_element")
+    def test_map_over_where_first_job_creates_output_following_input_takes_its_format(self):
+        hdca_id = self._mixed_list([("table", "a\tb\n", "tabular"), ("text", "a\n", "txt")])
+
+        preview = self._preview(
+            "output_filter_format_source_by_element",
+            {"input_1": {"__class__": "Batch", "values": [{"src": "hdca", "id": hdca_id}]}},
+        )
+
+        formats = {output["name"]: (output["format"], output["elements_may_be_null"]) for output in preview["outputs"]}
+        assert formats == {"always": ("tabular", False), "tabular_only": ("tabular", True)}
 
     @skip_without_tool("output_filter_with_input")
     def test_map_over_marks_only_outputs_filtered_on_mapped_inputs(self):

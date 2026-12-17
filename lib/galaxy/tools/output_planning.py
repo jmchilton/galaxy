@@ -346,6 +346,16 @@ def _input_name(format_source: str) -> str:
     return format_source.split("[", 1)[0]
 
 
+def _format_follows_inputs(output: "ToolOutput") -> bool:
+    """Whether the format of a dataset output can depend on the inputs of the job."""
+    return (
+        output.format == "input"
+        or output.format_source is not None
+        or bool(output.change_format)
+        or _actions_change_format(output)
+    )
+
+
 def _actions_change_format(output: "ToolOutput") -> bool:
     """Whether the ``<actions>`` of a dataset output can change its format once the job runs."""
     return bool(output.actions and _actions_can_change_format(output.actions))
@@ -394,16 +404,17 @@ def planned_implicit_outputs(
 def _implicit_output_format(plan: "ImplicitOutputPlan", job_planner: OutputPlanner | None) -> str | None:
     """Return the format of the datasets an output collection of a mapped-over run gathers, if known.
 
-    The first job's planner decides it for a dataset output. An output whose elements may be null
-    takes its format only if the first job creates it: the format the first job would give a
-    dataset it drops says nothing of the datasets other jobs create.
+    The first job's planner decides it for a dataset output. If that job drops an output whose
+    elements may be null and whose format follows the job's inputs, the format is unknown: the
+    format it would give a dataset it drops says nothing of the datasets other jobs create.
     """
     output = plan.output
     if job_planner is None or tool_output_is_collection(output) or isinstance(output, ToolExpressionOutput):
         return None
-    if plan.elements_may_be_null and not job_planner.creates(output):
+    dataset_output = cast("ToolOutput", output)
+    if plan.elements_may_be_null and _format_follows_inputs(dataset_output) and not job_planner.creates(output):
         return None
-    return job_planner.known_format(cast("ToolOutput", output))
+    return job_planner.known_format(dataset_output)
 
 
 def output_collection_type(
@@ -440,4 +451,4 @@ class ImplicitOutputPlan:
     name: str
     structure: "Tree | UninitializedTree"
     # The output's filters depend on runtime: a job that drops the output fills its element with a null.
-    elements_may_be_null: bool = False
+    elements_may_be_null: bool

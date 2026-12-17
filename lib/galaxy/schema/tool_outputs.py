@@ -47,8 +47,8 @@ class ToolOutputPreview(Model):
         default=None,
         description="The datatype of the created dataset, or of all datasets in the collection; "
         "null if the job decides it or the collection mixes datatypes. With ``elements_may_be_null``, "
-        "the datatype of the datasets the jobs create, without the null elements; null if the first job "
-        "doesn't create the output.",
+        "the datatype of the datasets the jobs create, without the null elements; null if the datatype "
+        "follows the inputs of the jobs and the first job doesn't create the output.",
     )
     format_source: str | None = Field(default=None, description="The input whose datatype this output takes.")
     collection_type: str | None = Field(
@@ -67,7 +67,8 @@ class ToolOutputPreview(Model):
         default=False,
         description="Whether jobs of a mapped-over run may leave out this output, because its filters read "
         "inputs only the jobs know, such as the mapped-over ones. Such a job fills its element of the collection "
-        "with a skipped, null dataset, or for a collection output with a collection of them.",
+        "with a skipped, null dataset. For a collection output it fills it with a collection of such datasets, "
+        "or with an empty collection if the job would discover the datasets.",
     )
 
 
