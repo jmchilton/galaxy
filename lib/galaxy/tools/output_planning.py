@@ -208,16 +208,20 @@ class OutputPlanner:
             name.rsplit("|", 1)[-1] for name in self.unconverted_inputs
         } | self.unconverted_inputs
 
+    def creates(self, output: "ToolOutputBase") -> bool:
+        """Whether the output filters keep ``output`` for this job."""
+        return not filter_output(self.tool, output, self.incoming)
+
     def included_outputs(self) -> Iterator[tuple[str, "ToolOutputBase"]]:
         """Yield the tool outputs that the output filters keep, in tool order."""
         for name, output in self.tool.outputs.items():
-            if not filter_output(self.tool, output, self.incoming):
+            if self.creates(output):
                 yield name, output
 
     def excluded_outputs(self) -> Iterator[tuple[str, "ToolOutputBase"]]:
         """Yield the tool outputs that the output filters drop, in tool order."""
         for name, output in self.tool.outputs.items():
-            if filter_output(self.tool, output, self.incoming):
+            if not self.creates(output):
                 yield name, output
 
     def format(self, output: "ToolOutput") -> str | None:
@@ -278,7 +282,7 @@ class OutputPlanner:
 
     def known_format(self, output: "ToolOutput") -> str | None:
         """Return the format a run gives a dataset output, or None if only the job decides it."""
-        if output.actions and _actions_can_change_format(output.actions):
+        if _actions_change_format(output):
             return None
         follows_unconverted = (
             output.format_source is not None and _input_name(output.format_source) in self._unconverted_names
@@ -342,6 +346,11 @@ def _input_name(format_source: str) -> str:
     return format_source.split("[", 1)[0]
 
 
+def _actions_change_format(output: "ToolOutput") -> bool:
+    """Whether the ``<actions>`` of a dataset output can change its format once the job runs."""
+    return bool(output.actions and _actions_can_change_format(output.actions))
+
+
 def _actions_can_change_format(group: "ToolOutputActionGroup") -> bool:
     for action in group.actions:
         if isinstance(action, FormatToolOutputAction):
@@ -365,19 +374,12 @@ def planned_implicit_outputs(
     for name, plan in plans.items():
         output = plan.output
         structure = plan.structure
-        format = None
-        if (
-            job_planner is not None
-            and not tool_output_is_collection(output)
-            and not isinstance(output, ToolExpressionOutput)
-        ):
-            format = job_planner.known_format(cast("ToolOutput", output))
         planned.append(
             ToolOutputPreview(
                 name=name,
                 label=plan.name,
                 output_type="collection",
-                format=format,
+                format=_implicit_output_format(plan, job_planner),
                 format_source=getattr(output, "format_source", None),
                 collection_type=structure.collection_type_description.collection_type,
                 element_count=len(structure.children) if isinstance(structure, Tree) else None,
@@ -386,6 +388,17 @@ def planned_implicit_outputs(
             )
         )
     return planned
+
+
+def _implicit_output_format(plan: "ImplicitOutputPlan", job_planner: OutputPlanner | None) -> str | None:
+    """Return the format of the datasets an output collection of a mapped-over run gathers, if known.
+
+    The first job's planner decides it for a dataset output.
+    """
+    output = plan.output
+    if job_planner is None or tool_output_is_collection(output) or isinstance(output, ToolExpressionOutput):
+        return None
+    return job_planner.known_format(cast("ToolOutput", output))
 
 
 def output_collection_type(
