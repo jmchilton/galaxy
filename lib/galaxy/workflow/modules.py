@@ -11,6 +11,7 @@ from collections.abc import (
     Callable,
     Collection,
     Iterable,
+    Set as AbstractSet,
 )
 from enum import StrEnum
 from typing import (
@@ -114,7 +115,10 @@ from galaxy.tools.execute import (
     MappingParameters,
     PartialJobExecution,
 )
-from galaxy.tools.execution_helpers import filter_output
+from galaxy.tools.execution_helpers import (
+    decide_output,
+    OutputFilterDecision,
+)
 from galaxy.tools.expressions import (
     do_eval,
     resolve_isolation_command,
@@ -2904,6 +2908,8 @@ class ToolModule(WorkflowModule):
         self.runtime_post_job_actions: dict[str, Any] = {}
         self.workflow_outputs: list[dict[str, Any]] = []
         self.version_changes: list[str] = []
+        # Prefixed names of the connected inputs, None if the step's connections are not known.
+        self.connected_inputs: AbstractSet[str] | None = None
 
     # ---- Creating modules from various representations ---------------------
 
@@ -2964,6 +2970,8 @@ class ToolModule(WorkflowModule):
             )
         module.post_job_actions = d.get("post_job_actions", {})
         module.workflow_outputs = d.get("workflow_outputs", [])
+        if (input_connections := d.get("input_connections")) is not None:
+            module.connected_inputs = frozenset(input_connections)
         if module.tool:
             message = ""
             if tool_id != module.tool_id:
@@ -2987,6 +2995,7 @@ class ToolModule(WorkflowModule):
             trans, step, tool_id=tool_id, tool_version=tool_version, tool_uuid=tool_uuid, **kwds
         )
         module.workflow_outputs = step.workflow_outputs
+        module.connected_inputs = frozenset(connection.input_name for connection in step.input_connections)
         module.post_job_actions = {}
         for pja in step.post_job_actions:
             module.post_job_actions[pja.action_type] = pja
@@ -3139,11 +3148,42 @@ class ToolModule(WorkflowModule):
             visit_input_values(self.tool.inputs, self.state.inputs, callback)
         return inputs
 
+    def output_filter_state(self, connected_inputs: AbstractSet[str] | None) -> tuple[dict[str, Any], set[str]]:
+        """Return the step state its output filters are evaluated on, and the inputs only known at runtime.
+
+        Those are the inputs in ``connected_inputs`` and the parameters set at runtime, by prefixed
+        name. An unconnected dataset input has no dataset, whatever placeholder the state holds. If
+        ``connected_inputs`` is None, the connections are not known, and a dataset input with a
+        placeholder counts as connected.
+        """
+        assert self.tool
+        state = make_dict_copy(self.state.inputs)
+        runtime_inputs = set(connected_inputs or ())
+
+        def callback(input: ToolParameter, prefixed_name: str, value: Any, **kwargs: Any) -> Any:
+            if prefixed_name in runtime_inputs or not is_runtime_value(value):
+                return NO_REPLACEMENT
+            if connected_inputs is not None and input.type in ("data", "data_collection"):
+                return None
+            runtime_inputs.add(prefixed_name)
+            return NO_REPLACEMENT
+
+        visit_input_values(
+            self.tool.inputs,
+            state,
+            callback,
+            no_replacement_value=NO_REPLACEMENT,
+            replace_conditional_test_values=False,
+        )
+        return state, runtime_inputs
+
     def get_all_outputs(self, data_only=False):
         data_outputs = []
         if self.tool:
+            # An output whose filters depend on runtime is offered: the step has it, but it may be null.
+            filter_state, runtime_inputs = self.output_filter_state(self.connected_inputs)
             for name, tool_output in self.tool.outputs.items():
-                if filter_output(self.tool, tool_output, self.state.inputs):
+                if decide_output(self.tool, tool_output, filter_state, runtime_inputs) is OutputFilterDecision.DROP:
                     continue
                 extra_kwds: dict[str, Any] = {}
                 if isinstance(tool_output, ToolExpressionOutput):
@@ -3412,6 +3452,10 @@ class ToolModule(WorkflowModule):
             for input_dict in self.get_all_inputs():
                 if input_dict["name"] in step.input_connections_by_name:
                     progress.replacement_for_input(trans, step, input_dict)
+        # Read before runtime values replace the placeholders.
+        step_runtime_inputs: set[str] = set()
+        if self.tool:
+            _, step_runtime_inputs = self.output_filter_state(frozenset(step.input_connections_by_name))
         self.state, step_errors = self.compute_runtime_state(
             trans, step, step_updates=progress.param_map.get(step.id), replace_default_values=True
         )
@@ -3625,6 +3669,7 @@ class ToolModule(WorkflowModule):
                 recorded_job_indexes=recorded_job_indexes,
                 workflow_resource_parameters=resource_parameters,
                 credentials_context=credentials_context,
+                step_runtime_inputs=frozenset(step_runtime_inputs),
             )
             complete = True
         except PartialJobExecution as pje:

@@ -11,6 +11,7 @@ from abc import abstractmethod
 from collections.abc import (
     Callable,
     Sequence,
+    Set as AbstractSet,
 )
 from typing import (
     Any,
@@ -45,9 +46,10 @@ from galaxy.tool_util.parameters.state import (
 )
 from galaxy.tool_util.parser import ToolOutputCollectionPart
 from galaxy.tools.execution_helpers import (
-    filter_output,
+    decide_output,
     implicitly_converted_dataset,
     on_text_for_dataset_and_collections,
+    OutputFilterDecision,
     ToolExecutionCache,
     UNRESOLVED_EXTENSIONS,
 )
@@ -252,12 +254,15 @@ def execute(
     workflow_resource_parameters: WorkflowResourceParametersT | None = None,
     validate_outputs: bool = False,
     post_job_actions: list[model.PostJobAction] | None = None,
+    step_runtime_inputs: AbstractSet[str] = frozenset(),
 ) -> "ExecutionTracker":
     """
     Execute a tool and return object containing summary (output data, number of
     failures, etc...).
 
     :param post_job_actions: the changes asked for the outputs of the run
+    :param step_runtime_inputs: for a workflow step, the inputs, by prefixed name, that are connected
+        or set at runtime. Output filters that read them depend on runtime when mapping over.
     """
     completed_jobs = completed_jobs or {}
     return _execute(
@@ -279,6 +284,7 @@ def execute(
         validate_outputs,
         recorded_job_indexes,
         post_job_actions=post_job_actions,
+        step_runtime_inputs=step_runtime_inputs,
     )
 
 
@@ -301,6 +307,7 @@ def _execute(
     validate_outputs: bool,
     recorded_job_indexes: set[int] | None = None,
     post_job_actions: list[model.PostJobAction] | None = None,
+    step_runtime_inputs: AbstractSet[str] = frozenset(),
 ) -> "ExecutionTracker":
     if max_num_jobs is not None:
         assert invocation_step is not None
@@ -329,6 +336,7 @@ def _execute(
             invocation_step,
             completed_jobs=completed_jobs,
             recorded_job_indexes=recorded_job_indexes,
+            step_runtime_inputs=step_runtime_inputs,
         )
     execution_cache = ToolExecutionCache(trans)
 
@@ -812,10 +820,14 @@ class ExecutionTracker:
     ) -> dict[str, ImplicitOutputPlan]:
         """Name and structure of the output collections this mapped-over run creates, by output name.
 
-        The output filters are evaluated on the inputs the first job gets. A run passes ``set_job_params``,
-        and inputs that job would convert are converted, which starts the conversion with the parameters
-        the job starts it with. Without it, as for the outputs preview, which creates nothing, they are
-        left unconverted.
+        The output filters are evaluated on the inputs the first job gets, except for the inputs
+        ``runtime_inputs`` names, which only the jobs know. A filter that reads one of them depends
+        on runtime: the collection is created, and a job that drops the output fills its element
+        with a null. Other filters decide alike for every job.
+
+        A run passes ``set_job_params``, and inputs that job would convert are converted, which starts
+        the conversion with the parameters the job starts it with. Without it, as for the outputs
+        preview, which creates nothing, they are left unconverted.
         """
         # params is just one sample tool param execution with parallelized
         # collection replaced with a specific dataset. Need to replace this
@@ -857,10 +869,13 @@ class ExecutionTracker:
             # Like a job, so that a conversion started here is the one the first job starts otherwise.
             set_job_params(example_params)
         example_params.pop("__when_value__", None)
-        self._replace_data_inputs_with_job_datasets(example_params, history, convert=set_job_params is not None)
+        runtime_inputs = self.runtime_inputs
+        self._replace_data_inputs_with_job_datasets(
+            example_params, history, convert=set_job_params is not None, skip=runtime_inputs
+        )
         plans = {}
         for output_name, output in self.tool.outputs.items():
-            if filter_output(self.tool, output, example_params):
+            if decide_output(self.tool, output, example_params, runtime_inputs) is OutputFilterDecision.DROP:
                 continue
             plans[output_name] = ImplicitOutputPlan(
                 output=output,
@@ -903,8 +918,14 @@ class ExecutionTracker:
         self.implicit_collections = collection_instances
         self._implicit_collection_jobs = implicit_collection_jobs
 
+    @property
+    def runtime_inputs(self) -> AbstractSet[str]:
+        """The inputs, by prefixed name, whose values differ between the jobs of this run: those mapped over."""
+        assert self.collection_info
+        return frozenset(self.collection_info.collections)
+
     def _replace_data_inputs_with_job_datasets(
-        self, params: dict[str, Any], history: model.History | None, convert: bool
+        self, params: dict[str, Any], history: model.History | None, convert: bool, skip: AbstractSet[str]
     ) -> None:
         """Replace the data inputs in ``params`` with the datasets a job gets for them.
 
@@ -914,6 +935,7 @@ class ExecutionTracker:
         an input, e.g. ``input.ext``, gives the same result as in the jobs only on
         these datasets. On a collection element it fails, which keeps the output.
         Without ``convert``, inputs are left unconverted and no conversion is started.
+        The inputs named in ``skip``, which the output filters can't read, are left alone.
         """
         use_cached_job = params.get("__use_cached_job__", False)
 
@@ -934,8 +956,8 @@ class ExecutionTracker:
                     log.debug("Cannot convert an input of tool %s for its output filters: %s", self.tool.id, e)
             return value
 
-        def visitor(input, value, **kwargs):
-            if not isinstance(input, DataToolParameter):
+        def visitor(input, value, prefixed_name, **kwargs):
+            if not isinstance(input, DataToolParameter) or prefixed_name in skip:
                 return None
             if isinstance(value, list):
                 return [job_dataset(input, v) for v in value]
@@ -1139,10 +1161,21 @@ class WorkflowStepExecutionTracker(ExecutionTracker):
         invocation_step: model.WorkflowInvocationStep,
         completed_jobs: CompletedJobsT | None = None,
         recorded_job_indexes: set[int] | None = None,
+        step_runtime_inputs: AbstractSet[str] = frozenset(),
     ):
         super().__init__(trans, tool, mapping_params, collection_info, completed_jobs=completed_jobs)
         self.invocation_step = invocation_step
         self.recorded_job_indexes = recorded_job_indexes or set()
+        self.step_runtime_inputs = step_runtime_inputs
+
+    @property
+    def runtime_inputs(self) -> AbstractSet[str]:
+        """Also the inputs connected or set at runtime, as the workflow editor counts them.
+
+        Their values are known by now, but the editor decides which outputs a step offers without
+        them. A step must create the collections of the outputs the editor offers.
+        """
+        return super().runtime_inputs | self.step_runtime_inputs
 
     def record_success(self, execution_slice, job, outputs):
         super().record_success(execution_slice, job, outputs)
