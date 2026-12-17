@@ -1,7 +1,8 @@
 <tool id="identifier_collection" name="identifier_collection" version="0.1">
   <command>
+    #import shlex
     #for $input in $input1:
-      echo 'identifier $input.element_identifier' >> 'output1';
+      echo 'identifier '${shlex.quote(str($input.element_identifier))} >> 'output1';
       echo 'safe_identifier $input.safe_element_identifier' >> 'output1';
     #end for
   </command>
