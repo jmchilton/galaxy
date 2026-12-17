@@ -3225,6 +3225,23 @@ class TestToolsApi(ApiTestCase, TestsTools):
         assert kept_list["element_count"] == 1
         assert skipped_list["element_count"] == 0
 
+    @skip_without_tool("output_filter_by_element")
+    def test_map_over_with_output_filter_dropping_first_element(self, history_id):
+        hdca_id = self.dataset_collection_populator.create_list_in_history(
+            history_id,
+            contents=[
+                {"src": "pasted", "paste_content": "a\tb\n", "ext": "tabular", "name": "table"},
+                {"src": "pasted", "paste_content": "a\n", "ext": "txt", "name": "text"},
+            ],
+            wait=True,
+        ).json()["outputs"][0]["id"]
+        inputs = {"input_1": {"batch": True, "values": [{"src": "hdca", "id": hdca_id}]}}
+        create = self._run("output_filter_by_element", history_id, inputs).json()
+        for job in create["jobs"]:
+            self.dataset_populator.wait_for_job(job["id"], assert_ok=True)
+        # The first job drops the filtered outputs, which decides for every job.
+        assert [c["output_name"] for c in create["implicit_collections"]] == ["always"]
+
     def _assert_skipped_placeholder(self, history_id, dataset_id):
         details = self.dataset_populator.get_history_dataset_details(history_id, dataset_id=dataset_id)
         assert details["state"] == "ok"

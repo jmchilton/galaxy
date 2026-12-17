@@ -178,6 +178,31 @@ inputs:
 steps: []
 """
 
+# out_1 has the filter produce_out_1 is True, and each element of bools supplies its own produce_out_1.
+WORKFLOW_FILTER_ON_CONNECTED_PARAMETER = """
+class: GalaxyWorkflow
+inputs:
+  inp: collection
+  bools: collection
+steps:
+  to_bool:
+    tool_id: param_value_from_file
+    in:
+      input1: bools
+    state:
+      param_type: boolean
+  producer:
+    tool_id: output_filter_with_input
+    in:
+      input_1: inp
+      produce_out_1: to_bool/boolean_param
+  use:
+    tool_id: cat1
+    in:
+      input1: producer/out_1
+"""
+
+
 WORKFLOW_OUTPUT_FILTER_SELECT_SINGLE_VALUE = """
 class: GalaxyWorkflow
 steps:
@@ -3034,6 +3059,40 @@ steps:
         assert outputs[0]["name"] == "out_1"
         assert outputs[1]["name"] == "out_2"
         assert outputs[2]["name"] == "out_3"
+
+    @skip_without_tool("output_filter_with_input")
+    @skip_without_tool("param_value_from_file")
+    def test_export_editor_outputs_filtered_on_connected_parameter(self):
+        workflow_id = self._upload_yaml_workflow(WORKFLOW_FILTER_ON_CONNECTED_PARAMETER)
+        downloaded_workflow = self._download_workflow(workflow_id, style="editor")
+        producer = next(step for step in downloaded_workflow["steps"].values() if step["label"] == "producer")
+        # out_1's filter, produce_out_1 is True, is evaluated on a placeholder for the connected value.
+        assert [output["name"] for output in producer["outputs"]] == ["out_3"]
+
+    @skip_without_tool("output_filter")
+    def test_export_editor_outputs_filtered_on_connected_conditional_selector(self):
+        workflow_id = self._upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  select_value:
+    type: text
+steps:
+  producer:
+    tool_id: output_filter
+    in:
+      repeat_0|cond|select: select_value
+    state:
+      repeat:
+        - cond:
+            select: b
+            inner_cond:
+              inner_select: "2"
+              text: x
+""")
+        downloaded_workflow = self._download_workflow(workflow_id, style="editor")
+        producer = next(step for step in downloaded_workflow["steps"].values() if step["label"] == "producer")
+        # repeat_cond_output's filter reads the connected selector, which is compared as its stored case, b.
+        assert [output["name"] for output in producer["outputs"]] == []
 
     @skip_without_tool("output_filter_exception_1")
     def test_export_editor_filtered_outputs_exception_handling(self):
@@ -10955,6 +11014,44 @@ test_data:
         self._assert_failed_on_output_not_found(invocation, "out_txt")
         assert not invocation["steps"][2]["jobs"]
 
+    @skip_without_tool("output_filter_with_input")
+    def test_map_over_output_dropped_by_set_parameter(self, history_id):
+        # out_1's filter reads only produce_out_1, which the step sets, so no job has out_1.
+        summary = self._run_workflow(
+            """
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: list
+steps:
+  output_filter:
+    tool_id: output_filter_with_input
+    in:
+      input_1: input1
+    state:
+      produce_out_1: false
+  consumer:
+    tool_id: cat
+    in:
+      input1: output_filter/out_1
+test_data:
+  input1:
+    collection_type: list
+    elements:
+      - identifier: A
+        content: "a"
+      - identifier: B
+        content: "b"
+""",
+            history_id=history_id,
+            assert_ok=False,
+            wait=True,
+        )
+        invocation = self.workflow_populator.get_invocation(summary.invocation_id, step_details=True)
+        assert set(invocation["steps"][1]["output_collections"]) == {"out_3"}
+        self._assert_failed_on_output_not_found(invocation, "out_1")
+
     @skip_without_tool("output_filter_on_converted_input_ext")
     def test_map_over_output_filtered_on_converted_input_ext(self, history_id):
         # The jobs get the tabular conversion of the fasta inputs, so they create out_tabular and not out_txt.
@@ -10977,6 +11074,43 @@ test_data:
         for converter_job in converter_jobs:
             job_details = self.dataset_populator.get_job_details(converter_job["id"], full=True).json()
             assert "__workflow_invocation_uuid__" in job_details["params"]
+
+    def _run_filter_on_connected_parameter(self, history_id: str, bools: list[bool]) -> dict:
+        test_data = "test_data:"
+        for input_name, contents in (("inp", ["a", "b"]), ("bools", [str(value).lower() for value in bools])):
+            test_data += f"\n  {input_name}:\n    collection_type: list\n    elements:"
+            for identifier, content in zip("AB", contents):
+                test_data += f'\n      - identifier: {identifier}\n        content: "{content}"\n        ext: txt'
+        summary = self._run_workflow(
+            WORKFLOW_FILTER_ON_CONNECTED_PARAMETER + test_data,
+            history_id=history_id,
+            assert_ok=False,
+            wait=True,
+        )
+        return self.workflow_populator.get_invocation(summary.invocation_id, step_details=True)
+
+    @skip_without_tool("output_filter_with_input")
+    @skip_without_tool("param_value_from_file")
+    def test_map_over_output_filtered_on_connected_parameter_first_kept(self, history_id):
+        invocation = self._run_filter_on_connected_parameter(history_id, [True, False])
+        assert invocation["state"] in ("scheduled", "completed"), invocation
+        out_1 = self.dataset_populator.get_history_collection_details(
+            history_id, content_id=invocation["steps"][3]["output_collections"]["out_1"]["id"], assert_ok=False
+        )
+        kept, dropped = (element["object"] for element in out_1["elements"])
+        assert kept["file_ext"] == "txt"
+        assert dropped["file_ext"] == "expression.json"
+
+    @skip_without_tool("output_filter_with_input")
+    @skip_without_tool("param_value_from_file")
+    def test_map_over_output_filtered_on_connected_parameter_first_dropped(self, history_id):
+        # The first element's false decides for the step, so out_1 has no collection.
+        invocation = self._run_filter_on_connected_parameter(history_id, [False, True])
+        assert "out_1" not in invocation["steps"][3]["output_collections"]
+        assert invocation["state"] == "failed"
+        message = invocation["messages"][0]
+        assert message["reason"] == "output_not_found"
+        assert message["output_name"] == "out_1"
 
     @skip_without_tool("output_filter_on_input_ext")
     def test_delayed_map_over_keeps_output_filtered_on_unresolved_input_ext(self, test_http_server):
