@@ -135,7 +135,10 @@ from galaxy.webapps.galaxy.services.invocations import (
 from galaxy.webapps.galaxy.services.workflows import WorkflowsService
 from galaxy.work.context import SessionRequestContext
 from galaxy.workflow.extract import extract_workflow
-from galaxy.workflow.modules import module_factory
+from galaxy.workflow.modules import (
+    module_factory,
+    ToolModule,
+)
 
 log = logging.getLogger(__name__)
 
@@ -577,14 +580,19 @@ class WorkflowsAPIController(
         if not from_tool_form and "tool_state" not in payload and "inputs" in payload:
             # tool state not sent, use the manually constructed inputs
             payload["tool_state"] = payload["inputs"]
+        # The editor refreshes a tool step's outputs from the step's tool state, without form values,
+        # when the step's connections change. Its tool state is then recovered as saving recovers it.
+        from_step_state = module_type == "tool" and "inputs" not in payload and bool(payload.get("tool_state"))
         module = module_factory.from_dict(trans, payload, from_tool_form=from_tool_form)
         module_state: dict[str, Any] = {}
         errors: ParameterValidationErrorsT = {}
-        if from_tool_form:
+        if from_tool_form and not from_step_state:
             module_state = module.populate_state_from_tool_form(inputs, errors)
             module.check_and_update_state()
         else:
             module_state = module.get_export_state()
+        if isinstance(module, ToolModule):
+            module.add_step_defaults_given_at_runtime(payload.get("in"))
         step_dict = {
             "name": module.get_name(),
             "tool_state": module_state,

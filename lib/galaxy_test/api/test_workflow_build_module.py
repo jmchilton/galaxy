@@ -76,6 +76,54 @@ class TestBuildWorkflowModule(ApiTestCase):
             )
             assert [output["name"] for output in module["outputs"]] == ["out_1", "out_3"], value_class
 
+    @skip_without_tool("output_filter_with_input_optional")
+    def test_build_module_decides_output_filtered_on_optional_dataset_from_connections(self):
+        # out_2's filter reads input_2, an optional dataset input. With the step's connections
+        # given, an unconnected input_2 has no dataset and drops out_2, as on reload and at runtime.
+        connection = [{"id": 0, "output_name": "output"}]
+        cases = [
+            ({"input_1": connection}, ["out_1"]),
+            ({"input_1": connection, "input_2": []}, ["out_1"]),
+            ({"input_1": connection, "input_2": connection}, ["out_1", "out_2"]),
+            # connections not known: input_2 may be connected
+            (None, ["out_1", "out_2"]),
+        ]
+        for input_connections, expected in cases:
+            extra = {} if input_connections is None else {"input_connections": input_connections}
+            module = self._build_tool_module("output_filter_with_input_optional", inputs={}, **extra)
+            assert _output_names(module) == expected, input_connections
+
+    @skip_without_tool("output_filter_with_input_optional")
+    def test_build_module_counts_step_default_as_given_at_runtime(self):
+        default = {"class": "File", "location": "https://example.org/input.txt"}
+        module = self._build_tool_module(
+            "output_filter_with_input_optional",
+            inputs={},
+            input_connections={"input_1": [{"id": 0, "output_name": "output"}]},
+            **{"in": {"input_2": {"default": default}}},
+        )
+        assert _output_names(module) == ["out_1", "out_2"]
+
+    @skip_without_tool("output_filter_with_input")
+    def test_build_module_refreshes_outputs_from_step_tool_state(self):
+        # The editor refreshes a step's outputs from its tool state, without form values, when
+        # its connections change. The state is kept, not reset to the tool's defaults.
+        module = self._build_tool_module(
+            "output_filter_with_input", inputs={"produce_out_1": "true", "filter_text_1": "foo"}
+        )
+        assert _output_names(module) == ["out_1", "out_2", "out_3"]
+        refreshed = self._build_tool_module(
+            "output_filter_with_input",
+            tool_state=module["tool_state"],
+            input_connections={"input_1": [{"id": 0, "output_name": "output"}]},
+        )
+        assert _output_names(refreshed) == ["out_1", "out_2", "out_3"]
+
+    def _build_tool_module(self, tool_id: str, **payload):
+        response = self._post("workflows/build_module", data={"type": "tool", "tool_id": tool_id, **payload}, json=True)
+        self._assert_status_code_is(response, 200)
+        return response.json()
+
     def test_build_module_multiple_integer_parameter(self):
         module = self.workflow_populator.build_module(
             step_type="parameter_input",
@@ -136,3 +184,7 @@ def _find_input(inputs, name):
             if (found := _find_input(case["inputs"], name)) is not None:
                 return found
     return None
+
+
+def _output_names(module):
+    return [output["name"] for output in module["outputs"]]

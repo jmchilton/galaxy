@@ -3393,6 +3393,20 @@ class ToolModule(WorkflowModule):
         ):
             form_default.parent[form_default.param.name] = form_default.value
 
+    def add_step_defaults_given_at_runtime(self, step_in: dict[str, Any] | None) -> None:
+        """Count the inputs with a step default in ``step_in`` (a step's ``in`` block) as given at runtime.
+
+        As saving the step does, a default whose tool form value the user changed is dropped. Nothing
+        changes if the step's connections are not known.
+        """
+        if self.inputs_given_at_runtime is None or not step_in:
+            return
+        defaults = {
+            name: value["default"] for name, value in step_in.items() if isinstance(value, dict) and "default" in value
+        }
+        changed_in_form = self.step_input_defaults_changed_in_form(defaults, self.inputs_given_at_runtime)
+        self.inputs_given_at_runtime = self.inputs_given_at_runtime | (defaults.keys() - changed_in_form)
+
     def step_input_defaults_changed_in_form(
         self, defaults: dict[str, Any], connected_input_names: Collection[str]
     ) -> set[str]:
