@@ -117,8 +117,9 @@ from galaxy.tools.execute import (
     PartialJobExecution,
 )
 from galaxy.tools.execution_helpers import (
-    decide_output,
+    decide_outputs,
     OutputFilterDecision,
+    tool_has_output_filters,
 )
 from galaxy.tools.expressions import (
     do_eval,
@@ -3240,17 +3241,9 @@ class ToolModule(WorkflowModule):
     def get_all_outputs(self, data_only=False):
         data_outputs = []
         if self.tool:
-            # An output whose filters depend on runtime is offered: the step has it, but it may be null.
-            filter_state, unknown_inputs = output_filter_state(
-                self.tool.inputs,
-                self.state.inputs,
-                self.inputs_given_at_runtime,
-                step_parameter_defaults(
-                    self.tool.inputs, self.state.inputs, self.unconnected_step_defaults, (), self.trans.app
-                ),
-            )
+            dropped = self._outputs_filters_drop()
             for name, tool_output in self.tool.outputs.items():
-                if decide_output(self.tool, tool_output, filter_state, unknown_inputs) is OutputFilterDecision.DROP:
+                if name in dropped:
                     continue
                 extra_kwds: dict[str, Any] = {}
                 if isinstance(tool_output, ToolExpressionOutput):
@@ -3294,6 +3287,23 @@ class ToolModule(WorkflowModule):
                     dict(name=name, extensions=formats, type=tool_output.output_type, optional=False, **extra_kwds)
                 )
         return data_outputs
+
+    def _outputs_filters_drop(self) -> set[str]:
+        """The names of the outputs the step's output filters drop, as the editor decides them.
+
+        An output whose filters depend on runtime is offered: the step has it, but it may be null.
+        """
+        tool = self.tool
+        if tool is None or not tool_has_output_filters(tool):
+            return set()
+        filter_state, unknown_inputs = output_filter_state(
+            tool.inputs,
+            self.state.inputs,
+            self.inputs_given_at_runtime,
+            step_parameter_defaults(tool.inputs, self.state.inputs, self.unconnected_step_defaults, (), self.trans.app),
+        )
+        decisions = decide_outputs(tool, filter_state, unknown_inputs)
+        return {name for name, decision in decisions.items() if decision is OutputFilterDecision.DROP}
 
     def get_config_form(self, step=None):
         if self.tool:
@@ -3448,7 +3458,7 @@ class ToolModule(WorkflowModule):
         output with filters counts.
         """
         tool = self.tool
-        return tool is not None and any(output.filters for output in tool.outputs.values())
+        return tool is not None and tool_has_output_filters(tool)
 
     def apply_step_defaults(self, step_in: dict[str, Any] | None) -> None:
         """Count the inputs with a step default in ``step_in`` (a step's ``in`` block) as given at runtime.
@@ -3517,6 +3527,29 @@ class ToolModule(WorkflowModule):
                 f"Tool {self.tool_id} missing. Cannot recover runtime state.", tool_id=self.tool_id
             )
 
+    def _step_unknown_inputs(self, trans: "ProvidesAppContext", step: WorkflowStep) -> frozenset[str]:
+        """The inputs, by prefixed name, the workflow editor doesn't know the value of for ``step``.
+
+        Only the output filters of a mapped-over run read them, see ``WorkflowStepExecutionTracker``.
+        """
+        if self.tool is None or not tool_has_output_filters(self.tool):
+            return frozenset()
+        # The stored state, as the editor sees it: the invoker replaced its runtime values in self.state.
+        stored_state = DefaultToolState()
+        stored_state.decode(
+            self.step_state_to_tool_state(step.tool_inputs or {}), Bunch(inputs=self.tool.inputs), trans.app
+        )
+        connected_input_names = {connection.input_name for connection in step.input_connections}
+        _, unknown_inputs = output_filter_state(
+            self.tool.inputs,
+            stored_state.inputs,
+            step_inputs_given_at_runtime(step),
+            step_parameter_defaults(
+                self.tool.inputs, stored_state.inputs, step.input_defaults, connected_input_names, trans.app
+            ),
+        )
+        return frozenset(unknown_inputs)
+
     def execute(
         self,
         trans: "WorkRequestContext",
@@ -3546,23 +3579,6 @@ class ToolModule(WorkflowModule):
             for input_dict in self.get_all_inputs():
                 if input_dict["name"] in step.input_connections_by_name:
                     progress.replacement_for_input(trans, step, input_dict)
-        step_unknown_inputs: set[str] = set()
-        if self.tool:
-            # The stored state, as the editor sees it: the invoker already replaced its runtime
-            # values in self.state.
-            stored_state = DefaultToolState()
-            stored_state.decode(
-                self.step_state_to_tool_state(step.tool_inputs or {}), Bunch(inputs=self.tool.inputs), trans.app
-            )
-            connected_input_names = {connection.input_name for connection in step.input_connections}
-            _, step_unknown_inputs = output_filter_state(
-                self.tool.inputs,
-                stored_state.inputs,
-                step_inputs_given_at_runtime(step),
-                step_parameter_defaults(
-                    self.tool.inputs, stored_state.inputs, step.input_defaults, connected_input_names, trans.app
-                ),
-            )
         self.state, step_errors = self.compute_runtime_state(
             trans, step, step_updates=progress.param_map.get(step.id), replace_default_values=True
         )
@@ -3776,7 +3792,7 @@ class ToolModule(WorkflowModule):
                 recorded_job_indexes=recorded_job_indexes,
                 workflow_resource_parameters=resource_parameters,
                 credentials_context=credentials_context,
-                step_unknown_inputs=frozenset(step_unknown_inputs),
+                step_unknown_inputs=self._step_unknown_inputs(trans, step) if collection_info else frozenset(),
             )
             complete = True
         except PartialJobExecution as pje:

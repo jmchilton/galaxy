@@ -46,7 +46,7 @@ from galaxy.tool_util.parameters.state import (
 )
 from galaxy.tool_util.parser import ToolOutputCollectionPart
 from galaxy.tools.execution_helpers import (
-    decide_output,
+    decide_outputs,
     implicitly_converted_dataset,
     on_text_for_dataset_and_collections,
     OutputFilterDecision,
@@ -876,8 +876,9 @@ class ExecutionTracker:
             example_params, history, convert=set_job_params is not None, skip=unknown_inputs
         )
         plans = {}
+        decisions = decide_outputs(self.tool, example_params, unknown_inputs)
         for output_name, output in self.tool.outputs.items():
-            decision = decide_output(self.tool, output, example_params, unknown_inputs)
+            decision = decisions[output_name]
             if decision is OutputFilterDecision.DROP:
                 continue
             plans[output_name] = ImplicitOutputPlan(

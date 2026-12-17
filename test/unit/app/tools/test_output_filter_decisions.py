@@ -1,14 +1,18 @@
 """Whether output filters keep, drop, or leave to runtime an output, given the inputs only known at runtime."""
 
 from typing import Any
+from unittest import mock
 from xml.sax.saxutils import escape
 
 import pytest
 
 from galaxy.app_unittest_utils import tools_support
+from galaxy.tools import execution_helpers
 from galaxy.tools.execution_helpers import (
     decide_output,
+    decide_outputs,
     OutputFilterDecision,
+    tool_has_output_filters,
 )
 from galaxy.util.unittest import TestCase
 from galaxy.workflow.modules import (
@@ -227,3 +231,61 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
 
     def test_connected_step_parameter_with_step_default_is_unknown(self):
         assert self._decide_for_step_with_defaults("flag", STATE, {"flag": False}, connected={"flag"}) is RUNTIME
+
+
+MULTI_OUTPUT_TOOL = """<tool id="filter_decisions_multi" name="filter_decisions_multi" version="1.0">
+    <command>true</command>
+    <inputs>
+        <param name="flag" type="boolean" checked="false" />
+        <param name="sel" type="select">
+            <option value="yes">yes</option>
+            <option value="no">no</option>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="unfiltered" format="txt" />
+        OUTPUTS
+    </outputs>
+</tool>
+"""
+
+
+class TestDecideOutputs(TestCase, tools_support.UsesTools):
+    """Deciding every output of a tool at once, as a workflow step and a mapped-over run do."""
+
+    def setUp(self):
+        self.setup_app()
+
+    def tearDown(self):
+        self.tear_down_app()
+
+    def _tool(self, filters: dict[str, str]):
+        outputs = "\n".join(
+            f'<data name="{name}" format="txt"><filter>{escape(text)}</filter></data>' for name, text in filters.items()
+        )
+        return self._init_tool(MULTI_OUTPUT_TOOL.replace("OUTPUTS", outputs), tool_id="filter_decisions_multi")
+
+    def test_decides_each_output_as_decide_output_does(self):
+        tool = self._tool({"runtime": "flag", "drop": "sel == 'yes'", "keep": "sel == 'no'"})
+        state = {"flag": False, "sel": "no"}
+        decisions = decide_outputs(tool, state, frozenset({"flag"}))
+        assert decisions == {"unfiltered": KEEP, "runtime": RUNTIME, "drop": DROP, "keep": KEEP}
+        assert decisions == {
+            name: decide_output(tool, output, state, frozenset({"flag"})) for name, output in tool.outputs.items()
+        }
+        assert tool_has_output_filters(tool)
+
+    def test_builds_the_state_with_unknown_values_once(self):
+        tool = self._tool({f"out{index}": "flag or sel == 'no'" for index in range(5)})
+        with mock.patch.object(
+            execution_helpers, "_partially_known_state", wraps=execution_helpers._partially_known_state
+        ) as build:
+            decide_outputs(tool, {"flag": False, "sel": "no"}, frozenset({"flag"}))
+        assert build.call_count == 1
+
+    def test_builds_no_state_for_a_tool_without_filters(self):
+        tool = self._init_tool(MULTI_OUTPUT_TOOL.replace("OUTPUTS", ""), tool_id="filter_decisions_multi")
+        assert not tool_has_output_filters(tool)
+        with mock.patch.object(execution_helpers, "_partially_known_state") as build:
+            assert decide_outputs(tool, {"flag": False, "sel": "no"}, frozenset({"flag"})) == {"unfiltered": KEEP}
+        build.assert_not_called()

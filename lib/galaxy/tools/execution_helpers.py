@@ -233,6 +233,29 @@ def _partially_known_state(
     return state
 
 
+def tool_has_output_filters(tool: "Tool") -> bool:
+    """Whether any output of ``tool`` has filters, which can drop it."""
+    return any(output.filters for output in tool.outputs.values())
+
+
+def _filter_namespace(tool: "Tool", incoming: dict[str, Any], unknown_inputs: AbstractSet[str]) -> dict[str, Any]:
+    """The tool state output filters are evaluated on, in which reading an input of ``unknown_inputs`` raises."""
+    return _partially_known_state(tool.inputs, incoming, unknown_inputs) if unknown_inputs else incoming
+
+
+def _decide(tool: "Tool", output: "ToolOutputBase", namespace: dict[str, Any]) -> OutputFilterDecision:
+    depends_on_runtime = False
+    for filter in output.filters:
+        try:
+            if not eval((filter.text or "").strip(), globals(), namespace):
+                return OutputFilterDecision.DROP
+        except _UnknownValueRead:
+            depends_on_runtime = True
+        except Exception as e:
+            log.debug(f"Tool {tool.id} output {output.name}: dataset output filter ({filter.text}) failed: {e}")
+    return OutputFilterDecision.RUNTIME if depends_on_runtime else OutputFilterDecision.KEEP
+
+
 def decide_output(
     tool: "Tool",
     output: "ToolOutputBase",
@@ -245,19 +268,30 @@ def decide_output(
     name, whose values are known only when a job runs: a filter that reads one of them depends
     on runtime, unless an earlier filter drops the output. A filter that fails keeps the output.
     """
-    namespace: dict[str, Any] = (
-        _partially_known_state(tool.inputs, incoming, unknown_inputs) if unknown_inputs else incoming
-    )
-    depends_on_runtime = False
-    for filter in output.filters:
-        try:
-            if not eval((filter.text or "").strip(), globals(), namespace):
-                return OutputFilterDecision.DROP
-        except _UnknownValueRead:
-            depends_on_runtime = True
-        except Exception as e:
-            log.debug(f"Tool {tool.id} output {output.name}: dataset output filter ({filter.text}) failed: {e}")
-    return OutputFilterDecision.RUNTIME if depends_on_runtime else OutputFilterDecision.KEEP
+    if not output.filters:
+        return OutputFilterDecision.KEEP
+    return _decide(tool, output, _filter_namespace(tool, incoming, unknown_inputs))
+
+
+def decide_outputs(
+    tool: "Tool",
+    incoming: dict[str, Any],
+    unknown_inputs: AbstractSet[str] = frozenset(),
+) -> dict[str, OutputFilterDecision]:
+    """Decide, as ``decide_output`` does, for each output of ``tool``, by output name, in tool order.
+
+    The state the filters read is built once, and only if an output has filters.
+    """
+    namespace: dict[str, Any] | None = None
+    decisions: dict[str, OutputFilterDecision] = {}
+    for name, output in tool.outputs.items():
+        if not output.filters:
+            decisions[name] = OutputFilterDecision.KEEP
+            continue
+        if namespace is None:
+            namespace = _filter_namespace(tool, incoming, unknown_inputs)
+        decisions[name] = _decide(tool, output, namespace)
+    return decisions
 
 
 def filter_output(tool: "Tool", output: "ToolOutputBase", incoming: dict[str, Any]) -> bool:
