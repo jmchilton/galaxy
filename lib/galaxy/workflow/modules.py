@@ -3148,16 +3148,19 @@ class ToolModule(WorkflowModule):
             visit_input_values(self.tool.inputs, self.state.inputs, callback)
         return inputs
 
-    def output_filter_state(self, connected_inputs: AbstractSet[str] | None) -> tuple[dict[str, Any], set[str]]:
+    def output_filter_state(
+        self, state_inputs: dict[str, Any], connected_inputs: AbstractSet[str] | None
+    ) -> tuple[dict[str, Any], set[str]]:
         """Return the step state its output filters are evaluated on, and the inputs only known at runtime.
 
-        Those are the inputs in ``connected_inputs`` and the parameters set at runtime, by prefixed
-        name. An unconnected dataset input has no dataset, whatever placeholder the state holds. If
-        ``connected_inputs`` is None, the connections are not known, and a dataset input with a
-        placeholder counts as connected.
+        ``state_inputs`` is the step's configured state, with placeholders for the values given at
+        runtime. The inputs known only at runtime are those in ``connected_inputs`` and the parameters
+        set at runtime, by prefixed name. An unconnected dataset input has no dataset, whatever
+        placeholder the state holds. If ``connected_inputs`` is None, the connections are not known,
+        and a dataset input with a placeholder counts as connected.
         """
         assert self.tool
-        state = make_dict_copy(self.state.inputs)
+        state = make_dict_copy(state_inputs)
         runtime_inputs = set(connected_inputs or ())
 
         def callback(input: ToolParameter, prefixed_name: str, value: Any, **kwargs: Any) -> Any:
@@ -3181,7 +3184,7 @@ class ToolModule(WorkflowModule):
         data_outputs = []
         if self.tool:
             # An output whose filters depend on runtime is offered: the step has it, but it may be null.
-            filter_state, runtime_inputs = self.output_filter_state(self.connected_inputs)
+            filter_state, runtime_inputs = self.output_filter_state(self.state.inputs, self.connected_inputs)
             for name, tool_output in self.tool.outputs.items():
                 if decide_output(self.tool, tool_output, filter_state, runtime_inputs) is OutputFilterDecision.DROP:
                     continue
@@ -3452,10 +3455,17 @@ class ToolModule(WorkflowModule):
             for input_dict in self.get_all_inputs():
                 if input_dict["name"] in step.input_connections_by_name:
                     progress.replacement_for_input(trans, step, input_dict)
-        # Read before runtime values replace the placeholders.
         step_runtime_inputs: set[str] = set()
         if self.tool:
-            _, step_runtime_inputs = self.output_filter_state(frozenset(step.input_connections_by_name))
+            # The stored state, as the editor sees it: the invoker already replaced its runtime
+            # values in self.state.
+            stored_state = DefaultToolState()
+            stored_state.decode(
+                self.step_state_to_tool_state(step.tool_inputs or {}), Bunch(inputs=self.tool.inputs), trans.app
+            )
+            _, step_runtime_inputs = self.output_filter_state(
+                stored_state.inputs, frozenset(step.input_connections_by_name)
+            )
         self.state, step_errors = self.compute_runtime_state(
             trans, step, step_updates=progress.param_map.get(step.id), replace_default_values=True
         )
