@@ -29,6 +29,7 @@ import {
     SetValueActionHandler,
 } from "@/components/Workflow/Editor/Actions/workflowActions";
 import { defaultPosition } from "@/components/Workflow/Editor/composables/useDefaultStepPosition";
+import { useStepModuleBuilds } from "@/components/Workflow/Editor/composables/useStepModuleBuilds";
 import { useSpecialWorkflowActivities, useWorkflowActivities } from "@/components/Workflow/Editor/modules/activities";
 import { fromSimple, type Workflow } from "@/components/Workflow/Editor/modules/model";
 import { getUntypedWorkflowParameters, type UntypedParameters } from "@/components/Workflow/Editor/modules/parameters";
@@ -423,6 +424,7 @@ onUnmounted(async () => {
 });
 
 const stepActions = useStepActions(stepStore, undoRedoStore, stateStore, connectionStore);
+const { setFormData: onSetData } = useStepModuleBuilds(stateStore, stepActions);
 
 /** Workflow data object that is used for saving and creating workflows.
  * It is a computed property that returns an object with the current values of the workflow properties. */
@@ -990,27 +992,6 @@ function nameValidate() {
         return false;
     }
     return true;
-}
-
-function onSetData(stepId: number, newData: object) {
-    return lastQueue
-        .enqueue(() => getModule(newData, stepId, stateStore.setLoadingState), {}, stepId)
-        .then((data) => {
-            // Superseded edits resolve without module data.
-            if (data === undefined) {
-                return;
-            }
-            const partialStep = {
-                content_id: data.content_id,
-                inputs: data.inputs,
-                outputs: data.outputs,
-                config_form: data.config_form,
-                tool_state: data.tool_state,
-                tool_version: data.tool_version,
-                errors: data.errors,
-            };
-            stepActions.updateStep(stepId, partialStep);
-        });
 }
 
 function onLabel(nodeId: string, newLabel: string) {
