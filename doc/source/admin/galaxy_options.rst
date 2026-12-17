@@ -1303,14 +1303,16 @@
 :Type: str
 
 
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-``tool_patch_requirement_changes``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``tool_patch_dependency_changes``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 :Description:
-    Apply tool patches that change a tool's requirements (packages or
-    containers). When false, such patches are reported as advisories
-    and not applied.
+    Apply tool patches that change a tool's dependencies: the packages
+    and containers a tool runs with (the `requirement` and `container`
+    elements of its `requirements`). The `resource` and `credentials`
+    elements of `requirements` are not dependencies. When false, such
+    patches are reported as advisories and not applied.
 :Default: ``true``
 :Type: bool
 
