@@ -3158,6 +3158,26 @@ class TestToolsApi(ApiTestCase, TestsTools):
         self._check_implicit_collection_populated(create)
 
     @skip_without_tool("output_filter_with_input")
+    def test_map_over_with_output_filter_on_linked_batch(self, history_id):
+        # produce_out_1 is batched with the mapped collection, so each job gets its own value.
+        hdca_id = self.dataset_collection_populator.create_list_in_history(
+            history_id, contents=["a", "b"], wait=True
+        ).json()["outputs"][0]["id"]
+        inputs = {
+            "input_1": {"batch": True, "values": [{"src": "hdca", "id": hdca_id}]},
+            "produce_out_1": {"batch": True, "values": [False, True]},
+        }
+        create = self._run("output_filter_with_input", history_id, inputs).json()
+        for job in create["jobs"]:
+            self.dataset_populator.wait_for_job(job["id"], assert_ok=True)
+        implicit = {c["output_name"]: c["id"] for c in create["implicit_collections"]}
+        assert set(implicit) == {"out_1", "out_3"}
+        out_1 = self.dataset_populator.get_history_collection_details(history_id, content_id=implicit["out_1"])
+        dropped, kept = out_1["elements"]
+        self._assert_skipped_placeholder(history_id, dropped["object"]["id"])
+        assert kept["object"]["file_ext"] == "txt"
+
+    @skip_without_tool("output_filter_with_input")
     def test_map_over_with_output_filter_one_filtered(self, history_id):
         hdca_id = self.dataset_collection_populator.create_list_in_history(history_id, wait=True).json()["outputs"][0][
             "id"

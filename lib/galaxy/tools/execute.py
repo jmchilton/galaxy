@@ -57,6 +57,7 @@ from galaxy.tools.job_parameters import DATA_MANAGER_MODE
 from galaxy.tools.output_planning import ImplicitOutputPlan
 from galaxy.tools.parameters import visit_input_values
 from galaxy.tools.parameters.basic import DataToolParameter
+from galaxy.tools.parameters.meta import batched_input_names
 from galaxy.tools.parameters.workflow_utils import (
     is_runtime_value,
     NO_REPLACEMENT,
@@ -921,12 +922,12 @@ class ExecutionTracker:
 
     @property
     def unknown_inputs(self) -> AbstractSet[str]:
-        """The inputs, by prefixed name, that output planning counts as unknown: those mapped over.
+        """The inputs, by prefixed name, that output planning counts as unknown: those mapped over or batched.
 
         Their values differ between the jobs of this run.
         """
         assert self.collection_info
-        return frozenset(self.collection_info.collections)
+        return frozenset(self.collection_info.collections) | batched_input_names(self.mapping_params.param_template)
 
     def _replace_data_inputs_with_job_datasets(
         self, params: dict[str, Any], history: model.History | None, convert: bool, skip: AbstractSet[str]

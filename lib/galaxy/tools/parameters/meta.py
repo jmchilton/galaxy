@@ -267,6 +267,30 @@ def _is_meta_wrapper(value: Any) -> bool:
     return isinstance(value, dict) and "values" in value
 
 
+def batched_input_names(incoming: dict[str, Any]) -> frozenset[str]:
+    """Return the inputs, by prefixed name, that a tool request batches, linked or not.
+
+    Each job of the request gets one of their values. Requests may name inputs flat
+    (``cond|param``) or nested, in legacy (``batch: true``) or tool request (``Batch``) form.
+    """
+    names: set[str] = set()
+
+    def walk(values: dict[str, Any], prefix: str) -> None:
+        for key, value in values.items():
+            if _is_meta_wrapper(value):
+                if _is_legacy_batch(value) or value.get("__class__") == "Batch":
+                    names.add(f"{prefix}{key}")
+            elif isinstance(value, dict):
+                walk(value, f"{prefix}{key}|")
+            elif isinstance(value, list):
+                for index, item in enumerate(value):
+                    if isinstance(item, dict):
+                        walk(item, f"{prefix}{key}_{index}|")
+
+    walk(incoming, "")
+    return frozenset(names)
+
+
 ExpandCollectionT = Callable[[str, Any, bool], Sequence[Any]]
 ClassifierT = Callable[[Any, str], tuple[str, Any]]
 

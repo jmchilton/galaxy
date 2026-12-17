@@ -7,6 +7,7 @@ tool execution code, and tool action code.
 import logging
 from collections.abc import (
     Iterable,
+    Iterator,
     Set as AbstractSet,
 )
 from enum import Enum
@@ -149,20 +150,25 @@ class _PartiallyKnownValues(dict[str, Any]):
     def get(self, key: str, default: Any = None) -> Any:
         return self[key] if key in self else default
 
-    def _known_values(self) -> list[Any]:
-        values = list(super().values())
-        if any(value is UNKNOWN_VALUE for value in values):
+    def __iter__(self) -> Iterator[str]:
+        # Overriding iteration keeps ``dict(state)`` from copying the entries without ``__getitem__``.
+        return super().__iter__()
+
+    def _known(self) -> dict[str, Any]:
+        """A plain copy, if no value is unknown."""
+        known = {key: super(_PartiallyKnownValues, self).__getitem__(key) for key in self.keys()}
+        if any(value is UNKNOWN_VALUE for value in known.values()):
             raise _UnknownValueRead()
-        return values
+        return known
 
     def values(self) -> Any:
-        return self._known_values()
+        return self._known().values()
 
     def items(self) -> Any:
-        return list(zip(self.keys(), self._known_values()))
+        return self._known().items()
 
     def copy(self) -> "_PartiallyKnownValues":
-        return _PartiallyKnownValues(self)
+        return _PartiallyKnownValues(super().items())
 
 
 class _UnknownValues(dict[str, Any]):
