@@ -1,17 +1,17 @@
 """Whether output filters keep, drop, or leave to runtime an output, given the inputs only known at runtime."""
 
 from typing import Any
+from xml.sax.saxutils import escape
 
 import pytest
 
 from galaxy.app_unittest_utils import tools_support
-from galaxy.tool_util.unittest_utils import functional_test_tool_path
 from galaxy.tools.execution_helpers import (
     decide_output,
-    filter_output,
     OutputFilterDecision,
 )
 from galaxy.util.unittest import TestCase
+from galaxy.workflow.modules import output_filter_state
 
 KEEP = OutputFilterDecision.KEEP
 DROP = OutputFilterDecision.DROP
@@ -48,7 +48,7 @@ FILTER_TOOL = """<tool id="filter_decisions" name="filter_decisions" version="1.
     </inputs>
     <outputs>
         <data name="out" format="txt">
-            <filter>FILTER</filter>
+            FILTERS
         </data>
     </outputs>
 </tool>
@@ -64,6 +64,8 @@ STATE: dict[str, Any] = {
     "rep": [{"item": "keep"}, {"item": "other"}],
 }
 
+RUNTIME_VALUE = {"__class__": "RuntimeValue"}
+
 
 class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
     def setUp(self):
@@ -72,66 +74,65 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
     def tearDown(self):
         self.tear_down_app()
 
-    def _decide(self, filter_text: str, unknown_inputs=frozenset(), state=None, extra_filter: str | None = None):
-        contents = FILTER_TOOL.replace("FILTER", filter_text.replace("<", "&lt;"))
-        if extra_filter:
-            contents = contents.replace("</filter>", f"</filter>\n            <filter>{extra_filter}</filter>", 1)
-        tool = self._init_tool(contents, tool_id="filter_decisions")
-        return decide_output(tool, tool.outputs["out"], state or STATE, frozenset(unknown_inputs))
+    def _tool(self, *filters: str):
+        filter_elements = "\n".join(f"<filter>{escape(filter_text)}</filter>" for filter_text in filters)
+        return self._init_tool(FILTER_TOOL.replace("FILTERS", filter_elements), tool_id="filter_decisions")
 
-    @pytest.mark.parametrize(
-        "filter_text, decision",
-        [
-            ("flag", DROP),
-            ("flag is True", DROP),
-            ("not flag", KEEP),
-            ("sel == 'no'", KEEP),
-            ("sect['inner'] == 'a'", KEEP),
-            ("cond['a_value'] == 'x'", KEEP),
-            ("any(r['item'] == 'keep' for r in rep)", KEEP),
-            ("undefined_name", KEEP),  # a failing filter keeps the output
-        ],
-    )
-    def test_known_values_decide(self, filter_text, decision):
-        assert self._decide(filter_text) is decision
+    def _decide(self, *filters: str, unknown_inputs=frozenset()) -> OutputFilterDecision:
+        tool = self._tool(*filters)
+        return decide_output(tool, tool.outputs["out"], STATE, frozenset(unknown_inputs))
+
+    def _decide_for_step(
+        self, filter_text: str, state_inputs: dict[str, Any], given_at_runtime
+    ) -> OutputFilterDecision:
+        """Decide as a workflow step whose state is ``state_inputs`` and given ``given_at_runtime`` does."""
+        tool = self._tool(filter_text)
+        state, unknown_inputs = output_filter_state(tool.inputs, state_inputs, given_at_runtime)
+        return decide_output(tool, tool.outputs["out"], state, unknown_inputs)
 
     @pytest.mark.parametrize(
         "filter_text",
         ["flag", "flag is True", "flag == True", "not flag", "flag is not None", "bool(flag)", "str(flag)"],
     )
     def test_reading_an_unknown_value_depends_on_runtime(self, filter_text):
-        assert self._decide(filter_text, {"flag"}) is RUNTIME
+        assert self._decide(filter_text, unknown_inputs={"flag"}) is RUNTIME
 
     def test_unknown_dataset_depends_on_runtime(self):
-        assert self._decide("input.ext == 'txt'", {"input"}) is RUNTIME
-        assert self._decide("input is None", {"input"}) is RUNTIME
+        assert self._decide("input.ext == 'txt'", unknown_inputs={"input"}) is RUNTIME
+        assert self._decide("input is None", unknown_inputs={"input"}) is RUNTIME
 
-    def test_absent_dataset_is_known(self):
-        # A filter on an unconnected dataset fails, which keeps the output, or reads None.
-        assert self._decide("input.ext == 'txt'") is KEEP
-        assert self._decide("input is not None") is DROP
+    @pytest.mark.parametrize(
+        "filter_text, decision",
+        [
+            ("sel == 'no'", KEEP),
+            ("sel == 'yes'", DROP),
+            ("input is not None", DROP),
+            ("sect['inner'] == 'a'", KEEP),
+            ("cond['a_value'] == 'x'", KEEP),
+            ("any(r['item'] == 'keep' for r in rep)", KEEP),
+            ("undefined_name", KEEP),  # a failing filter keeps the output
+        ],
+    )
+    def test_known_values_are_read_alongside_unknown_ones(self, filter_text, decision):
+        assert self._decide(filter_text, unknown_inputs={"flag"}) is decision
 
     def test_short_circuit_on_known_value_drops(self):
-        assert self._decide("export and flag", {"flag"}) is DROP
+        assert self._decide("export and flag", unknown_inputs={"flag"}) is DROP
 
     def test_short_circuit_reads_unknown_value_first(self):
-        assert self._decide("flag and export", {"flag"}) is RUNTIME
-
-    def test_known_values_are_read_alongside_unknown_ones(self):
-        assert self._decide("sel == 'no'", {"flag"}) is KEEP
-        assert self._decide("sel == 'yes'", {"flag"}) is DROP
+        assert self._decide("flag and export", unknown_inputs={"flag"}) is RUNTIME
 
     def test_nested_unknown_values(self):
-        assert self._decide("sect['inner'] == 'a'", {"sect|inner"}) is RUNTIME
-        assert self._decide("sect.get('inner') == 'a'", {"sect|inner"}) is RUNTIME
-        assert self._decide("cond['a_value'] == 'x'", {"cond|a_value"}) is RUNTIME
-        assert self._decide("rep[1]['item'] == 'other'", {"rep_1|item"}) is RUNTIME
-        assert self._decide("rep[0]['item'] == 'keep'", {"rep_1|item"}) is KEEP
+        assert self._decide("sect['inner'] == 'a'", unknown_inputs={"sect|inner"}) is RUNTIME
+        assert self._decide("sect.get('inner') == 'a'", unknown_inputs={"sect|inner"}) is RUNTIME
+        assert self._decide("cond['a_value'] == 'x'", unknown_inputs={"cond|a_value"}) is RUNTIME
+        assert self._decide("rep[1]['item'] == 'other'", unknown_inputs={"rep_1|item"}) is RUNTIME
+        assert self._decide("rep[0]['item'] == 'keep'", unknown_inputs={"rep_1|item"}) is KEEP
 
     def test_unknown_conditional_selector_hides_the_case(self):
         # The case that is selected at runtime may not have the inputs the state holds.
-        assert self._decide("cond['mode'] == 'a'", {"cond|mode"}) is RUNTIME
-        assert self._decide("cond['a_value'] == 'x'", {"cond|mode"}) is RUNTIME
+        assert self._decide("cond['mode'] == 'a'", unknown_inputs={"cond|mode"}) is RUNTIME
+        assert self._decide("cond['a_value'] == 'x'", unknown_inputs={"cond|mode"}) is RUNTIME
 
     @pytest.mark.parametrize(
         "filter_text",
@@ -144,7 +145,7 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
         ],
     )
     def test_conditional_with_unknown_selector_cannot_be_inspected(self, filter_text):
-        assert self._decide(filter_text, {"cond|mode"}) is RUNTIME
+        assert self._decide(filter_text, unknown_inputs={"cond|mode"}) is RUNTIME
 
     @pytest.mark.parametrize(
         "filter_text",
@@ -155,20 +156,26 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
         ],
     )
     def test_unknown_value_is_not_exposed_through_values(self, filter_text):
-        assert self._decide(filter_text, {"rep_1|item"}) is RUNTIME
+        assert self._decide(filter_text, unknown_inputs={"rep_1|item"}) is RUNTIME
 
     def test_keys_of_a_state_with_unknown_values_are_known(self):
-        assert self._decide("'item' in rep[1] and len(rep[1]) == 1", {"rep_1|item"}) is KEEP
+        assert self._decide("'item' in rep[1] and len(rep[1]) == 1", unknown_inputs={"rep_1|item"}) is KEEP
 
     def test_any_dropping_filter_drops(self):
-        assert self._decide("flag", {"flag"}, extra_filter="sel == 'yes'") is DROP
-        assert self._decide("sel == 'yes'", {"flag"}, extra_filter="flag") is DROP
+        assert self._decide("flag", "sel == 'yes'", unknown_inputs={"flag"}) is DROP
+        assert self._decide("sel == 'yes'", "flag", unknown_inputs={"flag"}) is DROP
 
     def test_runtime_unless_a_filter_drops(self):
-        assert self._decide("flag", {"flag"}, extra_filter="sel == 'no'") is RUNTIME
+        assert self._decide("flag", "sel == 'no'", unknown_inputs={"flag"}) is RUNTIME
 
-    def test_filter_output_evaluates_with_known_values(self):
-        tool = self._init_tool_for_path(functional_test_tool_path("output_filter.xml"))
-        state = {"produce_out_1": True, "filter_text_1": "bar", "repeat": []}
-        assert not filter_output(tool, tool.outputs["out_1"], state)
-        assert filter_output(tool, tool.outputs["out_2"], state)
+    def test_step_dataset_input_not_given_at_runtime_has_no_dataset(self):
+        # The state holds a placeholder for an unconnected dataset input, but the step gets no dataset.
+        state_inputs = {**STATE, "input": RUNTIME_VALUE}
+        assert self._decide_for_step("input is not None", state_inputs, given_at_runtime=frozenset()) is DROP
+        # Connected, or with a step default, the dataset is known only at runtime.
+        assert self._decide_for_step("input is not None", state_inputs, given_at_runtime={"input"}) is RUNTIME
+
+    def test_step_with_unknown_connections_counts_every_dataset_input_unknown(self):
+        # The workflow editor builds a step from its form, without its connections.
+        state_inputs = {**STATE, "input": RUNTIME_VALUE}
+        assert self._decide_for_step("input is not None", state_inputs, given_at_runtime=None) is RUNTIME
