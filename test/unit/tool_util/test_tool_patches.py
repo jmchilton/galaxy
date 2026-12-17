@@ -2066,7 +2066,6 @@ def test_a_vulnerable_number_leaves_the_tool_unpatched(tmp_path: Path, caplog: p
 ADD_ELEMENT_FILE = security_doc(
     {"add_element": {"parent": "inputs", "new": '<param name="z" type="text"/>', "occurrences": 1}}
 )
-NULL_REQUIRED = "Input is null; give the key a value"
 
 
 # Keys Galaxy requires: a null makes the file invalid where it is, in metadata too, where a wrongly typed value would
@@ -2099,7 +2098,7 @@ NULL_REQUIRED = "Input is null; give the key a value"
 def test_a_null_required_value_rejects_the_file(doc: Dict[str, Any], loc: Loc) -> None:
     with pytest.raises(ValidationError) as e:
         PatchFile.model_validate(with_value(doc, loc, None))
-    assert [(x["loc"], x["type"], x["msg"]) for x in e.value.errors()] == [(loc, "null_value", NULL_REQUIRED)]
+    assert [(x["loc"], x["type"], x["msg"]) for x in e.value.errors()] == [(loc, "null_value", NULL_REQUIRED_MESSAGE)]
 
 
 # A null on a required key isn't hidden by a wrongly typed value that would be left out on its own, in the same entry
@@ -2225,6 +2224,7 @@ def test_a_null_where_galaxy_reads_nothing_loads(doc: Dict[str, Any], ignored: L
     assert (patch.ignored, patch.dropped) == (ignored, [])
 
 
+# The load log, with each null message written out word for word (NULL_REQUIRED_MESSAGE's wording is pinned here).
 @pytest.mark.parametrize(
     "doc,shown",
     [
@@ -2275,7 +2275,7 @@ def test_a_null_required_value_of_a_code_rejects_the_codes_file(key: str) -> Non
     with pytest.raises(ValidationError) as e:
         CodesFile.model_validate({"format_version": 1, "codes": codes})
     assert [(x["loc"], x["type"], x["msg"]) for x in e.value.errors()] == [
-        (("codes", "partial_fix", key), "null_value", NULL_REQUIRED)
+        (("codes", "partial_fix", key), "null_value", NULL_REQUIRED_MESSAGE)
     ]
 
 
@@ -2283,7 +2283,9 @@ def test_a_null_required_value_of_a_code_rejects_the_codes_file(key: str) -> Non
 def test_a_null_required_key_of_a_codes_file_rejects_it(key: str) -> None:
     with pytest.raises(ValidationError) as e:
         CodesFile.model_validate({"format_version": 1, "codes": {}, key: None})
-    assert [(x["loc"], x["type"], x["msg"]) for x in e.value.errors()] == [((key,), "null_value", NULL_REQUIRED)]
+    assert [(x["loc"], x["type"], x["msg"]) for x in e.value.errors()] == [
+        ((key,), "null_value", NULL_REQUIRED_MESSAGE)
+    ]
 
 
 def test_a_null_required_value_of_a_code_beside_a_wrongly_typed_code_rejects_the_codes_file() -> None:
@@ -2463,16 +2465,16 @@ def test_every_null_entry_and_key_is_named() -> None:
     with pytest.raises(ValidationError) as e:
         PatchFile.model_validate(doc)
     assert [(x["loc"], x["msg"]) for x in e.value.errors()] == [
-        (("format_version",), NULL_REQUIRED),
+        (("format_version",), NULL_REQUIRED_MESSAGE),
         (("upstream", 0), NULL_ENTRY),
-        (("upstream", 1, "repo"), NULL_REQUIRED),
+        (("upstream", 1, "repo"), NULL_REQUIRED_MESSAGE),
         (("upstream", 1, "subset"), "Input is null; leave the key out"),
         (("upstream", 2), NULL_ENTRY),
         (("galaxy_change", 0), NULL_ENTRY),
-        (("galaxy_change", 1, "repo"), NULL_REQUIRED),
+        (("galaxy_change", 1, "repo"), NULL_REQUIRED_MESSAGE),
         (("ops", 0, "kind"), "Input is null; leave the key out"),
         (("ops", 1), NULL_ENTRY),
-        (("advisory", "code"), NULL_REQUIRED),
+        (("advisory", "code"), NULL_REQUIRED_MESSAGE),
         (("advisory", "kind"), "Input is null; leave the key out"),
     ]
 
@@ -4744,19 +4746,52 @@ def test_unknown_collection_format_is_skipped(tmp_path: Path, caplog: pytest.Log
     assert len(errors) == 2 and "format_version" in errors[0]
 
 
+# collection.yml's format_version is read before the rest of the file: another version, or none, skips the collection
+# saying which version it found
 @pytest.mark.parametrize(
-    "key,message", [("version", "Input is null; leave the key out"), ("name", "Input is null; give the key a value")]
+    "metadata,found",
+    [
+        pytest.param({"name": "bad", "format_version": 2}, "2", id="other_version"),
+        pytest.param({"name": "bad", "format_version": "2"}, "'2'", id="other_version_text"),
+        pytest.param({"name": "bad"}, "None", id="missing"),
+        pytest.param(["name", "format_version"], "None", id="not_a_mapping"),
+    ],
 )
-def test_a_null_collection_version_or_name_skips_the_collection(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, key: str, message: str
+def test_an_unsupported_collection_format_version_is_named(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, metadata: Any, found: str
 ) -> None:
-    bad = write_collection(tmp_path / "bad", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, extra={key: None})
+    bad = write_collection(tmp_path / "bad", {LOCAL_PROBE: security_doc(QUOTE_LABEL)})
+    (bad / "collection.yml").write_text(yaml.safe_dump(metadata))
     with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
         db = load_db(bad)
     assert db.collections_summary().collections == []
     (error,) = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
-    assert "invalid collection.yml" in error
-    assert f"{key}\n  {message} [type=null_value" in error
+    assert error == f"tool patches: skipping collection {bad}: unsupported format_version {found} (this Galaxy reads 1)"
+
+
+# a null format_version is a null on a required key like name's, not a version this Galaxy doesn't read
+@pytest.mark.parametrize(
+    "nulls",
+    [
+        pytest.param({"version": NULL_MESSAGE}, id="version"),
+        pytest.param({"name": NULL_REQUIRED_MESSAGE}, id="name"),
+        pytest.param({"format_version": NULL_REQUIRED_MESSAGE}, id="format_version"),
+        pytest.param({"name": NULL_REQUIRED_MESSAGE, "format_version": NULL_REQUIRED_MESSAGE}, id="name_and_format"),
+    ],
+)
+def test_a_null_collection_key_skips_the_collection(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, nulls: Dict[str, str]
+) -> None:
+    extra: Dict[str, Any] = dict.fromkeys(nulls)
+    bad = write_collection(tmp_path / "bad", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, extra=extra)
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        db = load_db(bad)
+    assert db.collections_summary().collections == []
+    (error,) = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert error.startswith(f"tool patches: skipping collection {bad}: invalid collection.yml: ")
+    assert error.count("[type=") == len(nulls)
+    for key, message in nulls.items():
+        assert f"\n{key}\n  {message} [type=null_value" in error
 
 
 @pytest.mark.parametrize("version,read", [(None, ""), ("2026.12.16", "2026.12.16"), (2026.12, "2026.12")])
