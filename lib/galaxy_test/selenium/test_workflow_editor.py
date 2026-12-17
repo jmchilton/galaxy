@@ -998,21 +998,21 @@ steps:
     in:
       input_1: input1
 """)
-        editor = self.components.workflow_editor
         node = self.workflow_editor_node("optional")
         node.output_terminal(name="out_1").wait_for_present()
         node.output_terminal(name="out_2").assert_absent()
 
         self.workflow_editor_connect("input1#output", "optional#input_2")
+        self.workflow_editor_assert_connected("input1#output", "optional#input_2")
         node.output_terminal(name="out_2").wait_for_present()
         self.screenshot("workflow_editor_output_shown_by_connection")
 
         self.workflow_editor_destroy_connection("optional#input_2")
+        self.workflow_editor_assert_not_connected("input1#output", "optional#input_2")
         node.output_terminal(name="out_2").wait_for_absent()
 
-        # undoing the disconnection brings out_2 back
-        editor.tool_bar.changes.wait_for_and_click()
-        editor.latest_change.wait_for_and_click()
+        # the refresh that hid out_2 isn't an undoable change, so this undoes the disconnection
+        self.workflow_editor_undo_latest_change()
         self.workflow_editor_assert_connected("input1#output", "optional#input_2")
         node.output_terminal(name="out_2").wait_for_present()
 
