@@ -17,6 +17,7 @@ from galaxy.tool_util.parameters import (
     RequestInternalToolState,
 )
 from galaxy.tools.parameters.meta import (
+    batched_input_names,
     expand_meta_parameters,
     expand_meta_parameters_async,
     validate_matched_batch_lengths,
@@ -322,3 +323,26 @@ class TestMetaExpansion(TestCase, tools_support.UsesTools):
         if map_over_type:
             value["map_over_type"] = map_over_type
         return {"batch": True, "linked": linked, "values": [value]}
+
+
+@pytest.mark.parametrize(
+    "incoming, expected",
+    [
+        pytest.param({"input1": {"batch": True, "values": [{"src": "hda", "id": 1}]}}, {"input1"}, id="legacy"),
+        pytest.param({"input1": {"__class__": "Batch", "values": [{"src": "hda", "id": 1}]}}, {"input1"}, id="request"),
+        pytest.param({"cond|input1": {"batch": True, "values": []}}, {"cond|input1"}, id="flat"),
+        pytest.param({"input1": {"values": [{"src": "hda", "id": 1}]}}, set(), id="wrapper_that_doesnt_batch"),
+        pytest.param(
+            {"sect": {"values": "text", "flag": {"batch": True, "values": [True, False]}}},
+            {"sect|flag"},
+            id="section_with_a_parameter_named_values",
+        ),
+        pytest.param(
+            {"rep": [{"values": "text", "flag": {"__class__": "Batch", "values": [True]}}]},
+            {"rep_0|flag"},
+            id="repeat_with_a_parameter_named_values",
+        ),
+    ],
+)
+def test_batched_input_names(incoming, expected):
+    assert batched_input_names(incoming) == expected

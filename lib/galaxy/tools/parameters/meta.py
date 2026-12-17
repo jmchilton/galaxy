@@ -262,6 +262,15 @@ def _is_async_batch(value: dict[str, Any]) -> bool:
     return bool(value.get("__class__", "Batch") == "Batch")
 
 
+def _is_batch_wrapper(value: Any) -> bool:
+    """Whether a request value batches an input, in legacy (``batch: true``) or tool request (``Batch``) form."""
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("values"), list)
+        and (_is_legacy_batch(value) or value.get("__class__") == "Batch")
+    )
+
+
 def _is_meta_wrapper(value: Any) -> bool:
     """Whether a request value is an explicit ``{"values": [...]}`` meta wrapper (batch or not)."""
     return isinstance(value, dict) and "values" in value
@@ -277,10 +286,11 @@ def batched_input_names(incoming: dict[str, Any]) -> frozenset[str]:
 
     def walk(values: dict[str, Any], prefix: str) -> None:
         for key, value in values.items():
-            if _is_meta_wrapper(value):
-                if _is_legacy_batch(value) or value.get("__class__") == "Batch":
-                    names.add(f"{prefix}{key}")
+            if _is_batch_wrapper(value):
+                names.add(f"{prefix}{key}")
             elif isinstance(value, dict):
+                # Also a section or conditional with a parameter named ``values``, or a wrapper that
+                # doesn't batch, whose values hold no batches.
                 walk(value, f"{prefix}{key}|")
             elif isinstance(value, list):
                 for index, item in enumerate(value):
