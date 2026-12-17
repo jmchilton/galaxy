@@ -985,6 +985,38 @@ steps:
         self.workflow_editor_assert_connected("input1#output", "first_cat#input1")
 
     @selenium_test
+    def test_output_filtered_on_optional_input_follows_its_connection(self):
+        # out_2's filter reads input_2, an optional dataset input: the step has out_2 only while
+        # input_2 is connected.
+        self.open_in_workflow_editor("""
+class: GalaxyWorkflow
+inputs:
+  input1: data
+steps:
+  optional:
+    tool_id: output_filter_with_input_optional
+    in:
+      input_1: input1
+""")
+        editor = self.components.workflow_editor
+        node = self.workflow_editor_node("optional")
+        node.output_terminal(name="out_1").wait_for_present()
+        node.output_terminal(name="out_2").assert_absent()
+
+        self.workflow_editor_connect("input1#output", "optional#input_2")
+        node.output_terminal(name="out_2").wait_for_present()
+        self.screenshot("workflow_editor_output_shown_by_connection")
+
+        self.workflow_editor_destroy_connection("optional#input_2")
+        node.output_terminal(name="out_2").wait_for_absent()
+
+        # undoing the disconnection brings out_2 back
+        editor.tool_bar.changes.wait_for_and_click()
+        editor.latest_change.wait_for_and_click()
+        self.workflow_editor_assert_connected("input1#output", "optional#input_2")
+        node.output_terminal(name="out_2").wait_for_present()
+
+    @selenium_test
     def test_refused_connection_and_removed_step(self):
         self.open_in_workflow_editor("""
 class: GalaxyWorkflow
