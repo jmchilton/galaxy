@@ -153,10 +153,19 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
             "list(rep[1].values())[0] is not None",
             "dict(rep[1].items())['item'] == 'other'",
             "rep[1].copy().get('item') == 'other'",
+            "dict(rep[1])['item'] is not None",
+            "{**rep[1]}['item'] is not None",
         ],
     )
     def test_unknown_value_is_not_exposed_through_values(self, filter_text):
         assert self._decide(filter_text, unknown_inputs={"rep_1|item"}) is RUNTIME
+
+    def test_known_state_keeps_dict_views(self):
+        # Wrapped state reads like a dict when nothing in it is unknown.
+        assert (
+            self._decide("sect.items() == {('inner', 'a')}", "list(sect.values()) == ['a']", unknown_inputs={"flag"})
+            is KEEP
+        )
 
     def test_keys_of_a_state_with_unknown_values_are_known(self):
         assert self._decide("'item' in rep[1] and len(rep[1]) == 1", unknown_inputs={"rep_1|item"}) is KEEP
