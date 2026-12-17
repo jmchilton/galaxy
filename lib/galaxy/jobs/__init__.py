@@ -2313,7 +2313,8 @@ class MinimalJobWrapper(HasResourceParameters):
                 # Only unhide dataset outputs that are not part of a implicit collection
                 dataset.mark_unhidden()
         elif not purged:
-            # If the tool was expected to set the extension, attempt to retrieve it
+            # If the tool was expected to set the extension, attempt to retrieve it. Keep
+            # galaxy.tools.output_planning.fixed_output_format in step.
             context_ext = context.get("ext", "data")
             if dataset.ext == "auto" or (dataset.ext == "data" and context_ext != "data"):
                 dataset.extension = context_ext

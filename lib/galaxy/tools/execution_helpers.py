@@ -26,12 +26,6 @@ from galaxy.model import (
     DatasetInstance,
     History,
 )
-from galaxy.tool_util.parser.output_actions import (
-    FormatToolOutputAction,
-    ToolOutputActionConditional,
-    ToolOutputActionGroup,
-)
-from galaxy.tool_util.parser.output_objects import ToolOutput
 from galaxy.tools.parameters.grouping import (
     Conditional,
     Repeat,
@@ -131,7 +125,8 @@ class _UnknownValue:
 
     __bool__ = __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = _unknown
     __contains__ = __getitem__ = __iter__ = __len__ = __str__ = __repr__ = __format__ = __call__ = _unknown
-    __hash__ = None  # type: ignore[assignment]
+    # Unhashable, so that a set or dict lookup, e.g. ``value in {...}``, depends on runtime too.
+    __hash__ = _unknown
 
     def __getattr__(self, name: str) -> NoReturn:
         raise _UnknownValueRead()
@@ -340,43 +335,6 @@ def decide_outputs(
             namespace = _filter_namespace(tool, incoming, unknown_inputs, declared_extensions)
         decisions[name] = _decide(tool, output, namespace)
     return decisions
-
-
-# Declared formats a job doesn't create its dataset with: they follow an input, or the datatype is
-# set when the job finishes.
-_UNFIXED_FORMATS = ("input", "data", *UNRESOLVED_EXTENSIONS)
-
-
-def _actions_may_change_format(group: ToolOutputActionGroup) -> bool:
-    for action in group.actions:
-        if isinstance(action, FormatToolOutputAction):
-            return True
-        if isinstance(action, ToolOutputActionConditional) and any(
-            _actions_may_change_format(case) for case in action.cases
-        ):
-            return True
-    return False
-
-
-def fixed_output_format(output: "ToolOutputBase") -> str | None:
-    """Return the datatype of every dataset that tool output ``output`` creates, or None if it varies.
-
-    The datatype varies if the output takes it from an input (``format_source``), if
-    ``change_format`` or a format ``<action>`` may change it, if a dataset discovered after the job
-    becomes the output (``assign_primary_output``), or if it is set when the job finishes. Output
-    collections have no single datatype.
-    """
-    if (
-        type(output) is not ToolOutput
-        or output.format_source is not None
-        or output.change_format
-        or any(description.assign_primary_output for description in output.dataset_collector_descriptions)
-        or (output.actions is not None and _actions_may_change_format(output.actions))
-        or not output.format
-        or output.format in _UNFIXED_FORMATS
-    ):
-        return None
-    return str(output.format)
 
 
 def filter_output(tool: "Tool", output: "ToolOutputBase", incoming: dict[str, Any]) -> bool:

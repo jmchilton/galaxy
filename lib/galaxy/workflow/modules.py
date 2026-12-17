@@ -118,7 +118,6 @@ from galaxy.tools.execute import (
 )
 from galaxy.tools.execution_helpers import (
     decide_outputs,
-    fixed_output_format,
     OutputFilterDecision,
     tool_has_output_filters,
 )
@@ -127,6 +126,7 @@ from galaxy.tools.expressions import (
     resolve_isolation_command,
 )
 from galaxy.tools.job_parameters import DATA_MANAGER_MODE
+from galaxy.tools.output_planning import fixed_output_format
 from galaxy.tools.parameters import (
     check_param,
     params_from_strings,
@@ -948,19 +948,17 @@ def output_filter_state(
 
 
 def _step_tool(trans: "ProvidesHistoryContext", step: WorkflowStep) -> Tool | None:
-    """Return the tool of tool step ``step``, as its module finds it."""
+    """Return the tool of tool step ``step``, as ``ToolModule.from_workflow_step`` finds it."""
     module = getattr(step, "module", None)  # set on the steps of an invocation
     if isinstance(module, ToolModule):
         return module.tool
-    return ToolModule(
-        trans,
-        step.effective_tool_id,
-        tool_version=step.tool_version,
-        tool_uuid=step.tool_uuid,
-        exact_tools=False,
-        view_only=True,
-        step_user_defined_tool=step.user_defined_tool,
-    ).tool
+    return ToolModule(trans, view_only=True, **ToolModule.tool_kwds_for_step(step, view_only=True)).tool
+
+
+def _changes_datatype(action_type: str | None, action_output_name: str | None, output_name: str) -> bool:
+    # A ChangeDatatypeAction without an output name changes every output of a mapped-over step,
+    # and the first output of a job.
+    return action_type == "ChangeDatatypeAction" and (not action_output_name or action_output_name == output_name)
 
 
 def step_input_declared_formats(trans: "ProvidesHistoryContext", step: WorkflowStep) -> dict[str, str]:
@@ -971,6 +969,9 @@ def step_input_declared_formats(trans: "ProvidesHistoryContext", step: WorkflowS
     of its collection when its step maps over, has that datatype. Its step must run unconditionally
     and the output must have no filter, so that no element is a null. Datasets of workflow inputs,
     which their user chooses, have no such datatype; nor do inputs with a step default.
+
+    When invoking, the post job actions given when the workflow is run count too: the editor
+    doesn't know them, and the step then creates collections the editor may not offer, not fewer.
     """
     connections_by_input: dict[str, list[WorkflowStepConnection]] = {}
     for connection in step.input_connections:
@@ -983,13 +984,19 @@ def step_input_declared_formats(trans: "ProvidesHistoryContext", step: WorkflowS
         output_step, output_name = connections[0].output_step, connections[0].output_name
         if output_step.type != "tool" or output_step.when_expression or not output_name:
             continue
+        upstream_module = getattr(output_step, "module", None)
+        runtime_actions = (
+            upstream_module.runtime_post_job_actions.values() if isinstance(upstream_module, ToolModule) else ()
+        )
         if any(
-            pja.action_type == "ChangeDatatypeAction" and pja.output_name == output_name
-            for pja in output_step.post_job_actions
+            _changes_datatype(pja.action_type, pja.output_name, output_name) for pja in output_step.post_job_actions
+        ) or any(
+            _changes_datatype(action.get("action_type"), action.get("output_name"), output_name)
+            for action in runtime_actions
         ):
             continue
         tool = _step_tool(trans, output_step)
-        output = tool.outputs.get(output_name) if tool else None
+        output = tool.outputs.get(output_name) if tool and tool.tool_type != "expression" else None
         if output is None or output.filters or (format := fixed_output_format(output)) is None:
             continue
         declared_formats[input_name] = format
@@ -3141,17 +3148,22 @@ class ToolModule(WorkflowModule):
                 module.version_changes.append(message)
         return module
 
+    @staticmethod
+    def tool_kwds_for_step(step: WorkflowStep, view_only: bool = False) -> dict[str, Any]:
+        """The arguments with which a module of ``step`` looks up its tool."""
+        kwds: dict[str, Any] = dict(
+            tool_id=step.effective_tool_id, tool_version=step.tool_version, tool_uuid=step.tool_uuid, exact_tools=False
+        )
+        if view_only:
+            kwds["step_user_defined_tool"] = step.user_defined_tool
+        return kwds
+
     @classmethod
     def from_workflow_step(Class, trans: "ProvidesHistoryContext", step, **kwds):
         tool_id = step.effective_tool_id
         tool_version = step.tool_version
-        tool_uuid = step.tool_uuid
-        kwds["exact_tools"] = False
-        if kwds.get("view_only"):
-            kwds["step_user_defined_tool"] = step.user_defined_tool
-        module = super().from_workflow_step(
-            trans, step, tool_id=tool_id, tool_version=tool_version, tool_uuid=tool_uuid, **kwds
-        )
+        kwds.update(Class.tool_kwds_for_step(step, view_only=kwds.get("view_only", False)))
+        module = super().from_workflow_step(trans, step, **kwds)
         module.workflow_outputs = step.workflow_outputs
         module.connected_input_names = frozenset(connection.input_name for connection in step.input_connections)
         module.step_input_defaults = step.input_defaults
@@ -3311,11 +3323,14 @@ class ToolModule(WorkflowModule):
     def input_declared_formats(self) -> Mapping[str, str]:
         """The datatypes of the connected datasets of the step, see ``step_input_declared_formats``.
 
-        Empty if the module wasn't built from a workflow step, whose connections it follows.
+        Empty if the module wasn't built from a workflow step, whose connections it follows, or if
+        no output of the tool has a filter to read them.
         """
         if self._input_declared_formats is None:
             step = self._workflow_step
-            self._input_declared_formats = step_input_declared_formats(self.trans, step) if step else {}
+            self._input_declared_formats = (
+                step_input_declared_formats(self.trans, step) if step and self.outputs_depend_on_connections() else {}
+            )
         return self._input_declared_formats
 
     def get_all_outputs(self, data_only=False):

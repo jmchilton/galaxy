@@ -34,6 +34,7 @@ from galaxy.tool_util.parser.output_collection_def import DEFAULT_DATASET_COLLEC
 from galaxy.tool_util.parser.output_objects import (
     tool_output_is_collection,
     ToolExpressionOutput,
+    ToolOutput,
 )
 from galaxy.tools.execution_helpers import (
     filter_output,
@@ -50,7 +51,6 @@ if TYPE_CHECKING:
     )
     from galaxy.model.dataset_collections.structure import UninitializedTree
     from galaxy.tool_util.parser.output_objects import (
-        ToolOutput,
         ToolOutputBase,
         ToolOutputCollection,
     )
@@ -98,6 +98,9 @@ def determine_output_format(
     extensions in the tool form.
 
     TODO: Make the input extension used deterministic instead of random.
+
+    ``fixed_output_format`` tells statically when this always gives the declared format; keep
+    the two in step.
     """
     # the type should match the input
     ext = output.format
@@ -331,6 +334,38 @@ class OutputPlanner:
         except Exception:
             # A label template can read inputs a partly filled form does not have yet.
             return None
+
+
+# Declared formats a dataset doesn't keep: they follow an input, or the job finishing sets the
+# datatype (see ``JobWrapper._finish_dataset``).
+_UNFIXED_FORMATS = {"data", *RUNTIME_FORMATS}
+
+
+def fixed_output_format(output: "ToolOutputBase") -> str | None:
+    """Return the datatype every dataset of tool output ``output`` is created with, or None if it varies.
+
+    This mirrors ``determine_output_format`` and what happens to the dataset after: the datatype
+    varies if the output takes it from an input (``format="input"``, ``format_source``), if
+    ``change_format`` or a format ``<action>`` may change it, if a dataset discovered after the job
+    becomes the output (``assign_primary_output``), if the job finishing sets it (``auto``,
+    ``data``), or if an expression tool copies another dataset into it (``from``). Output
+    collections and parameter outputs have no single datatype.
+
+    A tool can still set any output's datatype in the metadata it provides (``galaxy.json``),
+    which can't be known statically.
+    """
+    if (
+        type(output) is not ToolOutput
+        or output.from_expression
+        or output.format_source is not None
+        or output.change_format
+        or any(description.assign_primary_output for description in output.dataset_collector_descriptions)
+        or _actions_change_format(output)
+        or not output.format
+        or output.format in _UNFIXED_FORMATS
+    ):
+        return None
+    return str(output.format)
 
 
 def _discovers_datasets(output: "ToolOutput") -> bool:

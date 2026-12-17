@@ -249,6 +249,20 @@ steps:
     tool_id: output_filter_on_input_ext
     in:
       input_1: fixed_changed/out_tabular
+  fixed_changed_unnamed:
+    tool_id: fixed_format_outputs
+    in:
+      input1: input1
+    post_job_actions:
+      ChangeDatatypeAction:
+        action_type: ChangeDatatypeAction
+        output_name: ""
+        action_arguments:
+          newtype: txt
+  on_changed_datatype_unnamed:
+    tool_id: output_filter_on_input_ext
+    in:
+      input_1: fixed_changed_unnamed/out_tabular
 """
 
 # output_filter_on_input_ext mapped over outputs of fixed_format_outputs, with a declared format or not.
@@ -3205,6 +3219,8 @@ steps:
             "on_converted_txt": ["out_tabular", "out_txt"],
             "on_filtered_output": ["out_tabular", "out_txt"],
             "on_changed_datatype": ["out_tabular", "out_txt"],
+            # A ChangeDatatypeAction without an output name changes them all.
+            "on_changed_datatype_unnamed": ["out_tabular", "out_txt"],
         }
 
     @skip_without_tool("output_filter_exception_1")
@@ -11457,9 +11473,10 @@ steps:
             self.dataset_populator.get_job_details(job["id"], full=True).json() for job in on_tabular["jobs"]
         ]
         assert all(job["state"] == "ok" for job in on_tabular_jobs), on_tabular_jobs
-        # The step decides on the declared format, tabular, and creates only the collection of
-        # out_tabular. Each job decides on the datatype its input has, txt: it fills its element of
-        # out_tabular with a null, and creates out_txt, a hidden dataset in no collection.
+        # This pins a known limitation, not a desired behavior. The step decides on the declared
+        # format, tabular, and creates only the collection of out_tabular. Each job decides on the
+        # datatype its input has, txt: it fills its element of out_tabular with a null, and creates
+        # out_txt, a hidden dataset in no collection.
         assert sorted(on_tabular["output_collections"]) == ["out_tabular"]
         assert extensions("out_tabular") == ["expression.json"] * 2
         out_txt_datasets = [

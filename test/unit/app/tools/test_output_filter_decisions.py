@@ -11,10 +11,10 @@ from galaxy.tools import execution_helpers
 from galaxy.tools.execution_helpers import (
     decide_output,
     decide_outputs,
-    fixed_output_format,
     OutputFilterDecision,
     tool_has_output_filters,
 )
+from galaxy.tools.output_planning import fixed_output_format
 from galaxy.util.unittest import TestCase
 from galaxy.workflow.modules import (
     output_filter_state,
@@ -301,6 +301,7 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
             ),
             ('<collection name="out" type="list"><data name="a" format="tabular" /></collection>', None),
             ('<output name="out" type="integer" from="out" />', None),
+            ('<data name="out" format="txt" from="out" />', None),
         ],
     )
     def test_fixed_output_format(self, outputs: str, format: str | None) -> None:
@@ -327,6 +328,7 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
             "input.metadata.columns == 2",
             "input == 'txt'",
             "hasattr(input, 'dataset')",
+            "input in {'txt'}",
         ],
     )
     def test_only_the_declared_extension_is_known(self, filter_text: str) -> None:
