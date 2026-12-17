@@ -1,0 +1,25 @@
+<tool id="output_filter_on_text_value" name="output_filter_on_text_value" version="1.0.0" profile="24.0">
+    <!-- Filters that tell a text value "7" from the number 7, which a workflow step default of 7 gives. -->
+    <command><![CDATA[
+cp '$input_1' '$always'
+#if str($text) == '7'
+&& cp '$input_1' '$is_number_7'
+&& cp '$input_1' '$is_text_7'
+#end if
+    ]]></command>
+    <inputs>
+        <param name="input_1" type="data" format="txt" />
+        <param name="text" type="text" value="" />
+    </inputs>
+    <outputs>
+        <data name="always" format="txt" />
+        <data name="is_number_7" format="txt">
+            <filter>text == 7</filter>
+        </data>
+        <data name="is_text_7" format="txt">
+            <filter>text == "7"</filter>
+        </data>
+    </outputs>
+    <tests>
+    </tests>
+</tool>

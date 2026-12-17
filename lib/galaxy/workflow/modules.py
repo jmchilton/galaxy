@@ -2902,14 +2902,17 @@ def step_parameter_defaults(
     connected_input_names: Collection[str],
     app,
 ) -> dict[str, Any]:
-    """Return the step input defaults that a step's parameters take when it runs, decoded, by prefixed name.
+    """Return the step input defaults that a step's parameters take when it runs, by prefixed name.
 
     A step default replaces the value of an unconnected input when the step runs. For the parameters
     ``step_input_form_defaults`` finds, the value is known before then. A default on a dataset input,
     or on a parameter set at runtime or that changes other inputs, is not.
+
+    The values are the raw defaults, which the jobs get (see ``compute_runtime_state``), not the
+    values the form decodes them to: a text default of 7 is 7 for the output filters, not "7".
     """
     return {
-        form_default.name: form_default.value
+        form_default.name: defaults[form_default.name]
         for form_default in step_input_form_defaults(inputs, state_inputs, defaults, connected_input_names, app)
     }
 

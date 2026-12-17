@@ -11129,6 +11129,38 @@ steps:
         assert set(invocation["steps"][1]["output_collections"]) == {"out_1", "out_3"}
         assert self._output_extensions(history_id, invocation, "out_1") == ["txt"] * 2
 
+    @skip_without_tool("output_filter_on_text_value")
+    def test_map_over_output_filtered_on_numeric_text_step_default(self, history_id):
+        # The jobs get the step default as written, the number 7, not the text "7" the form shows;
+        # the editor reads it alike, so it offers the outputs the step creates.
+        workflow_id = self._upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: list
+steps:
+  producer:
+    tool_id: output_filter_on_text_value
+    in:
+      input_1: input1
+      text:
+        default: 7
+""")
+        assert self._editor_step_output_names(workflow_id, "producer") == ["always", "is_number_7"]
+        hdca = self.dataset_collection_populator.create_list_in_history(
+            history_id, contents=["a", "b"], wait=True
+        ).json()["outputs"][0]
+        invocation_id = self.workflow_populator.invoke_workflow_and_assert_ok(
+            workflow_id, history_id=history_id, inputs={"input1": {"src": "hdca", "id": hdca["id"]}}, inputs_by="name"
+        )
+        self.workflow_populator.wait_for_invocation_and_jobs(
+            history_id=history_id, workflow_id=workflow_id, invocation_id=invocation_id, assert_ok=True
+        )
+        invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
+        assert not invocation["messages"], invocation["messages"]
+        assert set(invocation["steps"][1]["output_collections"]) == {"always", "is_number_7"}
+
     def _run_output_filter_with_parameter_step_default(
         self, history_id: str, step_default: bool
     ) -> tuple[dict[str, Any], list[str]]:

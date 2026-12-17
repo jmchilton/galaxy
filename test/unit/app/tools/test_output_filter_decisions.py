@@ -231,11 +231,22 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
     def test_connected_step_parameter_with_step_default_is_unknown(self):
         assert self._decide_for_step_with_defaults("flag", STATE, {"flag": False}, connected={"flag"}) is RUNTIME
 
-    def test_step_parameter_defaults_are_decoded_as_the_tool_state(self):
+    def test_step_parameter_defaults_are_the_raw_values_jobs_get(self):
         tool = self._tool("flag")
         defaults = {"flag": True, "sect|inner": 7, "input": {"class": "File"}, "sel": "no"}
 
         parameter_defaults = step_parameter_defaults(tool.inputs, STATE, defaults, {"sel"}, self.app)
 
-        # a text default of 7 is the text "7"; dataset and connected inputs are left out
-        assert parameter_defaults == {"flag": True, "sect|inner": "7"}
+        # dataset and connected inputs are left out
+        assert parameter_defaults == {"flag": True, "sect|inner": 7}
+
+    @pytest.mark.parametrize(
+        "filter_text, decision",
+        [
+            ("sect['inner'] == 7", KEEP),
+            ("sect['inner'] == '7'", DROP),
+        ],
+    )
+    def test_numeric_text_step_default_is_read_as_jobs_get_it(self, filter_text, decision):
+        # Jobs get the raw default, 7, not the text "7" the form shows, and the editor decides alike.
+        assert self._decide_for_step_with_defaults(filter_text, STATE, {"sect|inner": 7}) is decision
