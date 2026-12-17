@@ -3066,8 +3066,9 @@ steps:
         workflow_id = self._upload_yaml_workflow(WORKFLOW_FILTER_ON_CONNECTED_PARAMETER)
         downloaded_workflow = self._download_workflow(workflow_id, style="editor")
         producer = next(step for step in downloaded_workflow["steps"].values() if step["label"] == "producer")
-        # out_1's filter, produce_out_1 is True, is evaluated on a placeholder for the connected value.
-        assert [output["name"] for output in producer["outputs"]] == ["out_3"]
+        # out_1's filter, produce_out_1 is True, reads a connected value, so it depends on runtime.
+        # out_2's filters read filter_text_1, which is set and drops it.
+        assert [output["name"] for output in producer["outputs"]] == ["out_1", "out_3"]
 
     @skip_without_tool("output_filter")
     def test_export_editor_outputs_filtered_on_connected_conditional_selector(self):
@@ -11000,19 +11001,33 @@ test_data:
         assert message["workflow_step_id"] == 2
         assert message["dependent_workflow_step_id"] == 1
 
+    def _output_extensions(self, history_id: str, invocation: dict, output_name: str) -> list[str]:
+        hdca = self.dataset_populator.get_history_collection_details(
+            history_id, content_id=invocation["steps"][1]["output_collections"][output_name]["id"], assert_ok=False
+        )
+        return [element["object"]["file_ext"] for element in hdca["elements"]]
+
     @skip_without_tool("output_filter_on_input_ext")
     def test_map_over_output_filtered_on_input_ext(self, history_id):
-        # Every job filters out_tabular out, so the step must not create a collection for it.
+        # Every job filters out_tabular out. The filter reads the mapped-over input, so the
+        # step still creates the collection, of nulls, and the consumer runs on them (#24838).
         invocation = self._run_output_filter_on_input_ext(history_id, second_ext="txt", consumed_output="out_tabular")
-        assert set(invocation["steps"][1]["output_collections"]) == {"out_txt"}
-        self._assert_failed_on_output_not_found(invocation, "out_tabular")
+        assert invocation["state"] in ("scheduled", "completed"), invocation
+        assert not invocation["messages"]
+        assert set(invocation["steps"][1]["output_collections"]) == {"out_tabular", "out_txt"}
+        assert self._output_extensions(history_id, invocation, "out_tabular") == ["expression.json"] * 2
+        assert self._output_extensions(history_id, invocation, "out_txt") == ["txt"] * 2
+        assert len(invocation["steps"][2]["jobs"]) == 2
 
     @skip_without_tool("output_filter_on_input_ext")
     def test_map_over_output_filtered_for_some_elements(self, history_id):
-        # The job of element B filters out_txt out, which leaves that element of the collection empty.
+        # The job of element B filters out_txt out and fills that element with a null.
         invocation = self._run_output_filter_on_input_ext(history_id, second_ext="tabular", consumed_output="out_txt")
-        self._assert_failed_on_output_not_found(invocation, "out_txt")
-        assert not invocation["steps"][2]["jobs"]
+        assert invocation["state"] in ("scheduled", "completed"), invocation
+        assert not invocation["messages"]
+        assert self._output_extensions(history_id, invocation, "out_txt") == ["txt", "expression.json"]
+        assert self._output_extensions(history_id, invocation, "out_tabular") == ["expression.json", "tabular"]
+        assert len(invocation["steps"][2]["jobs"]) == 2
 
     @skip_without_tool("output_filter_with_input")
     def test_map_over_output_dropped_by_set_parameter(self, history_id):
@@ -11062,7 +11077,8 @@ test_data:
             consumed_output="out_tabular",
             tool_id="output_filter_on_converted_input_ext",
         )
-        assert set(invocation["steps"][1]["output_collections"]) == {"out_tabular"}
+        assert set(invocation["steps"][1]["output_collections"]) == {"out_tabular", "out_txt"}
+        assert self._output_extensions(history_id, invocation, "out_txt") == ["expression.json"] * 2
         # The invocation completes once its jobs are done, which can be before it is read here.
         assert invocation["state"] in ("scheduled", "completed")
         assert not invocation["messages"]
@@ -11091,26 +11107,27 @@ test_data:
 
     @skip_without_tool("output_filter_with_input")
     @skip_without_tool("param_value_from_file")
-    def test_map_over_output_filtered_on_connected_parameter_first_kept(self, history_id):
-        invocation = self._run_filter_on_connected_parameter(history_id, [True, False])
+    def _assert_out_1_extensions(self, history_id: str, invocation: dict, extensions: list[str]):
         assert invocation["state"] in ("scheduled", "completed"), invocation
+        assert not invocation["messages"], invocation["messages"]
         out_1 = self.dataset_populator.get_history_collection_details(
             history_id, content_id=invocation["steps"][3]["output_collections"]["out_1"]["id"], assert_ok=False
         )
-        kept, dropped = (element["object"] for element in out_1["elements"])
-        assert kept["file_ext"] == "txt"
-        assert dropped["file_ext"] == "expression.json"
+        assert [element["object"]["file_ext"] for element in out_1["elements"]] == extensions
+
+    @skip_without_tool("output_filter_with_input")
+    @skip_without_tool("param_value_from_file")
+    def test_map_over_output_filtered_on_connected_parameter_first_kept(self, history_id):
+        invocation = self._run_filter_on_connected_parameter(history_id, [True, False])
+        # The job of B drops out_1 and fills its element with a null.
+        self._assert_out_1_extensions(history_id, invocation, ["txt", "expression.json"])
 
     @skip_without_tool("output_filter_with_input")
     @skip_without_tool("param_value_from_file")
     def test_map_over_output_filtered_on_connected_parameter_first_dropped(self, history_id):
-        # The first element's false decides for the step, so out_1 has no collection.
+        # The filter reads a connected value, so the step creates out_1 whatever the first element says.
         invocation = self._run_filter_on_connected_parameter(history_id, [False, True])
-        assert "out_1" not in invocation["steps"][3]["output_collections"]
-        assert invocation["state"] == "failed"
-        message = invocation["messages"][0]
-        assert message["reason"] == "output_not_found"
-        assert message["output_name"] == "out_1"
+        self._assert_out_1_extensions(history_id, invocation, ["expression.json", "txt"])
 
     @skip_without_tool("output_filter_on_input_ext")
     def test_delayed_map_over_keeps_output_filtered_on_unresolved_input_ext(self, test_http_server):

@@ -5,8 +5,16 @@ tool execution code, and tool action code.
 """
 
 import logging
-from collections.abc import Iterable
-from typing import Any
+from collections.abc import (
+    Iterable,
+    Set as AbstractSet,
+)
+from enum import Enum
+from typing import (
+    Any,
+    NoReturn,
+    TYPE_CHECKING,
+)
 
 from more_itertools import consecutive_groups
 
@@ -16,6 +24,17 @@ from galaxy.model import (
     DatasetInstance,
     History,
 )
+from galaxy.tools.parameters.grouping import (
+    Conditional,
+    Repeat,
+    Section,
+    UploadDataset,
+)
+
+if TYPE_CHECKING:
+    from galaxy.tool_util.parser.output_objects import ToolOutputBase
+    from galaxy.tools import Tool
+    from galaxy.tools.parameters import ToolInputsT
 
 log = logging.getLogger(__name__)
 
@@ -83,14 +102,139 @@ def implicitly_converted_dataset(
     return data
 
 
-def filter_output(tool, output, incoming):
+class OutputFilterDecision(Enum):
+    """What the filters of a tool output decide about creating it."""
+
+    KEEP = "keep"
+    DROP = "drop"
+    # The filters read an input whose value is known only when a job runs, so each job decides.
+    RUNTIME = "runtime"
+
+
+class _UnknownValueRead(Exception):
+    """An output filter read an input whose value is not known yet."""
+
+
+class _UnknownValue:
+    """The value of an input that is not known yet; any use of it raises ``_UnknownValueRead``."""
+
+    def _unknown(self, *args: Any, **kwargs: Any) -> NoReturn:
+        raise _UnknownValueRead()
+
+    __bool__ = __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = _unknown
+    __contains__ = __getitem__ = __iter__ = __len__ = __str__ = __call__ = _unknown
+    __hash__ = None  # type: ignore[assignment]
+
+    def __getattr__(self, name: str) -> NoReturn:
+        raise _UnknownValueRead()
+
+
+UNKNOWN_VALUE = _UnknownValue()
+
+
+class _PartiallyKnownValues(dict[str, Any]):
+    """Tool state an output filter reads, in which reading an unknown input raises ``_UnknownValueRead``.
+
+    Reading the input raises, not using its value, so that ``flag is True`` depends on ``flag`` like
+    ``flag`` does. ``eval`` reads the names of an expression with ``__getitem__`` from a ``dict``
+    subclass.
+    """
+
+    def __getitem__(self, key: str) -> Any:
+        value = super().__getitem__(key)
+        if value is UNKNOWN_VALUE:
+            raise _UnknownValueRead()
+        return value
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self[key] if key in self else default
+
+
+class _UnknownValues(dict[str, Any]):
+    """A conditional whose selected case is not known yet: reading any of its inputs raises."""
+
+    def __getitem__(self, key: str) -> NoReturn:
+        raise _UnknownValueRead()
+
+    def get(self, key: str, default: Any = None) -> NoReturn:
+        raise _UnknownValueRead()
+
+
+def _partially_known_state(
+    inputs: "ToolInputsT", values: dict[str, Any], unknown_inputs: AbstractSet[str], prefix: str = ""
+) -> _PartiallyKnownValues:
+    """Copy ``values``, the state of ``inputs``, marking the inputs named in ``unknown_inputs`` unknown.
+
+    ``unknown_inputs`` holds prefixed names, as ``visit_input_values`` builds them.
+    """
+    state = _PartiallyKnownValues(values)
+    for input in inputs.values():
+        value = values.get(input.name)
+        if isinstance(input, (Repeat, UploadDataset)):
+            if isinstance(value, list):
+                state[input.name] = [
+                    (
+                        _partially_known_state(input.inputs, item, unknown_inputs, f"{prefix}{input.name}_{index}|")
+                        if isinstance(item, dict)
+                        else item
+                    )
+                    for index, item in enumerate(value)
+                ]
+        elif isinstance(input, Conditional):
+            if not isinstance(value, dict):
+                continue
+            conditional_prefix = f"{prefix}{input.name}|"
+            if f"{conditional_prefix}{input.test_param.name}" in unknown_inputs:
+                state[input.name] = _UnknownValues(value)
+                continue
+            current_case = value.get("__current_case__")
+            if not isinstance(current_case, int):
+                try:
+                    current_case = input.get_current_case(value.get(input.test_param.name))
+                except (KeyError, ValueError):
+                    current_case = -1
+            case_inputs = input.cases[current_case].inputs if 0 <= current_case < len(input.cases) else {}
+            state[input.name] = _partially_known_state(case_inputs, value, unknown_inputs, conditional_prefix)
+        elif isinstance(input, Section):
+            if isinstance(value, dict):
+                state[input.name] = _partially_known_state(
+                    input.inputs, value, unknown_inputs, f"{prefix}{input.name}|"
+                )
+        elif f"{prefix}{input.name}" in unknown_inputs:
+            state[input.name] = UNKNOWN_VALUE
+    return state
+
+
+def decide_output(
+    tool: "Tool",
+    output: "ToolOutputBase",
+    incoming: dict[str, Any],
+    unknown_inputs: AbstractSet[str] = frozenset(),
+) -> OutputFilterDecision:
+    """Decide whether the filters of ``output`` create it for tool state ``incoming``.
+
+    Each filter is evaluated on ``incoming``. ``unknown_inputs`` names the inputs, by prefixed
+    name, whose values are known only when a job runs: a filter that reads one of them depends
+    on runtime, unless an earlier filter drops the output. A filter that fails keeps the output.
+    """
+    namespace: dict[str, Any] = (
+        _partially_known_state(tool.inputs, incoming, unknown_inputs) if unknown_inputs else incoming
+    )
+    depends_on_runtime = False
     for filter in output.filters:
         try:
-            if not eval(filter.text.strip(), globals(), incoming):
-                return True  # do not create this dataset
+            if not eval(filter.text.strip(), globals(), namespace):
+                return OutputFilterDecision.DROP
+        except _UnknownValueRead:
+            depends_on_runtime = True
         except Exception as e:
             log.debug(f"Tool {tool.id} output {output.name}: dataset output filter ({filter.text}) failed: {e}")
-    return False
+    return OutputFilterDecision.RUNTIME if depends_on_runtime else OutputFilterDecision.KEEP
+
+
+def filter_output(tool: "Tool", output: "ToolOutputBase", incoming: dict[str, Any]) -> bool:
+    """Whether the filters of ``output`` drop it for tool state ``incoming``, in which every value is known."""
+    return decide_output(tool, output, incoming) is OutputFilterDecision.DROP
 
 
 def on_text_for_names(names: list[str] | None, prefix: str | None = None) -> str:

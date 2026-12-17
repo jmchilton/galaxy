@@ -3185,7 +3185,8 @@ class TestToolsApi(ApiTestCase, TestsTools):
         }
         create = self._run("output_filter_on_converted_input_ext", history_id, inputs, assert_ok=True)
         assert len(create["jobs"]) == 2
-        assert [c["output_name"] for c in create["implicit_collections"]] == ["out_tabular"]
+        # The filters read the mapped-over input, so out_txt has a collection too, of nulls.
+        assert [c["output_name"] for c in create["implicit_collections"]] == ["out_tabular", "out_txt"]
         self._check_implicit_collection_populated(create)
         self.dataset_populator.wait_for_history(history_id, assert_ok=True)
         # Each input is converted once.
@@ -3239,8 +3240,13 @@ class TestToolsApi(ApiTestCase, TestsTools):
         create = self._run("output_filter_by_element", history_id, inputs).json()
         for job in create["jobs"]:
             self.dataset_populator.wait_for_job(job["id"], assert_ok=True)
-        # The first job drops the filtered outputs, which decides for every job.
-        assert [c["output_name"] for c in create["implicit_collections"]] == ["always"]
+        # The filters read the mapped-over input, so each job decides, not the first one.
+        implicit = {c["output_name"]: c["id"] for c in create["implicit_collections"]}
+        assert set(implicit) == {"always", "txt_only", "txt_only_pair", "txt_only_list"}
+        txt_only = self.dataset_populator.get_history_collection_details(history_id, content_id=implicit["txt_only"])
+        table, text = txt_only["elements"]
+        self._assert_skipped_placeholder(history_id, table["object"]["id"])
+        assert self.dataset_populator.get_history_dataset_content(history_id, dataset_id=text["object"]["id"]) == "a\n"
 
     def _assert_skipped_placeholder(self, history_id, dataset_id):
         details = self.dataset_populator.get_history_dataset_details(history_id, dataset_id=dataset_id)
