@@ -12,6 +12,7 @@ from enum import Enum
 from pathlib import Path
 from typing import (
     Any,
+    Callable,
     Dict,
     get_args,
     List,
@@ -36,6 +37,7 @@ from galaxy.tool_util.patches import (
     CheckHit,
     checks as patch_checks,
     classify_and_apply,
+    CodeEntry,
     collection_digest,
     collection_files_digest,
     CollectionError,
@@ -810,6 +812,37 @@ STRICT_AND_NULL_PROBLEMS = {
     "galaxy_change_entry_null": (compat_doc(QUOTE_LABEL, galaxy_change=[None]), "galaxy_change[0]", NULL_ENTRY_MESSAGE),
     "op_entry_null": (security_doc(QUOTE_LABEL, ops=[QUOTE_LABEL, None]), "ops[1]", NULL_ENTRY_MESSAGE),
     "check_entry_null": (security_doc(QUOTE_LABEL, checks=[None]), "checks[0]", NULL_ENTRY_MESSAGE),
+    "format_version_null": (
+        {**security_doc(QUOTE_LABEL), "format_version": None},
+        "format_version",
+        NULL_REQUIRED_MESSAGE,
+    ),
+    "kind_null": ({**security_doc(QUOTE_LABEL), "kind": None}, "kind", NULL_REQUIRED_MESSAGE),
+    "upstream_entry_required_null": (
+        security_doc(QUOTE_LABEL, upstream=[UPSTREAM, {**UPSTREAM, "repo": None}]),
+        "upstream[1].repo",
+        NULL_REQUIRED_MESSAGE,
+    ),
+    "galaxy_change_entry_required_null": (
+        compat_doc(QUOTE_LABEL, galaxy_change=[{"repo": None, "pr": 2}]),
+        "galaxy_change[0].repo",
+        NULL_REQUIRED_MESSAGE,
+    ),
+    "op_body_required_null": (
+        security_doc({"replace_text": {**text_op("a", "b")["replace_text"], "path": None}}),
+        "ops[0].replace_text.path",
+        NULL_REQUIRED_MESSAGE,
+    ),
+    "check_required_null": (
+        security_doc(QUOTE_LABEL, checks=[{"present": {**PRESENT_BODY, "path": None}}]),
+        "checks[0].present.path",
+        NULL_REQUIRED_MESSAGE,
+    ),
+    "advisory_required_null": (
+        security_doc(QUOTE_LABEL, advisory={**ADVISORY, "code": None}),
+        "advisory.code",
+        NULL_REQUIRED_MESSAGE,
+    ),
 }
 
 
@@ -828,21 +861,107 @@ def test_strict_types_and_nulls_are_problems_with_loads_messages(
 
 def test_every_null_entry_and_key_is_a_problem_at_its_own_location() -> None:
     doc = security_doc(
-        upstream=[None, {**UPSTREAM, "subset": None}],
+        upstream=[None, {**UPSTREAM, "repo": None, "subset": None}],
         ops=[QUOTE_LABEL, None],
         checks=[None],
-        advisory={**ADVISORY, "kind": None},
+        advisory={**ADVISORY, "code": None, "kind": None},
     )
-    validation = validate_patch_data(doc)
+    validation = validate_patch_data({**doc, "format_version": None})
     assert validation.patch is None and validation.error is not None
     assert validation.problems == (
+        PatchProblem("format_version", NULL_REQUIRED_MESSAGE),
         PatchProblem("upstream[0]", NULL_ENTRY_MESSAGE),
+        PatchProblem("upstream[1].repo", NULL_REQUIRED_MESSAGE),
         PatchProblem("upstream[1].subset", NULL_MESSAGE),
         PatchProblem("ops[1]", NULL_ENTRY_MESSAGE),
         PatchProblem("checks[0]", NULL_ENTRY_MESSAGE),
+        PatchProblem("advisory.code", NULL_REQUIRED_MESSAGE),
         PatchProblem("advisory.kind", NULL_MESSAGE),
     )
-    assert validation.error.count(f"[type={NULL_VALUE},") == 5
+    assert validation.error.count(f"[type={NULL_VALUE},") == 8
+
+
+def test_every_null_of_galaxy_change_is_a_problem_at_its_own_location() -> None:
+    doc = compat_doc(QUOTE_LABEL, galaxy_change=[{"repo": None}, None, {"repo": "galaxyproject/galaxy", "pr": None}])
+    validation = validate_patch_data(doc)
+    assert validation.patch is None
+    assert validation.problems == (
+        PatchProblem("galaxy_change[0].repo", NULL_REQUIRED_MESSAGE),
+        PatchProblem("galaxy_change[1]", NULL_ENTRY_MESSAGE),
+        PatchProblem("galaxy_change[2].pr", NULL_MESSAGE),
+    )
+
+
+# metadata entries holding a null on a required key, and the same entries with a wrongly typed value instead
+REQUIRED_NULL_ENTRIES = {
+    "upstream": (
+        lambda entries: security_doc(QUOTE_LABEL, upstream=entries),
+        {**UPSTREAM, "repo": None},
+        {**UPSTREAM, "repo": 5},
+        UPSTREAM,
+        "upstream[0].repo",
+    ),
+    "galaxy_change": (
+        lambda entries: compat_doc(QUOTE_LABEL, galaxy_change=entries),
+        {"repo": None, "pr": 2},
+        {"repo": 5, "pr": 2},
+        GALAXY_CHANGE[0],
+        "galaxy_change[0].repo",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "make,null_entry,wrong_entry,entry,location",
+    REQUIRED_NULL_ENTRIES.values(),
+    ids=REQUIRED_NULL_ENTRIES.keys(),
+)
+def test_a_required_null_in_metadata_is_a_problem_where_a_wrongly_typed_value_is_dropped(
+    make: Callable[[List[Any]], Dict[str, Any]], null_entry: Any, wrong_entry: Any, entry: Any, location: str
+) -> None:
+    wrong = validate_patch_data(make([wrong_entry, entry]))
+    assert wrong.patch is not None and wrong.problems == ()
+    assert wrong.dropped == (f"{location.split('.')[0]} dropped (repo: Input should be a valid string)",)
+    null = validate_patch_bytes(content_bytes(make([null_entry, entry])), override=False)
+    assert null.patch is None and null.dropped == ()
+    assert null.problems == (PatchProblem(location, NULL_REQUIRED_MESSAGE),)
+    # a wrongly typed value beside it is reported with it, not dropped
+    both = validate_patch_data(make([null_entry, wrong_entry]))
+    assert both.patch is None
+    assert both.problems == (
+        PatchProblem(location, NULL_REQUIRED_MESSAGE),
+        PatchProblem(location.replace("[0]", "[1]"), "Input should be a valid string"),
+    )
+
+
+@pytest.mark.parametrize("field", ["level", "message", "actions"])
+def test_a_required_null_in_a_code_leaves_the_collection_without_its_codes(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, field: str
+) -> None:
+    with pytest.raises(ValidationError) as e:
+        CodeEntry.model_validate({**CODES["partial_fix"], field: None})
+    assert [(err["loc"], err["type"], err["msg"]) for err in e.value.errors()] == [
+        ((field,), NULL_VALUE, NULL_REQUIRED_MESSAGE)
+    ]
+    codes = {"partial_fix": {**CODES["partial_fix"], field: None}, "other": CODES["partial_fix"]}
+    with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
+        collection = PatchCollection(str(write_collection(tmp_path / "c", {}, codes=codes)))
+    (logged,) = [r.getMessage() for r in caplog.records]
+    assert logged.startswith(f"{LOG_PREFIX}codes.yml is unusable, read without it: ")
+    assert f"\ncodes.partial_fix.{field}\n  {NULL_REQUIRED_MESSAGE} [type={NULL_VALUE}," in logged
+    # not just that code left out: the collection reads without codes.yml
+    assert (collection.code("partial_fix"), collection.code("other")) == (None, None)
+    doc = security_doc(**ADVISORY_ONLY, advisory={**PARTIAL_FIX_ADVISORY, "code": "other"})
+    (state,) = probe_evaluation(tmp_path, doc, code=collection.code).states
+    assert state.advisory is not None
+    assert (state.advisory.level, state.advisory.message) == (None, None)
+
+
+def test_a_wrongly_typed_value_in_a_code_leaves_only_that_code_out(tmp_path: Path) -> None:
+    codes = {"partial_fix": {**CODES["partial_fix"], "level": 5}, "other": CODES["partial_fix"]}
+    collection = PatchCollection(str(write_collection(tmp_path / "c", {}, codes=codes)))
+    assert collection.code("partial_fix") is None
+    assert collection.code("other") == CodeEntry.model_validate(CODES["partial_fix"])
 
 
 def test_the_null_messages_are_exported() -> None:
