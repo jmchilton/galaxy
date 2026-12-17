@@ -620,19 +620,20 @@ _OP_TYPES: Dict[type, str] = {
 
 
 def op_touches_dependencies(body: OpBody) -> bool:
-    """Whether an op can change a tool's ``requirements``, ``requirement`` or ``container`` elements, read from the op
-    alone: no tool is needed.
+    """Whether an op can change a tool's dependencies, read from the op alone: no tool is needed.
+
+    Dependencies: the packages and containers a tool runs with. Galaxy reads them from the root's ``requirements``
+    element, as its ``requirement`` and ``container`` children. The ``resource`` and ``credentials`` children there
+    are outside this definition: an op on ``requirements/resource`` or ``requirements/credentials`` reads False.
 
     ``body`` is an op's body (``PatchOp.body``: a ``ReplaceText``, ``ReplaceElement``, ``AddElement`` or
     ``RemoveElement``). True when its selector (``path``, or ``parent`` for add_element) can select a
     ``requirements``, ``requirement`` or ``container`` element (:func:`selector_reaches_dependencies`), or when one of
     its XML fragments (``old``, ``new``) holds one of those elements at any depth. False when neither does: the op
     can't select, add or remove a ``requirements``, ``requirement`` or ``container`` element where Galaxy reads
-    requirements (the root's ``requirements`` child and that element's children), so it can't change one. Only those
-    three tags count: False doesn't promise that the op leaves alone the other children of ``requirements`` that
-    Galaxy reads, such as ``resource`` and ``credentials`` (an op on ``requirements/resource`` reads False). A
+    dependencies (the root's ``requirements`` child and that element's children), so it can't change one. A
     replace_text op has no fragments, so only its selector counts. Where the selector is ambiguous the answer errs
-    towards True, so True doesn't mean the op changes a given tool's requirements.
+    towards True, so True doesn't mean the op changes a given tool's dependencies.
 
     Galaxy's ``tool_patch_dependency_changes`` option acts on it. When a site sets it to false, a unit whose ops the
     file's ``changes_dependencies`` describes (``PatchFile.policy_governs``), in a file saying ``changes_dependencies:
