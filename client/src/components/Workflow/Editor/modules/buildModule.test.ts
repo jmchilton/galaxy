@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Step } from "@/stores/workflowStepStore";
 
-import { connectedInputsKey, formDataPayload, stepRuntimeInputs, stepStatePayload } from "./buildModule";
+import { connectedInputsKey, refreshOutputsPayload } from "./buildModule";
 
 function toolStep(partial: Partial<Step> = {}): Step {
     return {
@@ -10,58 +10,32 @@ function toolStep(partial: Partial<Step> = {}): Step {
         type: "tool",
         name: "tool",
         content_id: "cat1",
-        tool_state: { input_2: { __class__: "RuntimeValue" } },
+        tool_state: {},
         input_connections: {},
         inputs: [],
         outputs: [],
-        config_form: { id: "cat1", version: "1.0", uuid: undefined },
+        config_form: { id: "cat1", version: "1.0" },
+        outputs_depend_on_connections: true,
         ...partial,
     };
 }
 
 describe("buildModule", () => {
-    it("sends a tool step's connections and step defaults", () => {
-        const input_connections = { input_1: [{ id: 0, output_name: "out" }] };
-        expect(stepRuntimeInputs(toolStep({ input_connections }))).toEqual({ input_connections });
-        const stepIn = { input_2: { default: 5 } };
-        expect(stepRuntimeInputs(toolStep({ input_connections, in: stepIn }))).toEqual({
-            input_connections,
-            in: stepIn,
+    it("refreshes only tool steps whose outputs depend on their connections and whose tool is loaded", () => {
+        expect(refreshOutputsPayload(toolStep())).toMatchObject({ refresh_outputs: true, input_connections: {} });
+        expect(refreshOutputsPayload(toolStep({ in: { a: { default: 1 } } }))).toMatchObject({
+            in: { a: { default: 1 } },
         });
-    });
-
-    it("sends no connections for other steps", () => {
-        expect(stepRuntimeInputs(toolStep({ type: "subworkflow" }))).toEqual({});
-        expect(formDataPayload(toolStep({ type: "data_input" }), { inputs: {} })).toEqual({ inputs: {} });
-    });
-
-    it("adds the connections to form values", () => {
-        expect(formDataPayload(toolStep(), { tool_id: "cat1", inputs: { a: 1 } })).toEqual({
-            tool_id: "cat1",
-            inputs: { a: 1 },
-            input_connections: {},
-        });
-        expect(formDataPayload(undefined, { inputs: {} })).toEqual({ inputs: {} });
-    });
-
-    it("refreshes a step from its tool state only if its tool is loaded", () => {
-        expect(stepStatePayload(toolStep())).toEqual({
-            type: "tool",
-            tool_id: "cat1",
-            tool_uuid: undefined,
-            tool_version: "1.0",
-            tool_state: { input_2: { __class__: "RuntimeValue" } },
-            input_connections: {},
-        });
-        expect(stepStatePayload(toolStep({ config_form: undefined }))).toBeUndefined();
-        expect(stepStatePayload(toolStep({ config_form: {} }))).toBeUndefined();
-        expect(stepStatePayload(toolStep({ type: "subworkflow" }))).toBeUndefined();
+        expect(refreshOutputsPayload(toolStep({ outputs_depend_on_connections: undefined }))).toBeUndefined();
+        expect(refreshOutputsPayload(toolStep({ config_form: {} }))).toBeUndefined();
+        expect(refreshOutputsPayload(toolStep({ type: "subworkflow" }))).toBeUndefined();
     });
 
     it("keys a step by its connected inputs", () => {
         const link = { id: 0, output_name: "out" };
-        const key = connectedInputsKey(toolStep({ input_connections: { b: [link], a: link } }));
-        expect(key).toBe(JSON.stringify(["a", "b"]));
+        expect(connectedInputsKey(toolStep({ input_connections: { b: [link], a: link } }))).toBe(
+            JSON.stringify(["a", "b"]),
+        );
         expect(connectedInputsKey(toolStep({ input_connections: { a: link, b: [], c: undefined } }))).toBe(
             JSON.stringify(["a"]),
         );

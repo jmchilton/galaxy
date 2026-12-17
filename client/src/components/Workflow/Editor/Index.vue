@@ -408,6 +408,7 @@ commentStore.$subscribe((_mutation, _state) => {
 
 async function resetStores({ keepUndoHistory = false } = {}) {
     hasChanges.value = false;
+    discardPendingFormData();
     connectionStore.$reset();
     stepStore.$reset();
     stateStore.$reset();
@@ -425,7 +426,12 @@ onUnmounted(async () => {
 });
 
 const stepActions = useStepActions(stepStore, undoRedoStore, stateStore, connectionStore);
-const { setFormData: onSetData } = useStepModuleBuilds(stepStore, stateStore, stepActions, loadingWorkflow);
+const { setFormData: onSetData, discardPendingFormData } = useStepModuleBuilds(
+    stepStore,
+    stateStore,
+    stepActions,
+    loadingWorkflow,
+);
 
 /** Workflow data object that is used for saving and creating workflows.
  * It is a computed property that returns an object with the current values of the workflow properties. */
@@ -1211,6 +1217,7 @@ async function insertStep(contentId: string, name: string, type: NewStep["type"]
         tool_state: response.tool_state,
         inputs: response.inputs,
         outputs: response.outputs,
+        outputs_depend_on_connections: response.outputs_depend_on_connections,
         config_form: response.config_form,
         // Use the resolved content_id and tool_version from the response which
         // references the latest tool version, rather than what comes from the GUID

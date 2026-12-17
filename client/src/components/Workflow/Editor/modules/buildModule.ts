@@ -20,16 +20,18 @@ export function formDataPayload(step: Step | undefined, formData: object): objec
 }
 
 /**
- * The build_module request that recomputes a tool step's outputs from its tool state, or undefined
- * if the step's tool isn't loaded (its tool form isn't available, e.g. the tool is missing).
+ * The build_module request that refreshes a tool step's outputs from its tool state, or undefined
+ * if its outputs don't depend on its connections or its tool isn't loaded (its tool form isn't
+ * available, e.g. the tool is missing).
  */
-export function stepStatePayload(step: Step): object | undefined {
+export function refreshOutputsPayload(step: Step): object | undefined {
     const toolForm = step.config_form;
-    if (step.type !== "tool" || !toolForm?.id) {
+    if (step.type !== "tool" || !step.outputs_depend_on_connections || !toolForm?.id) {
         return undefined;
     }
     return {
         type: "tool",
+        refresh_outputs: true,
         tool_id: toolForm.id,
         tool_uuid: toolForm.uuid,
         tool_version: toolForm.version,

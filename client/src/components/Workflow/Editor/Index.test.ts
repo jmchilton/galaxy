@@ -772,6 +772,7 @@ describe("Index", () => {
                     config_form: toolForm,
                     tool_state: { input_2: { __class__: "RuntimeValue" } },
                     outputs: unconnectedOutputs as never,
+                    outputs_depend_on_connections: true,
                 });
                 await nextTick();
                 mockGetModule.mockReset();
@@ -783,6 +784,34 @@ describe("Index", () => {
                 }));
                 return { wrapper, source, target };
             }
+
+            it("keeps the workflow output of an output a refresh hides", async () => {
+                vi.useFakeTimers();
+                try {
+                    const { source, target } = await mountConnectable();
+                    const connectionStore = useConnectionStore("workflow_id");
+                    connectionStore.addConnection(connection(target, source));
+                    await flushPromises();
+                    const workflowOutput = { output_name: "out_2", label: "labelled out_2" };
+                    stepStore.updateStep({ ...stepStore.getStep(target)!, workflow_outputs: [workflowOutput] });
+
+                    connectionStore.removeConnection(getConnectionId(connection(target, source)));
+                    await vi.advanceTimersByTimeAsync(1000);
+                    await flushPromises();
+                    expect(stepStore.getStep(target)?.outputs).toEqual(unconnectedOutputs);
+                    // other edits of the step keep it too
+                    stepStore.updateStepValue(target, "position", { left: 10, top: 10 });
+                    expect(stepStore.getStep(target)?.workflow_outputs).toEqual([workflowOutput]);
+
+                    connectionStore.addConnection(connection(target, source));
+                    await vi.advanceTimersByTimeAsync(1000);
+                    await flushPromises();
+                    expect(stepStore.getStep(target)?.outputs).toEqual(connectedOutputs);
+                    expect(stepStore.getStep(target)?.workflow_outputs).toEqual([workflowOutput]);
+                } finally {
+                    vi.useRealTimers();
+                }
+            });
 
             it("sends the step's connections with form edits", async () => {
                 const { wrapper, source, target } = await mountConnectable();
@@ -819,6 +848,7 @@ describe("Index", () => {
                     expect(mockGetModule).toHaveBeenCalledWith(
                         {
                             type: "tool",
+                            refresh_outputs: true,
                             tool_id: "cat1",
                             tool_uuid: undefined,
                             tool_version: "1.0",
@@ -871,15 +901,42 @@ describe("Index", () => {
                 }
             });
 
-            it("doesn't refresh a step whose tool isn't loaded", async () => {
+            it.each([
+                ["whose outputs don't depend on its connections", { outputs_depend_on_connections: false }],
+                ["whose tool isn't loaded", { config_form: undefined }],
+            ])("doesn't refresh a step %s", async (_description, partialStep) => {
                 const { source, target } = await mountConnectable();
-                stepStore.updateStep({ ...stepStore.getStep(target)!, config_form: undefined });
+                stepStore.updateStep({ ...stepStore.getStep(target)!, ...partialStep });
                 await nextTick();
 
                 useConnectionStore("workflow_id").addConnection(connection(target, source));
                 await flushPromises();
 
                 expect(mockGetModule).not.toHaveBeenCalled();
+            });
+
+            it("refreshes again if the step changes while its outputs are computed", async () => {
+                vi.useFakeTimers();
+                try {
+                    const { source, target } = await mountConnectable();
+                    let resolveFirst!: (data: object) => void;
+                    mockGetModule.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)));
+
+                    useConnectionStore("workflow_id").addConnection(connection(target, source));
+                    await flushPromises();
+                    expect(mockGetModule).toHaveBeenCalledTimes(1);
+                    // e.g. undo of a form edit, which restores the step outside the queue
+                    stepStore.updateStep({ ...stepStore.getStep(target)!, tool_state: { text: "undone" } });
+                    resolveFirst({ outputs: [{ name: "stale" }] });
+                    await vi.advanceTimersByTimeAsync(1000);
+                    await flushPromises();
+
+                    expect(mockGetModule).toHaveBeenCalledTimes(2);
+                    expect(mockGetModule.mock.lastCall?.[0]).toMatchObject({ tool_state: { text: "undone" } });
+                    expect(stepStore.getStep(target)?.outputs).toEqual(connectedOutputs);
+                } finally {
+                    vi.useRealTimers();
+                }
             });
         });
     });

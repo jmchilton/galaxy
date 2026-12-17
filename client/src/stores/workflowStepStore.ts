@@ -107,6 +107,8 @@ export interface NewStep {
     id?: number;
     errors?: string[] | null;
     input_connections: StepInputConnection;
+    /** Whether the step's outputs may depend on which of its inputs are connected (tool steps). */
+    outputs_depend_on_connections?: boolean;
     in?: StepInputDefaults;
     inputs: Array<InputTerminalSource>;
     label?: string | null;
@@ -283,12 +285,30 @@ export const useWorkflowStepStore = defineScopedStore("workflowStepStore", (work
     }
 
     function updateStep(step: Step) {
-        const workflow_outputs = step.workflow_outputs?.filter((workflowOutput) =>
-            step.outputs.find((output) => workflowOutput.output_name == output.name),
+        // Drop the workflow outputs of the outputs this update removes. Those of outputs the step
+        // already lacks stay, see setStepOutputs.
+        const previousOutputs = steps.value[step.id.toString()]?.outputs;
+        const hasOutput = (outputs: OutputTerminalSource[], name: string) =>
+            outputs.some((output) => output.name === name);
+        const workflow_outputs = step.workflow_outputs?.filter(
+            (workflowOutput) =>
+                hasOutput(step.outputs, workflowOutput.output_name) ||
+                (previousOutputs !== undefined && !hasOutput(previousOutputs, workflowOutput.output_name)),
         );
 
         steps.value[step.id.toString()] = Object.freeze({ ...step, workflow_outputs });
         stepExtraInputs.value[step.id] = findStepExtraInputs(step);
+    }
+
+    /**
+     * Sets the outputs of a step, keeping the workflow outputs of the outputs it no longer has, as
+     * their connections are kept: a refresh hides an output when the input its filter reads is
+     * disconnected, and brings it back when the input is connected again.
+     */
+    function setStepOutputs(stepId: number, outputs: Step["outputs"]) {
+        const step = steps.value[stepId.toString()];
+        assertDefined(step);
+        steps.value[stepId.toString()] = Object.freeze({ ...step, outputs });
     }
 
     function updateStepValue<K extends keyof Step>(stepId: number, key: K, value: Step[K]) {
@@ -432,6 +452,7 @@ export const useWorkflowStepStore = defineScopedStore("workflowStepStore", (work
         addStep,
         insertNewStep,
         updateStep,
+        setStepOutputs,
         updateStepValue,
         changeStepMapOver,
         resetStepInputMapOver,

@@ -330,14 +330,22 @@ const inputs = computed(() => {
     return [...stepInputs, ...invalidInputTerminalSource];
 });
 
+// Outputs the step lacks that connections or workflow outputs still refer to.
 const invalidOutputs = computed(() => {
+    const hasOutput = (name: string) => props.step.outputs.some((output) => output.name === name);
     const connections = connectionStore.getConnectionsForStep(props.id);
     const invalidConnections = connections.filter(
-        (connection) =>
-            connection.output.stepId == props.id &&
-            !props.step.outputs.find((output) => output.name === connection.output.name),
+        (connection) => connection.output.stepId == props.id && !hasOutput(connection.output.name),
     );
-    const invalidOutputNames = [...new Set(invalidConnections.map((connection) => connection.output.name))];
+    const invalidWorkflowOutputs = (props.step.workflow_outputs ?? []).filter(
+        (workflowOutput) => !hasOutput(workflowOutput.output_name),
+    );
+    const invalidOutputNames = [
+        ...new Set([
+            ...invalidConnections.map((connection) => connection.output.name),
+            ...invalidWorkflowOutputs.map((workflowOutput) => workflowOutput.output_name),
+        ]),
+    ];
     return invalidOutputNames.map((name) => {
         const invalidOutput: OutputTerminalSource = {
             name,

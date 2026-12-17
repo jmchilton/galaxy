@@ -4,7 +4,7 @@ import type { useStepActions } from "@/components/Workflow/Editor/Actions/stepAc
 import {
     connectedInputsKey,
     formDataPayload,
-    stepStatePayload,
+    refreshOutputsPayload,
 } from "@/components/Workflow/Editor/modules/buildModule";
 import { getModule } from "@/components/Workflow/Editor/modules/services";
 import type { WorkflowStateStore } from "@/stores/workflowEditorStateStore";
@@ -13,8 +13,8 @@ import { LastQueue } from "@/utils/lastQueue";
 
 /**
  * Rebuilds the modules of the editor's steps with build_module: from the tool form values the
- * user enters, and, for a tool step, from its tool state when its connections change, which only
- * refreshes its outputs.
+ * user enters, and, for a tool step whose outputs depend on its connections, from its tool state
+ * when its connections change, which only refreshes its outputs.
  *
  * Form edits and refreshes of a step share its queue, and each reads the step when it starts, so a
  * refresh that replaces a queued form edit applies that edit, and a refresh queued behind a form
@@ -27,13 +27,18 @@ export function useStepModuleBuilds(
     loadingWorkflow: Ref<boolean>,
 ) {
     const queue = new LastQueue();
-    /** Each step's latest tool form values, until a build_module request applies them. */
+    /** Each step's latest tool form values, until a build_module request takes them. */
     const pendingFormData = new Map<number, object>();
 
     /** Rebuilds a step's module from the tool form values `formData`. */
     function setFormData(stepId: number, formData: object) {
         pendingFormData.set(stepId, formData);
         return buildStepModule(stepId);
+    }
+
+    /** Forgets the form values not sent yet, e.g. when the editor loads another workflow. */
+    function discardPendingFormData() {
+        pendingFormData.clear();
     }
 
     function buildStepModule(stepId: number) {
@@ -51,6 +56,7 @@ export function useStepModuleBuilds(
                 content_id: data.content_id,
                 inputs: data.inputs,
                 outputs: data.outputs,
+                outputs_depend_on_connections: data.outputs_depend_on_connections,
                 config_form: data.config_form,
                 tool_state: data.tool_state,
                 tool_version: data.tool_version,
@@ -58,45 +64,60 @@ export function useStepModuleBuilds(
             });
             return;
         }
-        const payload = step && stepStatePayload(step);
+        const payload = step && refreshOutputsPayload(step);
         if (!payload) {
             return;
         }
         const data = await getModule(payload, stepId, stateStore.setLoadingState);
         const current = stepStore.getStep(stepId);
+        if (!current) {
+            return;
+        }
+        if (
+            JSON.stringify(current.tool_state) !== JSON.stringify(step.tool_state) ||
+            connectedInputsKey(current) !== connectedInputsKey(step)
+        ) {
+            // The step changed outside the queue (e.g. undo of a form edit) while its outputs were
+            // computed; refresh them again from what it is now.
+            buildStepModule(stepId).catch(() => undefined);
+            return;
+        }
         // The outputs follow from the step's state and connections, which undo-redo tracks. An output
-        // that goes away keeps its connections, which the editor shows as invalid.
-        if (current && JSON.stringify(current.outputs) !== JSON.stringify(data.outputs)) {
-            stepStore.updateStep({ ...current, outputs: data.outputs });
+        // that goes away keeps its connections and workflow outputs, which the editor shows as invalid.
+        if (JSON.stringify(current.outputs) !== JSON.stringify(data.outputs)) {
+            stepStore.setStepOutputs(stepId, data.outputs);
         }
     }
 
-    /** The connected inputs of each tool step, by step id. */
-    const toolStepConnectedInputs = computed(() => {
+    /**
+     * The connected inputs of each step whose outputs depend on its connections, by step id, as a
+     * string, so that only a change of them triggers the watcher below.
+     */
+    const refreshableStepsConnectedInputs = computed(() => {
         const connectedInputs: Record<string, string> = {};
         Object.values(stepStore.steps).forEach((step) => {
-            if (step.type === "tool") {
+            if (step.type === "tool" && step.outputs_depend_on_connections) {
                 connectedInputs[step.id] = connectedInputsKey(step);
             }
         });
-        return connectedInputs;
+        return JSON.stringify(connectedInputs);
     });
 
     // A tool step's outputs may depend on which of its inputs are connected (an output filter can
     // read an optional dataset input), so refresh them when a connection to the step is added or
     // removed, however that happens: by the user, by undo-redo or by removing another step.
-    watch(toolStepConnectedInputs, (current, previous) => {
+    watch(refreshableStepsConnectedInputs, (current, previous) => {
         if (loadingWorkflow.value) {
             return;
         }
-        Object.entries(current).forEach(([stepId, connectedInputs]) => {
-            const before = previous[stepId];
-            if (before !== undefined && before !== connectedInputs) {
+        const before: Record<string, string> = JSON.parse(previous);
+        Object.entries(JSON.parse(current) as Record<string, string>).forEach(([stepId, connectedInputs]) => {
+            if (before[stepId] !== undefined && before[stepId] !== connectedInputs) {
                 // A failed refresh shows on the step through its loading state.
                 buildStepModule(Number(stepId)).catch(() => undefined);
             }
         });
     });
 
-    return { setFormData };
+    return { setFormData, discardPendingFormData };
 }
