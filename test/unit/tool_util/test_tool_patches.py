@@ -12,9 +12,12 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from types import UnionType
 from typing import (
     Any,
     get_args,
+    get_origin,
+    Union,
 )
 
 import pytest
@@ -23,6 +26,7 @@ from Cheetah.Template import Template
 from lxml import etree
 from pydantic import (
     BaseModel,
+    TypeAdapter,
     ValidationError,
 )
 
@@ -2134,6 +2138,12 @@ def test_every_explicit_null_is_named() -> None:
         ),
         pytest.param(security_doc(QUOTE_LABEL, provenance={"authored_against": None}), [], id="provenance_contents"),
         pytest.param(security_doc(QUOTE_LABEL, fixes=[None, {"rule": None}]), [], id="fixes_contents"),
+        pytest.param(
+            security_doc(QUOTE_LABEL, provenance={"reviews": [None, {"by": None}], "notes": {"a": None}}),
+            [],
+            id="provenance_nested_contents",
+        ),
+        pytest.param(security_doc(QUOTE_LABEL, fixes={"rules": [None]}), [], id="fixes_nested_contents"),
     ],
 )
 def test_a_null_where_galaxy_reads_nothing_loads(doc: dict[str, Any], ignored: list[str]) -> None:
@@ -2141,21 +2151,31 @@ def test_a_null_where_galaxy_reads_nothing_loads(doc: dict[str, Any], ignored: l
     assert (patch.ignored, patch.dropped) == (ignored, [])
 
 
-def test_a_null_entry_of_a_metadata_list_is_left_out_like_any_wrongly_typed_entry() -> None:
-    patch = PatchFile.model_validate(security_doc(QUOTE_LABEL, upstream=[None, UPSTREAM]))
-    assert len(patch.upstream) == 1
-    assert patch.dropped == ["upstream[0] dropped (Input should be a valid dictionary or instance of UpstreamRef)"]
-
-
-def test_a_null_in_metadata_leaves_the_tool_unpatched(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    doc = with_value(ADVISORY_FILE, ("upstream", 0, "dropped"), None)
+@pytest.mark.parametrize(
+    "doc,shown",
+    [
+        pytest.param(
+            with_value(ADVISORY_FILE, ("upstream", 0, "dropped"), None),
+            "upstream.0.dropped\n  Input is null; leave the key out [type=null_value, input_value=None,",
+            id="key",
+        ),
+        pytest.param(
+            security_doc(QUOTE_LABEL, upstream=[UPSTREAM, None]),
+            "upstream.1\n  Input is null; leave the entry out [type=null_value, input_value=None,",
+            id="entry",
+        ),
+    ],
+)
+def test_a_null_in_metadata_leaves_the_tool_unpatched(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, doc: dict[str, Any], shown: str
+) -> None:
     with caplog.at_level(logging.ERROR, logger="galaxy.tool_util.patches"):
         db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
         probe = write_tool(tmp_path / "tools" / "probe.xml")
         assert db.apply_patches(probe) is probe
     (error,) = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
     assert error.startswith(f"tool patches: test-patches: patches/{LOCAL_PROBE} is invalid, skipped: ")
-    assert "upstream.0.dropped\n  Input is null; leave the key out [type=null_value, input_value=None," in error
+    assert shown in error
 
 
 # A code's url is null when it has no link: the one null Galaxy reads.
@@ -2164,6 +2184,252 @@ def test_a_code_without_a_url_says_so_with_null() -> None:
     codes = CodesFile.model_validate({"format_version": 1, "codes": {"partial_fix": entry}})
     assert codes.codes["partial_fix"].url is None
     assert (codes.ignored, codes.dropped) == ([], [])
+
+
+CODE_ENTRY = {"level": "info", "message": "m", "url": None, "actions": ["info"]}
+
+
+NOT_AN_ACTION = "Input should be 'upgrade', 'update_revision', 'info' or 'enable_policy'"
+
+
+# A wrongly typed entry of a metadata list or of codes.yml's codes is left out, and the rest of the file loads.
+@pytest.mark.parametrize(
+    "doc,dropped",
+    [
+        pytest.param(
+            security_doc(QUOTE_LABEL, upstream=[UPSTREAM, 5]),
+            ["upstream[1] dropped (Input should be a valid dictionary or instance of UpstreamRef)"],
+            id="upstream",
+        ),
+        pytest.param(
+            compat_doc(QUOTE_LABEL, galaxy_change=["galaxyproject/galaxy", *GALAXY_CHANGE]),
+            ["galaxy_change[0] dropped (Input should be a valid dictionary or instance of GalaxyChange)"],
+            id="galaxy_change",
+        ),
+    ],
+)
+def test_a_wrongly_typed_entry_of_a_metadata_list_is_left_out(doc: dict[str, Any], dropped: list[str]) -> None:
+    patch = PatchFile.model_validate(doc)
+    assert patch.dropped == dropped
+    assert len(patch.upstream) + len(patch.galaxy_change or []) == 1
+
+
+@pytest.mark.parametrize(
+    "entry,dropped",
+    [
+        pytest.param(
+            5, "codes.broken dropped (Input should be a valid dictionary or instance of CodeEntry)", id="code"
+        ),
+        pytest.param(
+            {**CODE_ENTRY, "actions": ["info", 5]},
+            "codes.broken dropped (actions[1]: Input should be 'upgrade', 'update_revision', 'info' or 'enable_policy')",
+            id="action",
+        ),
+        # an action is named at its index as written, values read twice or not
+        pytest.param(
+            {**CODE_ENTRY, "actions": ["zzz", "info", 5]},
+            f"codes.broken dropped (actions[2]: {NOT_AN_ACTION})",
+            id="action_after_a_value_read_twice",
+        ),
+        pytest.param(
+            {**CODE_ENTRY, "actions": [5, "info", "info", 6]},
+            f"codes.broken dropped (actions[0]: {NOT_AN_ACTION}; actions[3]: {NOT_AN_ACTION})",
+            id="actions_around_a_value_written_twice",
+        ),
+    ],
+)
+def test_a_wrongly_typed_code_is_left_out(entry: Any, dropped: str) -> None:
+    codes = CodesFile.model_validate({"format_version": 1, "codes": {"broken": entry, "partial_fix": CODE_ENTRY}})
+    assert list(codes.codes) == ["partial_fix"]
+    assert codes.dropped == [dropped]
+
+
+# A code lists each action once, in the order first written, unknown values counting as what they read as.
+@pytest.mark.parametrize(
+    "actions,read",
+    [
+        pytest.param(["info"], ["info"], id="single"),
+        pytest.param(["info", "upgrade", "info"], ["info", "upgrade"], id="repeated"),
+        pytest.param(["escalate", "upgrade", "notify", "info"], ["info", "upgrade"], id="unknown_values_read_alike"),
+        pytest.param(
+            ["upgrade", "update_revision", "upgrade", "enable_policy", "update_revision"],
+            ["upgrade", "update_revision", "enable_policy"],
+            id="several_repeated",
+        ),
+    ],
+)
+def test_a_code_lists_each_action_once_in_the_order_written(actions: list[str], read: list[str]) -> None:
+    codes = CodesFile.model_validate(
+        {"format_version": 1, "codes": {"partial_fix": {**CODE_ENTRY, "actions": actions}}}
+    )
+    assert codes.codes["partial_fix"].actions == read
+    assert codes.dropped == []
+
+
+@pytest.mark.parametrize(
+    "doc,loc",
+    [
+        pytest.param({**security_doc(QUOTE_LABEL), "ops": [QUOTE_LABEL, QUOTE_LABEL, None]}, ("ops", 2), id="ops"),
+        pytest.param(security_doc(QUOTE_LABEL, checks=[None, *CHECKS]), ("checks", 0), id="checks"),
+    ],
+)
+def test_a_null_op_or_check_rejects_the_file(doc: dict[str, Any], loc: Loc) -> None:
+    with pytest.raises(ValidationError) as e:
+        PatchFile.model_validate(doc)
+    assert error_locs(e.value) == [loc]
+
+
+# An empty file is null as a whole: a value of the wrong type.
+@pytest.mark.parametrize("model", [PatchFile, CodesFile])
+def test_an_empty_file_is_refused_as_not_a_mapping(model: Any) -> None:
+    with pytest.raises(ValidationError) as e:
+        model.model_validate(None)
+    assert [(x["loc"], x["type"]) for x in e.value.errors()] == [((), "model_type")]
+
+
+NULL_ENTRY = "Input is null; leave the entry out"
+
+
+def codes_file(codes: dict[str, Any]) -> dict[str, Any]:
+    return {"format_version": 1, "codes": codes}
+
+
+# A null entry of a list or of codes.yml's codes makes the file invalid where it is, metadata and strict lists alike;
+# it isn't left out like a wrongly typed entry.
+@pytest.mark.parametrize(
+    "model,doc,loc",
+    [
+        pytest.param(PatchFile, security_doc(QUOTE_LABEL, upstream=[UPSTREAM, None]), ("upstream", 1), id="upstream"),
+        pytest.param(PatchFile, security_doc(QUOTE_LABEL, upstream=[None]), ("upstream", 0), id="upstream_only_entry"),
+        pytest.param(
+            PatchFile,
+            compat_doc(QUOTE_LABEL, galaxy_change=[None, *GALAXY_CHANGE]),
+            ("galaxy_change", 0),
+            id="galaxy_change",
+        ),
+        pytest.param(
+            PatchFile,
+            compat_doc(QUOTE_LABEL, galaxy_change=[None]),
+            ("galaxy_change", 0),
+            id="galaxy_change_only_entry",
+        ),
+        pytest.param(PatchFile, {**security_doc(QUOTE_LABEL), "ops": [QUOTE_LABEL, None]}, ("ops", 1), id="ops"),
+        pytest.param(PatchFile, security_doc(QUOTE_LABEL, checks=[None, *CHECKS]), ("checks", 0), id="checks"),
+        pytest.param(CodesFile, codes_file({"partial_fix": CODE_ENTRY, "other": None}), ("codes", "other"), id="codes"),
+        pytest.param(
+            CodesFile,
+            codes_file({"partial_fix": {**CODE_ENTRY, "actions": ["upgrade", None]}}),
+            ("codes", "partial_fix", "actions", 1),
+            id="code_actions",
+        ),
+        # unknown actions still read as their fallback, and a value read twice keeps its place, so the null keeps
+        # its index
+        pytest.param(
+            CodesFile,
+            codes_file({"partial_fix": {**CODE_ENTRY, "actions": ["escalate", "notify", None]}}),
+            ("codes", "partial_fix", "actions", 2),
+            id="code_actions_after_unknown_values",
+        ),
+        pytest.param(
+            CodesFile,
+            codes_file({"partial_fix": {**CODE_ENTRY, "actions": ["info", "info", None]}}),
+            ("codes", "partial_fix", "actions", 2),
+            id="code_actions_after_a_value_written_twice",
+        ),
+    ],
+)
+def test_a_null_entry_rejects_the_file_where_it_is(model: Any, doc: dict[str, Any], loc: Loc) -> None:
+    with pytest.raises(ValidationError) as e:
+        model.model_validate(doc)
+    assert [(x["loc"], x["type"], x["msg"]) for x in e.value.errors()] == [(loc, "null_value", NULL_ENTRY)]
+
+
+def test_every_null_entry_and_key_is_named() -> None:
+    doc = security_doc(
+        upstream=[None, {**UPSTREAM, "subset": None}, None],
+        galaxy_change=[None],
+        ops=[{**QUOTE_LABEL, "kind": None}, None],
+        advisory={**ADVISORY, "kind": None},
+    )
+    with pytest.raises(ValidationError) as e:
+        PatchFile.model_validate(doc)
+    assert [(x["loc"], x["msg"]) for x in e.value.errors()] == [
+        (("upstream", 0), NULL_ENTRY),
+        (("upstream", 1, "subset"), "Input is null; leave the key out"),
+        (("upstream", 2), NULL_ENTRY),
+        (("galaxy_change", 0), NULL_ENTRY),
+        (("ops", 0, "kind"), "Input is null; leave the key out"),
+        (("ops", 1), NULL_ENTRY),
+        (("advisory", "kind"), "Input is null; leave the key out"),
+    ]
+
+
+def test_every_null_code_and_action_is_named() -> None:
+    codes = codes_file({"a": None, "partial_fix": {**CODE_ENTRY, "actions": [None, "info", None]}, "b": None})
+    with pytest.raises(ValidationError) as e:
+        CodesFile.model_validate(codes)
+    assert error_locs(e.value) == [
+        ("codes", "a"),
+        ("codes", "partial_fix", "actions", 0),
+        ("codes", "partial_fix", "actions", 2),
+        ("codes", "b"),
+    ]
+
+
+# A null action and a wrongly typed one after a value read twice are both named at their indexes as written.
+def test_a_null_and_a_wrongly_typed_action_are_named_where_they_are() -> None:
+    codes = codes_file({"partial_fix": {**CODE_ENTRY, "actions": ["zzz", "info", 5, None]}})
+    with pytest.raises(ValidationError) as e:
+        CodesFile.model_validate(codes)
+    assert [(x["loc"], x["type"]) for x in e.value.errors()] == [
+        (("codes", "partial_fix", "actions", 2), "literal_error"),
+        (("codes", "partial_fix", "actions", 3), "null_value"),
+    ]
+
+
+# Metadata that would be left out on its own doesn't hide a null entry: the file is invalid and names both.
+def test_a_null_entry_beside_a_wrongly_typed_entry_rejects_the_file() -> None:
+    with pytest.raises(ValidationError) as e:
+        PatchFile.model_validate(security_doc(QUOTE_LABEL, upstream=[5], galaxy_change=[None]))
+    assert [(x["loc"], x["type"]) for x in e.value.errors()] == [
+        (("upstream", 0), "model_type"),
+        (("galaxy_change", 0), "null_value"),
+    ]
+
+
+def entry_fields(model: Any) -> dict[str, Any]:
+    """``model``'s list and mapping fields whose entries are validated (not ``Any``, as provenance's): each name and
+    its list or mapping type."""
+    found = {}
+    for name, field in model.model_fields.items():
+        annotation = field.annotation
+        if get_origin(annotation) in (Union, UnionType):
+            (annotation,) = [a for a in get_args(annotation) if a is not type(None)]
+        if get_origin(annotation) in (list, dict) and get_args(annotation)[-1] is not Any:
+            found[name] = annotation
+    return found
+
+
+def format_models(model: Any = FormatModel) -> list[Any]:
+    return [model, *(m for sub in model.__subclasses__() for m in format_models(sub))]
+
+
+# Every list and entry mapping of the format models refuses a null entry, so a new one can't leave it out.
+def test_every_list_and_mapping_of_the_format_models_refuses_a_null_entry() -> None:
+    fields = {(m.__name__, name): t for m in format_models() for name, t in entry_fields(m).items()}
+    assert sorted(fields) == [
+        ("CodeEntry", "actions"),
+        ("CodesFile", "codes"),
+        ("PatchFile", "checks"),
+        ("PatchFile", "galaxy_change"),
+        ("PatchFile", "ops"),
+        ("PatchFile", "upstream"),
+    ]
+    for annotation in fields.values():
+        null_entry, loc = ([None], 0) if get_origin(annotation) is list else ({"k": None}, "k")
+        with pytest.raises(ValidationError) as e:
+            TypeAdapter(annotation).validate_python(null_entry)
+        assert [(x["loc"], x["type"], x["msg"]) for x in e.value.errors()] == [((loc,), "null_value", NULL_ENTRY)]
 
 
 # --- engine ---
@@ -2677,6 +2943,7 @@ MIXED_WITHOUT_SECURITY_OPS = compat_doc(
         pytest.param({**compat_doc(QUOTE_LABEL), "checks": CHECKS}, False, id="compat"),
         pytest.param({**MIXED_WITHOUT_SECURITY_OPS, "checks": CHECKS}, False, id="mixed_without_security_op"),
         pytest.param({**security_doc(QUOTE_LABEL), "checks": [*CHECKS, {"absent": {}}]}, False, id="invalid_check"),
+        pytest.param({**security_doc(QUOTE_LABEL), "checks": [*CHECKS, None]}, False, id="null_check"),
         pytest.param({**security_doc(QUOTE_LABEL), "checks": []}, False, id="empty_checks"),
         pytest.param(security_doc(QUOTE_LABEL), False, id="no_checks"),
         pytest.param(["not", "a", "mapping"], False, id="not_a_mapping"),
@@ -4420,6 +4687,13 @@ def test_codes_file_with_a_wrongly_typed_entry_leaves_out_only_that_entry(
         pytest.param(yaml.safe_dump({"format_version": True, "codes": CODES}), id="format_version_true"),
         pytest.param(yaml.safe_dump({"format_version": 1.0, "codes": CODES}), id="format_version_float"),
         pytest.param("format_version: 1\ncodes:\n  ? [partial_fix]\n  : {}\n", id="unhashable_key"),
+        pytest.param(yaml.safe_dump({"format_version": 1, "codes": {**CODES, "other": None}}), id="null_code"),
+        pytest.param(
+            yaml.safe_dump(
+                {"format_version": 1, "codes": {"partial_fix": {**CODES["partial_fix"], "actions": [None]}}}
+            ),
+            id="null_action",
+        ),
     ],
 )
 def test_unusable_codes_file_reads_as_absent(tmp_path: Path, content: str, caplog: pytest.LogCaptureFixture) -> None:
