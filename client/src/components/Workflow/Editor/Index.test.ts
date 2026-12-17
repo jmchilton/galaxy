@@ -25,6 +25,7 @@ import { getConnectionId, useConnectionStore } from "@/stores/workflowConnection
 import { useWorkflowStateStore } from "@/stores/workflowEditorStateStore";
 import { useWorkflowStepStore } from "@/stores/workflowStepStore";
 
+import { DuplicateSelectionAction } from "./Actions/workflowActions";
 import { getModule, getVersions, saveWorkflow } from "./modules/services";
 import { getFilledDefaults, getStateUpgradeMessages } from "./modules/utilities";
 
@@ -778,7 +779,9 @@ describe("Index", () => {
                 mockGetModule.mockReset();
                 mockGetModule.mockImplementation(async (requestData) => ({
                     ...moduleData({}),
-                    outputs: Object.keys(requestData.input_connections ?? {}).length
+                    outputs: Object.values(requestData.input_connections ?? {}).some((links) =>
+                        Array.isArray(links) ? links.length : links,
+                    )
                         ? connectedOutputs
                         : unconnectedOutputs,
                 }));
@@ -811,6 +814,47 @@ describe("Index", () => {
                 } finally {
                     vi.useRealTimers();
                 }
+            });
+
+            it("refreshes the outputs of a duplicated step, which loses links from outside the selection", async () => {
+                const { source, target } = await mountConnectable();
+                useConnectionStore("workflow_id").addConnection(connection(target, source));
+                await flushPromises();
+                expect(stepStore.getStep(target)?.outputs).toEqual(connectedOutputs);
+                mockGetModule.mockClear();
+
+                stateStore.setStepMultiSelected(target, true);
+                useUndoRedoStore("workflow_id").applyAction(new DuplicateSelectionAction("workflow_id"));
+                await flushPromises();
+
+                const copy = Object.values(stepStore.steps).find((step) => ![source, target].includes(step.id))!;
+                expect(copy.input_connections.input_2 ?? []).toEqual([]);
+                expect(mockGetModule).toHaveBeenCalledTimes(1);
+                expect(mockGetModule.mock.lastCall?.[0]).toMatchObject({
+                    refresh_outputs: true,
+                    input_connections: copy.input_connections,
+                });
+                expect(mockGetModule.mock.lastCall?.[1]).toBe(copy.id);
+                expect(stepStore.getStep(copy.id)?.outputs).toEqual(unconnectedOutputs);
+                expect(stepStore.getStep(target)?.outputs).toEqual(connectedOutputs);
+            });
+
+            it("doesn't refresh a step inserted from the tool panel, whose module has no connections", async () => {
+                const { wrapper } = await mountConnectable();
+                mockGetModule.mockResolvedValue({
+                    ...moduleData({}),
+                    outputs: unconnectedOutputs,
+                    outputs_depend_on_connections: true,
+                });
+
+                wrapper.findComponent(WorkflowGraph).vm.$emit("onCreate", "cat1", "cat1");
+                await flushPromises();
+
+                expect(mockGetModule).toHaveBeenCalledTimes(1);
+                expect(mockGetModule.mock.lastCall?.[0]).toMatchObject({ input_connections: {} });
+                expect(mockGetModule.mock.lastCall?.[0]).not.toHaveProperty("refresh_outputs");
+                const inserted = Object.values(stepStore.steps).find((step) => step.name === "cat1")!;
+                expect(inserted.outputs_depend_on_connections).toBe(true);
             });
 
             it("sends the step's connections with form edits", async () => {

@@ -609,15 +609,15 @@ class WorkflowsAPIController(
         return step_dict
 
     def _refresh_tool_step_outputs(self, trans: GalaxyWebTransaction, payload: dict[str, Any]) -> dict[str, Any]:
-        """Recompute the outputs of a tool step from its tool state, connections and step defaults.
+        """Answer a ``refresh_outputs`` request: recompute a tool step's outputs and return ``{"outputs": [...]}`` only.
 
         The editor asks for this when the inputs connected to a step whose outputs depend on its
-        connections change. ``tool_state`` is the step's tool state, not tool form values, and is
-        recovered as saving the step recovers it.
+        connections change. The payload names the tool (``tool_id``, ``tool_uuid``, ``tool_version``)
+        and carries the step's ``tool_state``, which is its tool state, not tool form values, and is
+        recovered as saving the step recovers it, its ``input_connections`` and its ``in`` defaults.
         """
         module = module_factory.from_dict(trans, payload, from_tool_form=True)
-        if not isinstance(module, ToolModule):
-            raise exceptions.RequestParameterInvalidException("Only tool steps can refresh their outputs.")
+        assert isinstance(module, ToolModule)
         module.check_and_update_state()
         module.add_step_defaults_given_at_runtime(payload.get("in"))
         return {"outputs": module.get_all_outputs()}

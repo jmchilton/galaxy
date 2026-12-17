@@ -90,14 +90,14 @@ export function useStepModuleBuilds(
     }
 
     /**
-     * The connected inputs of each step whose outputs depend on its connections, by step id, as a
-     * string, so that only a change of them triggers the watcher below.
+     * The connected inputs of each tool step whose outputs depend on its connections, by step id, as
+     * a string, so that only a change of them triggers the watcher below. Other tool steps map to null.
      */
     const refreshableStepsConnectedInputs = computed(() => {
-        const connectedInputs: Record<string, string> = {};
+        const connectedInputs: Record<string, string | null> = {};
         Object.values(stepStore.steps).forEach((step) => {
-            if (step.type === "tool" && step.outputs_depend_on_connections) {
-                connectedInputs[step.id] = connectedInputsKey(step);
+            if (step.type === "tool") {
+                connectedInputs[step.id] = step.outputs_depend_on_connections ? connectedInputsKey(step) : null;
             }
         });
         return JSON.stringify(connectedInputs);
@@ -105,14 +105,21 @@ export function useStepModuleBuilds(
 
     // A tool step's outputs may depend on which of its inputs are connected (an output filter can
     // read an optional dataset input), so refresh them when a connection to the step is added or
-    // removed, however that happens: by the user, by undo-redo or by removing another step.
+    // removed, however that happens: by the user, by undo-redo or by removing another step. Also
+    // refresh steps added with such outputs, e.g. by duplicating a selection, which drops the links
+    // to steps outside it but keeps the outputs computed with them. A step inserted from the tool
+    // panel is added before its module says whether its outputs depend on its connections, and the
+    // module computes them without connections.
     watch(refreshableStepsConnectedInputs, (current, previous) => {
         if (loadingWorkflow.value) {
             return;
         }
-        const before: Record<string, string> = JSON.parse(previous);
-        Object.entries(JSON.parse(current) as Record<string, string>).forEach(([stepId, connectedInputs]) => {
-            if (before[stepId] !== undefined && before[stepId] !== connectedInputs) {
+        const before: Record<string, string | null> = JSON.parse(previous);
+        Object.entries(JSON.parse(current) as Record<string, string | null>).forEach(([stepId, connectedInputs]) => {
+            // A step not in `before` is new; one that was null there just learnt its outputs depend
+            // on its connections, from a module computed with them.
+            const changed = before[stepId] !== null && before[stepId] !== connectedInputs;
+            if (connectedInputs !== null && changed) {
                 // A failed refresh shows on the step through its loading state.
                 buildStepModule(Number(stepId)).catch(() => undefined);
             }
