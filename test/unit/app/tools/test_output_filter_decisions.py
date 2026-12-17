@@ -133,6 +133,33 @@ class TestOutputFilterDecisions(TestCase, tools_support.UsesTools):
         assert self._decide("cond['mode'] == 'a'", {"cond|mode"}) is RUNTIME
         assert self._decide("cond['a_value'] == 'x'", {"cond|mode"}) is RUNTIME
 
+    @pytest.mark.parametrize(
+        "filter_text",
+        [
+            "'b_value' in cond and cond['b_value'] == 'y'",
+            "len(cond) > 2",
+            "list(cond.values()) == []",
+            "'a_value' not in cond",
+            "bool(cond)",
+        ],
+    )
+    def test_conditional_with_unknown_selector_cannot_be_inspected(self, filter_text):
+        assert self._decide(filter_text, {"cond|mode"}) is RUNTIME
+
+    @pytest.mark.parametrize(
+        "filter_text",
+        [
+            "list(rep[1].values())[0] is not None",
+            "dict(rep[1].items())['item'] == 'other'",
+            "rep[1].copy().get('item') == 'other'",
+        ],
+    )
+    def test_unknown_value_is_not_exposed_through_values(self, filter_text):
+        assert self._decide(filter_text, {"rep_1|item"}) is RUNTIME
+
+    def test_keys_of_a_state_with_unknown_values_are_known(self):
+        assert self._decide("'item' in rep[1] and len(rep[1]) == 1", {"rep_1|item"}) is KEEP
+
     def test_any_dropping_filter_drops(self):
         assert self._decide("flag", {"flag"}, extra_filter="sel == 'yes'") is DROP
         assert self._decide("sel == 'yes'", {"flag"}, extra_filter="flag") is DROP

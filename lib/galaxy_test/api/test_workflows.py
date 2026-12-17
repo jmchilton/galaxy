@@ -3092,8 +3092,8 @@ steps:
 """)
         downloaded_workflow = self._download_workflow(workflow_id, style="editor")
         producer = next(step for step in downloaded_workflow["steps"].values() if step["label"] == "producer")
-        # repeat_cond_output's filter reads the connected selector, which is compared as its stored case, b.
-        assert [output["name"] for output in producer["outputs"]] == []
+        # repeat_cond_output's filter reads the connected selector, so it depends on runtime.
+        assert [output["name"] for output in producer["outputs"]] == ["repeat_cond_output"]
 
     @skip_without_tool("output_filter_exception_1")
     def test_export_editor_filtered_outputs_exception_handling(self):
@@ -11149,8 +11149,6 @@ steps:
         )
         return self.workflow_populator.get_invocation(summary.invocation_id, step_details=True)
 
-    @skip_without_tool("output_filter_with_input")
-    @skip_without_tool("param_value_from_file")
     def _assert_out_1_extensions(self, history_id: str, invocation: dict, extensions: list[str]):
         assert invocation["state"] in ("scheduled", "completed"), invocation
         assert not invocation["messages"], invocation["messages"]
@@ -11218,8 +11216,8 @@ steps:
             assert len(tool_step["jobs"]) == 2, tool_step
             assert "out_tabular" in tool_step["output_collections"], tool_step
             out_tabular_id = tool_step["output_collections"]["out_tabular"]["id"]
-            # Both jobs end in error: the step also keeps the collection of out_txt, which the jobs
-            # filter out, and metadata setup fails on its empty elements. So the history is not ok.
+            # The filters read the mapped-over input, so the step also keeps the collection of out_txt,
+            # whose elements the jobs fill with nulls.
             out_tabular = self.dataset_populator.get_history_collection_details(
                 history_id, content_id=out_tabular_id, assert_ok=False
             )
