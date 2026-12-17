@@ -580,13 +580,12 @@ class WorkflowsAPIController(
         if not from_tool_form and "tool_state" not in payload and "inputs" in payload:
             # tool state not sent, use the manually constructed inputs
             payload["tool_state"] = payload["inputs"]
-        # The editor refreshes a tool step's outputs from the step's tool state, without form values,
-        # when the step's connections change. Its tool state is then recovered as saving recovers it.
-        from_step_state = module_type == "tool" and "inputs" not in payload and bool(payload.get("tool_state"))
+        if module_type == "tool" and payload.get("refresh_outputs"):
+            return self._refresh_tool_step_outputs(trans, payload)
         module = module_factory.from_dict(trans, payload, from_tool_form=from_tool_form)
         module_state: dict[str, Any] = {}
         errors: ParameterValidationErrorsT = {}
-        if from_tool_form and not from_step_state:
+        if from_tool_form:
             module_state = module.populate_state_from_tool_form(inputs, errors)
             module.check_and_update_state()
         else:
@@ -603,9 +602,25 @@ class WorkflowsAPIController(
             # Report step-level errors (e.g. inverted input bounds) as soon as they are entered, not only on reload.
             "errors": errors or module.get_errors() or None,
         }
+        if isinstance(module, ToolModule):
+            step_dict["outputs_depend_on_connections"] = module.outputs_depend_on_connections()
         if module_type == "tool":
             step_dict["tool_version"] = module.get_version()
         return step_dict
+
+    def _refresh_tool_step_outputs(self, trans: GalaxyWebTransaction, payload: dict[str, Any]) -> dict[str, Any]:
+        """Recompute the outputs of a tool step from its tool state, connections and step defaults.
+
+        The editor asks for this when the inputs connected to a step whose outputs depend on its
+        connections change. ``tool_state`` is the step's tool state, not tool form values, and is
+        recovered as saving the step recovers it.
+        """
+        module = module_factory.from_dict(trans, payload, from_tool_form=True)
+        if not isinstance(module, ToolModule):
+            raise exceptions.RequestParameterInvalidException("Only tool steps can refresh their outputs.")
+        module.check_and_update_state()
+        module.add_step_defaults_given_at_runtime(payload.get("in"))
+        return {"outputs": module.get_all_outputs()}
 
     @expose_api_anonymous
     def get_tool_predictions(self, trans: ProvidesHistoryContext, payload, **kwd):

@@ -3436,6 +3436,14 @@ class ToolModule(WorkflowModule):
         ):
             form_default.parent[form_default.param.name] = form_default.value
 
+    def outputs_depend_on_connections(self) -> bool:
+        """Whether the step's outputs may depend on which of its inputs are connected.
+
+        An output filter can read a dataset input, which has a dataset only if it is connected. Any
+        output with filters counts.
+        """
+        return bool(self.tool) and any(output.filters for output in self.tool.outputs.values())
+
     def add_step_defaults_given_at_runtime(self, step_in: dict[str, Any] | None) -> None:
         """Count the inputs with a step default in ``step_in`` (a step's ``in`` block) as given at runtime.
 

@@ -3648,8 +3648,11 @@ class WorkflowPopulator(GalaxyInteractorHttpMixin, BaseWorkflowPopulator):
         assert upload_response.status_code == 200, upload_response.text
         return upload_response.json()
 
-    def build_module(self, step_type: str, content_id: str | None = None, inputs: dict[str, Any] | None = None):
-        payload = {"inputs": inputs or {}, "type": step_type, "content_id": content_id}
+    def build_module(
+        self, step_type: str, content_id: str | None = None, inputs: dict[str, Any] | None = None, **extra: Any
+    ):
+        """POST to workflows/build_module; ``extra`` adds to the payload (e.g. ``input_connections``)."""
+        payload = {"inputs": inputs or {}, "type": step_type, "content_id": content_id, **extra}
         response = self._post("workflows/build_module", data=payload, json=True)
         assert response.status_code == 200, response
         return response.json()

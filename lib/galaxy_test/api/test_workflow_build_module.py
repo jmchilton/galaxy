@@ -90,7 +90,7 @@ class TestBuildWorkflowModule(ApiTestCase):
         ]
         for input_connections, expected in cases:
             extra = {} if input_connections is None else {"input_connections": input_connections}
-            module = self._build_tool_module("output_filter_with_input_optional", inputs={}, **extra)
+            module = self._build_tool_module("output_filter_with_input_optional", **extra)
             assert _output_names(module) == expected, input_connections
 
     @skip_without_tool("output_filter_with_input_optional")
@@ -131,15 +131,67 @@ class TestBuildWorkflowModule(ApiTestCase):
             "output_filter_with_input", inputs={"produce_out_1": "true", "filter_text_1": "foo"}
         )
         assert _output_names(module) == ["out_1", "out_2", "out_3"]
-        refreshed = self._build_tool_module(
-            "output_filter_with_input",
-            tool_state=module["tool_state"],
-            input_connections={"input_1": [{"id": 0, "output_name": "output"}]},
+        assert module["outputs_depend_on_connections"] is True
+        refreshed = self._refresh_outputs(
+            "output_filter_with_input", module["tool_state"], {"input_1": [{"id": 0, "output_name": "output"}]}
         )
+        assert list(refreshed) == ["outputs"]
         assert _output_names(refreshed) == ["out_1", "out_2", "out_3"]
 
-    def _build_tool_module(self, tool_id: str, **payload):
-        response = self._post("workflows/build_module", data={"type": "tool", "tool_id": tool_id, **payload}, json=True)
+    @skip_without_tool("output_filter_with_input")
+    def test_build_module_refreshes_outputs_from_partial_step_tool_state(self):
+        # A state missing parameters is filled with their defaults.
+        refreshed = self._refresh_outputs("output_filter_with_input", {"produce_out_1": "true"}, {})
+        assert _output_names(refreshed) == ["out_1", "out_3"]
+
+    @skip_without_tool("output_filter_with_input_optional")
+    @skip_without_tool("output_filter_with_input")
+    def test_build_module_refreshes_outputs_of_loaded_editor_step(self):
+        workflow_id = self.workflow_populator.upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1: data
+steps:
+  filtered:
+    tool_id: output_filter_with_input
+    in:
+      input_1: input1
+    tool_state:
+      produce_out_1: true
+      filter_text_1: foo
+  optional:
+    tool_id: output_filter_with_input_optional
+    in:
+      input_1: input1
+      input_2: input1
+""")
+        editor_workflow = self.workflow_populator.download_workflow(workflow_id, style="editor")
+        steps = {step["label"]: step for step in editor_workflow["steps"].values() if step["type"] == "tool"}
+        filtered, optional = steps["filtered"], steps["optional"]
+        assert filtered["outputs_depend_on_connections"] is True
+        # The editor's tool state, as loaded, encodes each value as JSON.
+        assert isinstance(filtered["tool_state"]["produce_out_1"], str)
+        refreshed = self._refresh_outputs(
+            "output_filter_with_input", filtered["tool_state"], filtered["input_connections"]
+        )
+        assert _output_names(refreshed) == ["out_1", "out_2", "out_3"]
+        assert _output_names(optional) == ["out_1", "out_2"]
+        connections = {"input_1": optional["input_connections"]["input_1"]}
+        refreshed = self._refresh_outputs("output_filter_with_input_optional", optional["tool_state"], connections)
+        assert _output_names(refreshed) == ["out_1"]
+
+    @skip_without_tool("cat1")
+    def test_build_module_says_outputs_without_filters_do_not_depend_on_connections(self):
+        module = self._build_tool_module("cat1")
+        assert module["outputs_depend_on_connections"] is False
+
+    def _build_tool_module(self, tool_id: str, inputs=None, **extra):
+        return self.workflow_populator.build_module(step_type="tool", content_id=tool_id, inputs=inputs, **extra)
+
+    def _refresh_outputs(self, tool_id: str, tool_state, input_connections):
+        payload = {"type": "tool", "tool_id": tool_id, "refresh_outputs": True}
+        payload.update(tool_state=tool_state, input_connections=input_connections)
+        response = self._post("workflows/build_module", data=payload, json=True)
         self._assert_status_code_is(response, 200)
         return response.json()
 

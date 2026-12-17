@@ -1806,6 +1806,8 @@ class WorkflowContentsManager(UsesAnnotations):
             }
             if step_defaults := step.input_defaults_dict():
                 step_dict["in"] = step_defaults
+            if isinstance(module, ToolModule):
+                step_dict["outputs_depend_on_connections"] = module.outputs_depend_on_connections()
             if tooltip:
                 step_dict["tooltip"] = module.get_tooltip(static_path="/static")
             # Connections
