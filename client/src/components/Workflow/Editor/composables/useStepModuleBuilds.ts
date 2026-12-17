@@ -66,21 +66,30 @@ export function useStepModuleBuilds(
     async function rebuildStepModule(stepId: number) {
         const formData = pendingFormData.get(stepId);
         pendingFormData.delete(stepId);
-        const step = stepStore.getStep(stepId);
         if (formData) {
-            const data = await getModule(formDataPayload(step, formData), stepId, stateStore.setLoadingState);
-            stepActions.updateStep(stepId, {
-                content_id: data.content_id,
-                inputs: data.inputs,
-                outputs: data.outputs,
-                outputs_depend_on_connections: data.outputs_depend_on_connections,
-                config_form: data.config_form,
-                tool_state: data.tool_state,
-                tool_version: data.tool_version,
-                errors: data.errors,
-            });
-            return;
+            await applyFormData(stepId, formData);
+        } else {
+            await refreshOutputs(stepId);
         }
+    }
+
+    async function applyFormData(stepId: number, formData: object) {
+        const payload = formDataPayload(stepStore.getStep(stepId), formData);
+        const data = await getModule(payload, stepId, stateStore.setLoadingState);
+        stepActions.updateStep(stepId, {
+            content_id: data.content_id,
+            inputs: data.inputs,
+            outputs: data.outputs,
+            outputs_depend_on_connections: data.outputs_depend_on_connections,
+            config_form: data.config_form,
+            tool_state: data.tool_state,
+            tool_version: data.tool_version,
+            errors: data.errors,
+        });
+    }
+
+    async function refreshOutputs(stepId: number) {
+        const step = stepStore.getStep(stepId);
         const payload = step && refreshOutputsPayload(step);
         if (!payload) {
             return;
