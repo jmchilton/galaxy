@@ -874,7 +874,9 @@ def step_inputs_given_at_runtime(step: WorkflowStep) -> frozenset[str]:
     The value a parameter's default gives is known before the step runs, see ``step_parameter_defaults``.
     """
     connected = {connection.input_name for connection in step.input_connections}
-    return frozenset(connected | {step_input.name for step_input in step.inputs if step_input.default_value_set})
+    return frozenset(
+        connected | {step_input.name for step_input in step.inputs if step_input.name and step_input.default_value_set}
+    )
 
 
 def output_filter_state(
@@ -3445,9 +3447,10 @@ class ToolModule(WorkflowModule):
         An output filter can read a dataset input, which has a dataset only if it is connected. Any
         output with filters counts.
         """
-        return bool(self.tool) and any(output.filters for output in self.tool.outputs.values())
+        tool = self.tool
+        return tool is not None and any(output.filters for output in tool.outputs.values())
 
-    def add_step_defaults_given_at_runtime(self, step_in: dict[str, Any] | None) -> None:
+    def apply_step_defaults(self, step_in: dict[str, Any] | None) -> None:
         """Count the inputs with a step default in ``step_in`` (a step's ``in`` block) as given at runtime.
 
         As saving the step does, a default whose tool form value the user changed is dropped. The

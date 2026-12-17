@@ -208,16 +208,20 @@ def _partially_known_state(
             if not isinstance(value, dict):
                 continue
             conditional_prefix = f"{prefix}{input.name}|"
-            if f"{conditional_prefix}{input.test_param.name}" in unknown_inputs:
+            test_param = input.test_param
+            assert test_param is not None
+            if f"{conditional_prefix}{test_param.name}" in unknown_inputs:
                 state[input.name] = _UnknownValues(value)
                 continue
             current_case = value.get("__current_case__")
             if not isinstance(current_case, int):
                 try:
-                    current_case = input.get_current_case(value.get(input.test_param.name))
+                    current_case = input.get_current_case(value.get(test_param.name))
                 except (KeyError, ValueError):
                     current_case = -1
-            case_inputs = input.cases[current_case].inputs if 0 <= current_case < len(input.cases) else {}
+            case_inputs: ToolInputsT = {}
+            if 0 <= current_case < len(input.cases):
+                case_inputs = input.cases[current_case].inputs or {}
             state[input.name] = _partially_known_state(case_inputs, value, unknown_inputs, conditional_prefix)
         elif isinstance(input, Section):
             if isinstance(value, dict):
@@ -247,7 +251,7 @@ def decide_output(
     depends_on_runtime = False
     for filter in output.filters:
         try:
-            if not eval(filter.text.strip(), globals(), namespace):
+            if not eval((filter.text or "").strip(), globals(), namespace):
                 return OutputFilterDecision.DROP
         except _UnknownValueRead:
             depends_on_runtime = True

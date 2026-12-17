@@ -591,7 +591,7 @@ class WorkflowsAPIController(
         else:
             module_state = module.get_export_state()
         if isinstance(module, ToolModule):
-            module.add_step_defaults_given_at_runtime(payload.get("in"))
+            module.apply_step_defaults(payload.get("in"))
         step_dict = {
             "name": module.get_name(),
             "tool_state": module_state,
@@ -619,7 +619,7 @@ class WorkflowsAPIController(
         module = module_factory.from_dict(trans, payload, from_tool_form=True)
         assert isinstance(module, ToolModule)
         module.check_and_update_state()
-        module.add_step_defaults_given_at_runtime(payload.get("in"))
+        module.apply_step_defaults(payload.get("in"))
         return {"outputs": module.get_all_outputs()}
 
     @expose_api_anonymous
