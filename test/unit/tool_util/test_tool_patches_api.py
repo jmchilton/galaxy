@@ -336,7 +336,7 @@ def test_selector_problems_reads_a_selector_as_not_an_element_op_by_default() ->
     assert selector_problems(".", element_op=True) == ("selector '.' targets the tool root",)
 
 
-def test_the_requirement_checks_are_exported() -> None:
+def test_the_dependency_checks_are_exported() -> None:
     import galaxy.tool_util.patches as patches
     from galaxy.tool_util.patches import (
         model,
@@ -346,6 +346,16 @@ def test_the_requirement_checks_are_exported() -> None:
     assert {"op_touches_dependencies", "selector_reaches_dependencies"} <= set(patches.__all__)
     assert op_touches_dependencies is model.op_touches_dependencies
     assert selector_reaches_dependencies is xmlutil.selector_reaches_dependencies
+
+
+# Renamed from "requirements" with no aliases: nothing with the old names was released.
+@pytest.mark.parametrize("name", ["op_touches_requirements", "selector_reaches_requirements"])
+def test_the_old_requirement_checks_are_not_exported(name: str) -> None:
+    import galaxy.tool_util.patches as patches
+
+    assert name not in patches.__all__
+    assert not hasattr(patches, name)
+    assert [n for n in patches.__all__ if "requirement" in n.lower()] == []
 
 
 # (op, what op_touches_dependencies says, what selector_reaches_dependencies says of its selector)
@@ -365,7 +375,7 @@ def test_the_requirement_checks_are_exported() -> None:
         ),
         pytest.param(QUOTE_LABEL, False, False, id="command"),
         # what the docstrings say: a step naming one of the tags counts anywhere, ``*`` only where Galaxy reads
-        # requirements, and only the three tags count
+        # dependencies, and resource and credentials elements aren't dependencies
         pytest.param(text_op("probe", "probe2", path="inputs//container"), True, True, id="tag_anywhere"),
         pytest.param(text_op("probe", "probe2", path="requirements/requirement/.."), True, True, id="parent_step"),
         pytest.param(text_op("probe", "probe2", path="requirements/*"), True, True, id="requirements_children"),
@@ -374,7 +384,7 @@ def test_the_requirement_checks_are_exported() -> None:
         pytest.param(text_op("probe", "probe2", path="requirements/credentials"), False, False, id="credentials"),
     ],
 )
-def test_op_touches_requirements_reads_the_selector_and_fragments(
+def test_op_touches_dependencies_reads_the_selector_and_fragments(
     op: Dict[str, Any], touches: bool, reaches: bool
 ) -> None:
     body = PatchOp.model_validate(op).body
@@ -382,7 +392,7 @@ def test_op_touches_requirements_reads_the_selector_and_fragments(
     assert selector_reaches_dependencies(body.selector) is reaches
 
 
-# The requirement policy holds back only a unit that would apply, after the reproducibility cap.
+# The dependency changes policy holds back only a unit that would apply, after the reproducibility cap.
 @pytest.mark.parametrize(
     "tool_text,reproducibility,state,code",
     [
@@ -397,7 +407,7 @@ def test_op_touches_requirements_reads_the_selector_and_fragments(
         ),
     ],
 )
-def test_the_requirement_policy_after_the_reproducibility_cap(
+def test_the_dependency_policy_after_the_reproducibility_cap(
     tmp_path: Path, tool_text: str, reproducibility: str, state: str, code: Optional[str]
 ) -> None:
     tool = write_tool(tmp_path / "req.xml", tool_text)
@@ -732,7 +742,7 @@ NESTED_PROBLEMS = {
         "reproducibility_doc",
         "reproducibility_doc is required with ops",
     ),
-    "file_rule_changes_requirements": (
+    "file_rule_changes_dependencies": (
         security_doc(QUOTE_LABEL, changes_dependencies=True),
         "changes_dependencies",
         "changes_dependencies must be False for these ops",
@@ -768,7 +778,7 @@ NESTED_PROBLEMS = {
         "",
         "an advisory-only file can't carry ['reproducibility', 'reproducibility_doc']",
     ),
-    "file_rule_compat_requirements": (
+    "file_rule_compat_dependencies": (
         {**security_and_compat_doc([QUOTE_LABEL], [REQUIREMENT_OP]), "reproducibility": "unusual_inputs"},
         "",
         "compat ops in a mixed file can't touch dependencies",
@@ -2477,7 +2487,7 @@ def test_an_unknown_script_guard_still_mismatches_at_load(tmp_path: Path) -> Non
 EVALUATION_CONFIGS = {
     "default": {},
     "identical_cap": {"reproducibility": "identical"},
-    "no_requirement_changes": {"reproducibility": "rejects_inputs", "dependency_changes": False},
+    "no_dependency_changes": {"reproducibility": "rejects_inputs", "dependency_changes": False},
     "series_26_0": {"galaxy_series": "26.0"},
     "series_26_1": {"galaxy_series": "26.1", "dependency_changes": False},
 }
@@ -2577,7 +2587,7 @@ EVALUATED_FILES = {
         security_doc(QUOTE_LABEL, script_sha256={**SCRIPT_GUARD, "sha256": FIXED_SHA256}),
         PROBE_TOOL,
     ),
-    "requirements": (security_doc(REQUIREMENT_OP, changes_dependencies=True), REQUIREMENT_TOOL),
+    "dependencies": (security_doc(REQUIREMENT_OP, changes_dependencies=True), REQUIREMENT_TOOL),
     "mixed": (MIXED_SECURITY_APPLIED_COMPAT_MISMATCH, PROBE_TOOL),
     "compat": (compat_doc(text_op("cat '$input1' >", "cat -- '$input1' >")), PROBE_TOOL),
     "python2to3": (python2to3_doc(NE_OP), PY2_TOOL),
