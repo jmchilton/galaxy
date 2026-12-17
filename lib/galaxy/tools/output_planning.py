@@ -417,6 +417,14 @@ def _implicit_output_format(plan: "ImplicitOutputPlan", job_planner: OutputPlann
     return job_planner.known_format(dataset_output)
 
 
+def unbuilt_collection_type_fallback(output: "ToolOutputCollection") -> str:
+    """Return the type of an output collection whose type can't be told without inputs the job may not have.
+
+    Such a collection is created empty, for a job that drops it: its declared type, or a list.
+    """
+    return output.structure.collection_type or "list"
+
+
 def output_collection_type(
     trans: "ProvidesHistoryContext",
     output: "ToolOutputCollection",

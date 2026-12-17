@@ -3268,6 +3268,35 @@ class TestToolsApi(ApiTestCase, TestsTools):
         self._assert_skipped_placeholder(history_id, table["object"]["id"])
         assert self.dataset_populator.get_history_dataset_content(history_id, dataset_id=text["object"]["id"]) == "a\n"
 
+    @skip_without_tool("output_filter_guarding_label_and_structure")
+    def test_map_over_with_output_filter_guarding_label_and_structure(self, history_id):
+        # The filters read the mapped-over input first, so each job decides. Every job drops
+        # labelled, whose label reads cond.txt, and like_input_2, structured like the unset input_2:
+        # neither is built, to name the collection or to fill its elements.
+        hdca_id = self.dataset_collection_populator.create_list_in_history(
+            history_id,
+            contents=[
+                {"src": "pasted", "paste_content": "a\n", "ext": "txt", "name": "text"},
+                {"src": "pasted", "paste_content": "a\tb\n", "ext": "tabular", "name": "table"},
+            ],
+            wait=True,
+        ).json()["outputs"][0]["id"]
+        inputs = {"input_1": {"batch": True, "values": [{"src": "hdca", "id": hdca_id}]}, "cond|sel": "a"}
+        create = self._run("output_filter_guarding_label_and_structure", history_id, inputs, assert_ok=True)
+        for job in create["jobs"]:
+            self.dataset_populator.wait_for_job(job["id"], assert_ok=True)
+        implicit = {c["output_name"]: c["id"] for c in create["implicit_collections"]}
+        assert set(implicit) == {"always", "labelled", "like_input_2"}
+
+        labelled = self.dataset_populator.get_history_collection_details(history_id, content_id=implicit["labelled"])
+        for element in labelled["elements"]:
+            self._assert_skipped_placeholder(history_id, element["object"]["id"])
+        like_input_2 = self.dataset_populator.get_history_collection_details(
+            history_id, content_id=implicit["like_input_2"]
+        )
+        assert like_input_2["collection_type"] == "list:list"
+        assert [element["object"]["element_count"] for element in like_input_2["elements"]] == [0, 0]
+
     def _assert_skipped_placeholder(self, history_id, dataset_id):
         details = self.dataset_populator.get_history_dataset_details(history_id, dataset_id=dataset_id)
         assert details["state"] == "ok"

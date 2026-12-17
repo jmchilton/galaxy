@@ -155,6 +155,7 @@
   <tool file="output_filter_by_element.xml" />
   <tool file="output_filter_format_source_by_element.xml" />
   <tool file="output_filter_on_text_value.xml" />
+  <tool file="output_filter_guarding_label_and_structure.xml" />
   <tool file="output_filter_with_input_optional.xml" />
   <tool file="output_filter_on_input_ext.xml" />
   <tool file="output_filter_on_converted_input_ext.xml" />

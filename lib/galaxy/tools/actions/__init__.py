@@ -74,6 +74,7 @@ from galaxy.tools.output_planning import (
     input_ext_for,
     output_collection_type,
     OutputPlanner,
+    unbuilt_collection_type_fallback,
 )
 from galaxy.tools.parameters import update_dataset_ids
 from galaxy.tools.parameters.basic import (
@@ -1430,7 +1431,7 @@ def unbuilt_collection_type(
     try:
         collection_type: str = output_collection_type(trans, output, input_collections, input_collection_parameters)
     except Exception:
-        collection_type = output.structure.collection_type or "list"
+        collection_type = unbuilt_collection_type_fallback(output)
     return collection_type
 
 

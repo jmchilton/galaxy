@@ -38,6 +38,7 @@ from galaxy.model.dataset_collections.structure import (
     get_collection,
     get_structure,
     tool_output_to_structure,
+    UninitializedTree,
 )
 from galaxy.schema.credentials import CredentialsContext
 from galaxy.tool_util.parameters.state import (
@@ -54,7 +55,10 @@ from galaxy.tools.execution_helpers import (
     UNRESOLVED_EXTENSIONS,
 )
 from galaxy.tools.job_parameters import DATA_MANAGER_MODE
-from galaxy.tools.output_planning import ImplicitOutputPlan
+from galaxy.tools.output_planning import (
+    ImplicitOutputPlan,
+    unbuilt_collection_type_fallback,
+)
 from galaxy.tools.parameters import visit_input_values
 from galaxy.tools.parameters.basic import DataToolParameter
 from galaxy.tools.parameters.meta import batched_input_names
@@ -793,11 +797,27 @@ class ExecutionTracker:
 
         return structure
 
-    def _mapped_output_structure(self, trans: "ProvidesHistoryContext", tool_output):
+    def _mapped_output_structure(self, trans: "ProvidesHistoryContext", tool_output, may_be_dropped: bool = False):
+        """Return the structure of the implicit collection of ``tool_output``.
+
+        :param may_be_dropped: whether jobs may drop the output (its filters depend on runtime). Its
+            structure may then follow an input the filter checks for, which is absent: the
+            collection takes the type of the empty collections the jobs that drop it fill their
+            elements with, see ``unbuilt_collection_type_fallback``.
+        """
         collections_manager = trans.app.dataset_collection_manager
-        output_structure = tool_output_to_structure(
-            self.sliced_input_collection_structure, tool_output, collections_manager
-        )
+        try:
+            output_structure = tool_output_to_structure(
+                self.sliced_input_collection_structure, tool_output, collections_manager
+            )
+        except Exception:
+            if not (may_be_dropped and tool_output.collection):
+                raise
+            output_structure = UninitializedTree(
+                collections_manager.collection_type_descriptions.for_collection_type(
+                    unbuilt_collection_type_fallback(tool_output)
+                )
+            )
         # self.collection_info.structure - the mapping structure with default_identifier_source
         # used to determine the identifiers to use.
         mapping_structure = self._structure_for_output(trans, tool_output)
@@ -881,11 +901,13 @@ class ExecutionTracker:
             decision = decisions[output_name]
             if decision is OutputFilterDecision.DROP:
                 continue
+            elements_may_be_null = decision is OutputFilterDecision.RUNTIME
             plans[output_name] = ImplicitOutputPlan(
                 output=output,
+                # A label that fails to render, e.g. reading an input the filter checks for, falls back.
                 name=self.output_name(trans, history, params, output, incoming=label_state),
-                structure=self._mapped_output_structure(trans, output),
-                elements_may_be_null=decision is OutputFilterDecision.RUNTIME,
+                structure=self._mapped_output_structure(trans, output, may_be_dropped=elements_may_be_null),
+                elements_may_be_null=elements_may_be_null,
             )
         return plans
 

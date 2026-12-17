@@ -243,6 +243,23 @@ class TestToolOutputsPreviewApi(ApiTestCase):
 
             assert {output["name"]: output["format"] for output in preview["outputs"]} == expected_formats, elements
 
+    @skip_without_tool("output_filter_guarding_label_and_structure")
+    def test_map_over_with_filters_guarding_label_and_structure(self):
+        # like_input_2 is structured like input_2, unset: the jobs that drop it fill their elements
+        # with empty lists. labelled's label reads cond.txt, which case 'a' doesn't have.
+        hdca_id = self._mixed_list([("text", "a\n", "txt"), ("table", "a\tb\n", "tabular")])
+        inputs = {"input_1": {"__class__": "Batch", "values": [{"src": "hdca", "id": hdca_id}]}, "cond": {"sel": "a"}}
+
+        preview = self._preview("output_filter_guarding_label_and_structure", inputs)
+
+        outputs = {output["name"]: output for output in preview["outputs"]}
+        assert (outputs["like_input_2"]["collection_type"], outputs["like_input_2"]["elements_may_be_null"]) == (
+            "list:list",
+            True,
+        )
+        assert outputs["labelled"]["elements_may_be_null"] is True
+        assert outputs["labelled"]["label"].startswith("output_filter_guarding_label_and_structure across ")
+
     @skip_without_tool("output_filter_with_input")
     def test_map_over_marks_only_outputs_filtered_on_mapped_inputs(self):
         hdca = self.history.with_list([("a", "1\n"), ("b", "2\n")])

@@ -1,0 +1,31 @@
+<tool id="output_filter_guarding_label_and_structure" name="output_filter_guarding_label_and_structure" version="1.0.0" profile="24.0">
+    <!-- Outputs whose label or structure read inputs their filters check for, filtered on a mapped-over input first. -->
+    <command><![CDATA[
+cp '$input_1' '$always'
+    ]]></command>
+    <inputs>
+        <param name="input_1" type="data" format="txt,tabular" />
+        <param name="input_2" type="data_collection" collection_type="list" optional="true" />
+        <conditional name="cond">
+            <param name="sel" type="select">
+                <option value="a">a</option>
+                <option value="b">b</option>
+            </param>
+            <when value="a" />
+            <when value="b">
+                <param name="txt" type="text" value="x" />
+            </when>
+        </conditional>
+    </inputs>
+    <outputs>
+        <data name="always" format="txt" />
+        <data name="labelled" format="txt" label="${cond.txt}">
+            <filter>input_1.ext == "txt" and cond['sel'] == 'b'</filter>
+        </data>
+        <collection name="like_input_2" structured_like="input_2" format="txt">
+            <filter>input_1.ext == "txt" and input_2</filter>
+        </collection>
+    </outputs>
+    <tests>
+    </tests>
+</tool>
