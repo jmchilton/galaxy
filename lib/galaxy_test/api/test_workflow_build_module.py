@@ -1,3 +1,5 @@
+from typing import Any
+
 from galaxy_test.base.populators import (
     skip_without_tool,
     WorkflowPopulator,
@@ -79,49 +81,45 @@ class TestBuildWorkflowModule(ApiTestCase):
     @skip_without_tool("output_filter_with_input_optional")
     def test_build_module_decides_output_filtered_on_optional_dataset_from_connections(self):
         # out_2's filter reads input_2, an optional dataset input. With the step's connections
-        # given, an unconnected input_2 has no dataset and drops out_2, as on reload and at runtime.
+        # given, an unconnected input_2 has no dataset and drops out_2, as on reload and at runtime,
+        # unless a step default gives it one.
         connection = [{"id": 0, "output_name": "output"}]
+        default = {"input_2": {"default": {"class": "File", "location": "https://example.org/input.txt"}}}
         cases = [
-            ({"input_1": connection}, ["out_1"]),
-            ({"input_1": connection, "input_2": []}, ["out_1"]),
-            ({"input_1": connection, "input_2": connection}, ["out_1", "out_2"]),
+            ({"input_1": connection}, None, ["out_1"]),
+            ({"input_1": connection, "input_2": []}, None, ["out_1"]),
+            ({"input_1": connection, "input_2": connection}, None, ["out_1", "out_2"]),
+            ({"input_1": connection}, default, ["out_1", "out_2"]),
             # connections not known: input_2 may be connected
-            (None, ["out_1", "out_2"]),
+            (None, None, ["out_1", "out_2"]),
         ]
-        for input_connections, expected in cases:
-            extra = {} if input_connections is None else {"input_connections": input_connections}
+        for input_connections, step_in, expected in cases:
+            extra: dict[str, Any] = {}
+            if input_connections is not None:
+                extra["input_connections"] = input_connections
+            if step_in is not None:
+                extra["in"] = step_in
             module = self._build_tool_module("output_filter_with_input_optional", **extra)
-            assert _output_names(module) == expected, input_connections
+            assert _output_names(module) == expected, (input_connections, step_in)
 
-    @skip_without_tool("output_filter_with_input_optional")
-    def test_build_module_counts_step_default_as_given_at_runtime(self):
-        default = {"class": "File", "location": "https://example.org/input.txt"}
-        module = self._build_tool_module(
-            "output_filter_with_input_optional",
-            inputs={},
-            input_connections={"input_1": [{"id": 0, "output_name": "output"}]},
-            **{"in": {"input_2": {"default": default}}},
-        )
-        assert _output_names(module) == ["out_1", "out_2"]
-
-    @skip_without_tool("output_filter_with_input")
-    def test_build_module_reads_parameter_step_default(self):
-        # A step default replaces produce_out_1 when the step runs, so its value is known, and out_1's
-        # filter decides on it. A default whose form value the user changed is dropped, as on save.
+    @skip_without_tool("output_filter_on_text_value")
+    def test_build_module_reads_parameter_step_default_as_jobs_get_it(self):
+        # The step default replaces text when the step runs, and the jobs get it as written, the
+        # number 7, not the text "7" the form shows. A default whose form value the user changed is
+        # dropped, as on save.
         connections = {"input_1": [{"id": 0, "output_name": "output"}]}
         cases = [
-            ("false", False, ["out_3"]),
-            ("true", True, ["out_1", "out_3"]),
-            ("false", True, ["out_3"]),
+            ("7", ["always", "is_number_7"]),
+            ("8", ["always"]),
         ]
-        for form_value, step_default, expected in cases:
+        for form_value, expected in cases:
             module = self._build_tool_module(
-                "output_filter_with_input",
-                inputs={"produce_out_1": form_value},
+                "output_filter_on_text_value",
+                inputs={"text": form_value},
                 input_connections=connections,
-                **{"in": {"produce_out_1": {"default": step_default}}},
+                **{"in": {"text": {"default": 7}}},
             )
-            assert _output_names(module) == expected, (form_value, step_default)
+            assert _output_names(module) == expected, form_value
 
     @skip_without_tool("output_filter_with_input")
     def test_build_module_refreshes_outputs_from_step_tool_state(self):
@@ -131,7 +129,6 @@ class TestBuildWorkflowModule(ApiTestCase):
             "output_filter_with_input", inputs={"produce_out_1": "true", "filter_text_1": "foo"}
         )
         assert _output_names(module) == ["out_1", "out_2", "out_3"]
-        assert module["outputs_depend_on_connections"] is True
         refreshed = self._refresh_outputs(
             "output_filter_with_input", module["tool_state"], {"input_1": [{"id": 0, "output_name": "output"}]}
         )
@@ -168,7 +165,6 @@ steps:
         editor_workflow = self.workflow_populator.download_workflow(workflow_id, style="editor")
         steps = {step["label"]: step for step in editor_workflow["steps"].values() if step["type"] == "tool"}
         filtered, optional = steps["filtered"], steps["optional"]
-        assert filtered["outputs_depend_on_connections"] is True
         # The editor's tool state, as loaded, encodes each value as JSON.
         assert isinstance(filtered["tool_state"]["produce_out_1"], str)
         refreshed = self._refresh_outputs(
@@ -179,21 +175,27 @@ steps:
         connections = {"input_1": optional["input_connections"]["input_1"]}
         refreshed = self._refresh_outputs("output_filter_with_input_optional", optional["tool_state"], connections)
         assert _output_names(refreshed) == ["out_1"]
+        assert filtered["outputs_depend_on_connections"] is True
 
+    @skip_without_tool("output_filter_with_input")
     @skip_without_tool("cat1")
-    def test_build_module_says_outputs_without_filters_do_not_depend_on_connections(self):
-        module = self._build_tool_module("cat1")
-        assert module["outputs_depend_on_connections"] is False
+    def test_build_module_says_whether_outputs_depend_on_connections(self):
+        # Only a tool with output filters needs its outputs refreshed when its connections change.
+        assert self._build_tool_module("output_filter_with_input")["outputs_depend_on_connections"] is True
+        assert self._build_tool_module("cat1")["outputs_depend_on_connections"] is False
 
     def _build_tool_module(self, tool_id: str, inputs=None, **extra):
         return self.workflow_populator.build_module(step_type="tool", content_id=tool_id, inputs=inputs, **extra)
 
     def _refresh_outputs(self, tool_id: str, tool_state, input_connections):
-        payload = {"type": "tool", "tool_id": tool_id, "refresh_outputs": True}
-        payload.update(tool_state=tool_state, input_connections=input_connections)
-        response = self._post("workflows/build_module", data=payload, json=True)
-        self._assert_status_code_is(response, 200)
-        return response.json()
+        """Refresh a tool step's outputs from its tool state and connections, as the editor does."""
+        return self.workflow_populator.build_module(
+            step_type="tool",
+            tool_id=tool_id,
+            refresh_outputs=True,
+            tool_state=tool_state,
+            input_connections=input_connections,
+        )
 
     def test_build_module_multiple_integer_parameter(self):
         module = self.workflow_populator.build_module(

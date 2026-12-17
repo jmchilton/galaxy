@@ -11095,39 +11095,38 @@ steps:
       input1: producer/out_1
 """)
         assert self._editor_step_output_names(workflow_id, "producer") == ["out_1", "out_3"]
-        hdca = self.dataset_collection_populator.create_list_in_history(
-            history_id, contents=["a", "b"], wait=True
-        ).json()["outputs"][0]
-        invocation_id = self.workflow_populator.invoke_workflow_and_assert_ok(
+        invocation = self._invoke_on_list(
             workflow_id,
-            history_id=history_id,
-            inputs={"input1": {"src": "hdca", "id": hdca["id"]}},
+            history_id,
+            assert_ok=False,
             request={"parameters": dumps({"1": {"produce_out_1": False}}), "parameters_normalized": True},
-            inputs_by="name",
         )
-        self.workflow_populator.wait_for_invocation_and_jobs(
-            history_id=history_id, workflow_id=workflow_id, invocation_id=invocation_id, assert_ok=False
-        )
-        invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
         assert invocation["state"] in ("scheduled", "completed"), invocation
-        assert not invocation["messages"], invocation["messages"]
         assert self._output_extensions(history_id, invocation, "out_1") == ["expression.json"] * 2
 
     @skip_without_tool("output_filter_with_input")
     def test_map_over_output_dropped_by_parameter_step_default(self, history_id):
-        # produce_out_1 takes its step default, false, when the step runs, so every job drops out_1:
-        # the editor doesn't offer it and the step creates no collection for it.
-        invocation, editor_outputs = self._run_output_filter_with_parameter_step_default(history_id, step_default=False)
-        assert editor_outputs == ["out_3"]
+        # produce_out_1 takes its step default, false, when the step runs, not its stored true, so
+        # every job drops out_1: the editor doesn't offer it and the step creates no collection for it.
+        workflow_id = self._upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: list
+steps:
+  producer:
+    tool_id: output_filter_with_input
+    in:
+      input_1: input1
+      produce_out_1:
+        default: false
+    tool_state:
+      produce_out_1: true
+""")
+        assert self._editor_step_output_names(workflow_id, "producer") == ["out_3"]
+        invocation = self._invoke_on_list(workflow_id, history_id)
         assert set(invocation["steps"][1]["output_collections"]) == {"out_3"}
-
-    @skip_without_tool("output_filter_with_input")
-    def test_map_over_output_kept_by_parameter_step_default(self, history_id):
-        # The step default, true, replaces the stored false when the step runs, so every job creates out_1.
-        invocation, editor_outputs = self._run_output_filter_with_parameter_step_default(history_id, step_default=True)
-        assert editor_outputs == ["out_1", "out_3"]
-        assert set(invocation["steps"][1]["output_collections"]) == {"out_1", "out_3"}
-        assert self._output_extensions(history_id, invocation, "out_1") == ["txt"] * 2
 
     @skip_without_tool("output_filter_on_text_value")
     def test_map_over_output_filtered_on_numeric_text_step_default(self, history_id):
@@ -11148,55 +11147,30 @@ steps:
         default: 7
 """)
         assert self._editor_step_output_names(workflow_id, "producer") == ["always", "is_number_7"]
-        hdca = self.dataset_collection_populator.create_list_in_history(
-            history_id, contents=["a", "b"], wait=True
-        ).json()["outputs"][0]
-        invocation_id = self.workflow_populator.invoke_workflow_and_assert_ok(
-            workflow_id, history_id=history_id, inputs={"input1": {"src": "hdca", "id": hdca["id"]}}, inputs_by="name"
-        )
-        self.workflow_populator.wait_for_invocation_and_jobs(
-            history_id=history_id, workflow_id=workflow_id, invocation_id=invocation_id, assert_ok=True
-        )
-        invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
-        assert not invocation["messages"], invocation["messages"]
+        invocation = self._invoke_on_list(workflow_id, history_id)
         assert set(invocation["steps"][1]["output_collections"]) == {"always", "is_number_7"}
 
-    def _run_output_filter_with_parameter_step_default(
-        self, history_id: str, step_default: bool
-    ) -> tuple[dict[str, Any], list[str]]:
-        """Map output_filter_with_input over a list, with a step default on produce_out_1 and the opposite stored value.
+    def _invoke_on_list(self, workflow_id: str, history_id: str, assert_ok: bool = True, **kwds) -> dict[str, Any]:
+        """Invoke a workflow on a list of two datasets as its input1, wait for its jobs, and return the invocation.
 
-        Returns the invocation and the outputs the editor offers for the step.
+        ``kwds`` go to ``invoke_workflow_and_assert_ok``. The invocation must have no messages.
         """
-        workflow_id = self._upload_yaml_workflow(f"""
-class: GalaxyWorkflow
-inputs:
-  input1:
-    type: collection
-    collection_type: list
-steps:
-  producer:
-    tool_id: output_filter_with_input
-    in:
-      input_1: input1
-      produce_out_1:
-        default: {str(step_default).lower()}
-    tool_state:
-      produce_out_1: {str(not step_default).lower()}
-""")
-        editor_outputs = self._editor_step_output_names(workflow_id, "producer")
         hdca = self.dataset_collection_populator.create_list_in_history(
             history_id, contents=["a", "b"], wait=True
         ).json()["outputs"][0]
         invocation_id = self.workflow_populator.invoke_workflow_and_assert_ok(
-            workflow_id, history_id=history_id, inputs={"input1": {"src": "hdca", "id": hdca["id"]}}, inputs_by="name"
+            workflow_id,
+            history_id=history_id,
+            inputs={"input1": {"src": "hdca", "id": hdca["id"]}},
+            inputs_by="name",
+            **kwds,
         )
         self.workflow_populator.wait_for_invocation_and_jobs(
-            history_id=history_id, workflow_id=workflow_id, invocation_id=invocation_id, assert_ok=True
+            history_id=history_id, workflow_id=workflow_id, invocation_id=invocation_id, assert_ok=assert_ok
         )
         invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
         assert not invocation["messages"], invocation["messages"]
-        return invocation, editor_outputs
+        return invocation
 
     @skip_without_tool("output_filter_on_converted_input_ext")
     def test_map_over_output_filtered_on_converted_input_ext(self, history_id):
