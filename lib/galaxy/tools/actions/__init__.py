@@ -98,6 +98,7 @@ if TYPE_CHECKING:
         DatasetCollection,
         DatasetInstance,
     )
+    from galaxy.tool_util.parser.output_objects import ToolOutputCollection
     from galaxy.tools import Tool
     from galaxy.webapps.base.webapp import GalaxyWebTransaction
 
@@ -850,20 +851,23 @@ class DefaultToolAction(ToolAction):
 
         # A mapped-over job fills the implicit collection element of an output that its filters
         # drop with a skipped placeholder, the null value a skipped job produces. The placeholders
-        # are not outputs of the job, the tool never writes them.
+        # are not outputs of the job, the tool never writes them. They are not built like the
+        # outputs it includes: their label and structure may read the inputs their filter checks for.
         placeholders: list[HistoryDatasetAssociation] = []
         if dataset_collection_elements is not None:
             placeholder_permissions = (
                 output_permissions if not completed_job else app.security_agent.history_get_default_permissions(history)
             )
 
-            def skipped_placeholder(name, output) -> HistoryDatasetAssociation:
+            placeholder_name = self._get_default_data_name(None, tool, on_text=on_text)
+
+            def skipped_placeholder(name) -> HistoryDatasetAssociation:
                 data = HistoryDatasetAssociation(extension="expression.json", create_dataset=True, flush=False)
                 assert data.dataset is not None
                 data.visible = False
                 data.designation = name
                 data.dbkey = str(input_dbkey)
-                data.name = planner.name(output, data)
+                data.name = placeholder_name
                 data.info = "Not produced, the output filter excluded this output for this element."
                 trans.sa_session.add(data)
                 app.security_agent.set_all_dataset_permissions(
@@ -877,17 +881,18 @@ class DefaultToolAction(ToolAction):
                 if name not in dataset_collection_elements:
                     continue
                 if tool_output_is_collection(output):
-                    collection_type = output_collection_type(
+                    collection_type = unbuilt_collection_type(
                         trans, output, input_collections, input_collection_parameters
                     )
-                    element_identifiers = (
-                        []
-                        if output.dynamic_structure
-                        else known_element_identifiers(
-                            output,
-                            lambda part: skipped_placeholder(part.effective_output_name, part.output_def),
-                        )
-                    )
+                    element_identifiers: list[dict[str, Any]] = []
+                    if not output.dynamic_structure:
+                        try:
+                            element_identifiers = known_element_identifiers(
+                                output, lambda part: skipped_placeholder(part.effective_output_name)
+                            )
+                        except (AttributeError, KeyError):
+                            # structured_like can name an optional collection input the job doesn't have.
+                            pass
                     dc = app.dataset_collection_manager.create_dataset_collection(
                         trans,
                         collection_type=collection_type,
@@ -897,7 +902,7 @@ class DefaultToolAction(ToolAction):
                     dc.mark_as_populated()
                     dataset_collection_elements[name].child_collection = dc
                 else:
-                    dataset_collection_elements[name].hda = skipped_placeholder(name, output)
+                    dataset_collection_elements[name].hda = skipped_placeholder(name)
 
         add_datasets_timer = tool.app.execution_timer_factory.get_timer(
             "internals.galaxy.tools.actions.add_datasets",
@@ -1409,6 +1414,24 @@ class DefaultToolAction(ToolAction):
         if on_text:
             name += f" on {on_text}"
         return name
+
+
+def unbuilt_collection_type(
+    trans: ProvidesHistoryContext,
+    output: "ToolOutputCollection",
+    input_collections: Mapping[str, "HistoryDatasetCollectionAssociation"],
+    input_collection_parameters: Mapping[str, BaseDataToolParameter],
+) -> str:
+    """Return the type of an output collection created without building it, e.g. for a job its filters drop.
+
+    The type may follow an input the output's filter checks for, which may be absent. Such a
+    collection is created empty, so a list stands in for a type that can't be told.
+    """
+    try:
+        collection_type: str = output_collection_type(trans, output, input_collections, input_collection_parameters)
+    except Exception:
+        collection_type = output.structure.collection_type or "list"
+    return collection_type
 
 
 class OutputCollections:

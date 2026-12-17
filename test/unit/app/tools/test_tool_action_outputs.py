@@ -7,6 +7,7 @@ from typing import (
     Any,
     cast,
 )
+from unittest import mock
 
 import pytest
 
@@ -46,6 +47,36 @@ STRUCTURED_LIKE_OPTIONAL_INPUT_TOOL = """<tool id="structured_like_optional" nam
     </inputs>
     <outputs>
         <collection name="output" structured_like="input1" format="txt" />
+    </outputs>
+</tool>
+"""
+# The structure of the output follows an input that its filter checks for.
+STRUCTURED_LIKE_FILTERED_TOOL = """<tool id="structured_like_filtered" name="structured_like_filtered" version="1.0">
+    <command>true</command>
+    <inputs>
+        <param name="input1" type="data_collection" collection_type="list" optional="true" />
+    </inputs>
+    <outputs>
+        <collection name="output" structured_like="input1" format="txt">
+            <filter>input1</filter>
+        </collection>
+    </outputs>
+</tool>
+"""
+# The label of the output reads an input of the case that its filter checks for.
+LABEL_FILTERED_TOOL = """<tool id="label_filtered" name="label_filtered" version="1.0">
+    <command>true</command>
+    <inputs>
+        <conditional name="cond">
+            <param name="sel" type="select"><option value="a">a</option><option value="b">b</option></param>
+            <when value="a"/>
+            <when value="b"><param name="txt" type="text" value="x"/></when>
+        </conditional>
+    </inputs>
+    <outputs>
+        <data name="out" format="txt" label="${cond.txt}">
+            <filter>cond['sel'] == 'b'</filter>
+        </data>
     </outputs>
 </tool>
 """
@@ -210,6 +241,51 @@ class TestToolActionOutputs(ToolOutputsTestCase):
             "paired",
             "new",
         )
+
+    def _execute_tool(self, tool_xml: str, incoming: dict[str, Any], **kwds: Any):
+        tool = self._init_tool(tool_xml)
+        job, out_data, *_ = DefaultToolAction().execute(
+            tool=tool, trans=cast(ProvidesHistoryContext, self.trans), history=self.history, incoming=incoming, **kwds
+        )
+        return job, out_data
+
+    def _implicit_collection_element(self, collection_type: str) -> model.DatasetCollectionElement:
+        """An element of the implicit collection of a mapped-over run, for its job to fill."""
+        collection = model.DatasetCollection(collection_type=collection_type)
+        return model.DatasetCollectionElement(
+            collection=collection,
+            element=model.DatasetCollectionElement.UNINITIALIZED_ELEMENT,
+            element_identifier="a",
+            element_index=0,
+        )
+
+    def test_mapped_job_fills_dropped_output_without_its_label(self):
+        element = self._implicit_collection_element("list")
+        incoming = {"cond": {"sel": "a", "__current_case__": 0}}
+
+        # The mock object store can't hold the null the placeholder is written with.
+        with mock.patch.object(model.HistoryDatasetAssociation, "set_skipped"):
+            self._execute_tool(LABEL_FILTERED_TOOL, incoming, dataset_collection_elements={"out": element})
+
+        # The label reads cond.txt, which case 'a' doesn't have: the null takes the default name.
+        assert element.hda is not None
+        assert (element.hda.name, element.hda.extension, element.hda.visible) == (
+            "label_filtered",
+            "expression.json",
+            False,
+        )
+
+    def test_mapped_job_fills_dropped_collection_structured_like_the_input_its_filter_checks_for(self):
+        element = self._implicit_collection_element("list:list")
+
+        self._execute_tool(
+            STRUCTURED_LIKE_FILTERED_TOOL, {"input1": None}, dataset_collection_elements={"output": element}
+        )
+
+        # The structure of an absent input can't be followed: an empty collection, as for discovered elements.
+        child = element.child_collection
+        assert child is not None
+        assert (child.collection_type, child.elements, child.populated_state) == ("list", [], "ok")
 
 
 class TestPreviewOutputPlanner(ToolOutputsTestCase):
