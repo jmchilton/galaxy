@@ -31,6 +31,7 @@ import {
 import { defaultPosition } from "@/components/Workflow/Editor/composables/useDefaultStepPosition";
 import { useStepModuleBuilds } from "@/components/Workflow/Editor/composables/useStepModuleBuilds";
 import { useSpecialWorkflowActivities, useWorkflowActivities } from "@/components/Workflow/Editor/modules/activities";
+import { stepRuntimeInputs } from "@/components/Workflow/Editor/modules/buildModule";
 import { fromSimple, type Workflow } from "@/components/Workflow/Editor/modules/model";
 import { getUntypedWorkflowParameters, type UntypedParameters } from "@/components/Workflow/Editor/modules/parameters";
 import { getModule, getVersions, saveWorkflow } from "@/components/Workflow/Editor/modules/services";
@@ -424,7 +425,7 @@ onUnmounted(async () => {
 });
 
 const stepActions = useStepActions(stepStore, undoRedoStore, stateStore, connectionStore);
-const { setFormData: onSetData } = useStepModuleBuilds(stateStore, stepActions);
+const { setFormData: onSetData } = useStepModuleBuilds(stepStore, stateStore, stepActions, loadingWorkflow);
 
 /** Workflow data object that is used for saving and creating workflows.
  * It is a computed property that returns an object with the current values of the workflow properties. */
@@ -1193,6 +1194,8 @@ async function insertStep(contentId: string, name: string, type: NewStep["type"]
             content_id: contentId,
             tool_state: state,
             tool_uuid: toolUuid,
+            // A new step has no connections yet.
+            ...stepRuntimeInputs(stepData),
             // Request the latest version, mirroring what `routeToTool` does with `&version=latest`.
             // Without this, toolshed tools whose GUID includes the version would resolve to
             // that specific (possibly old) version rather than the latest.
