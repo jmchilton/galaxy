@@ -1562,8 +1562,7 @@ steps:
         editor.upgrade_subworkflow.wait_for_and_click()
         self._wait_on(lambda: saved_num_lines() == "2", "the upgraded sub-workflow to be saved")
 
-        editor.tool_bar.changes.wait_for_and_click()
-        editor.latest_change.wait_for_and_click()
+        self.workflow_editor_undo_latest_change()
         self._wait_for_unsaved_changes()
         self.assert_workflow_has_changes_and_save()
         self._wait_on(lambda: saved_num_lines() == "1", "the undone sub-workflow upgrade to be saved")

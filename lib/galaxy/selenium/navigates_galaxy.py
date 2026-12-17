@@ -1538,6 +1538,12 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         self.hover_over(sink_input)
         sink_node.connector_destroy_callout(name=css_attribute_value(sink_input_name)).wait_for_and_click()
 
+    def workflow_editor_undo_latest_change(self):
+        """Undo the most recent change from the editor's Changes panel."""
+        editor = self.components.workflow_editor
+        editor.tool_bar.changes.wait_for_and_click()
+        editor.latest_change.wait_for_and_click()
+
     def workflow_editor_assert_connected(self, source: EditorTerminalReference, sink: EditorTerminalReference):
         source_id, sink_id = self.workflow_editor_source_sink_terminal_ids(source, sink)
         # SVG <g> elements are considered "hidden" by Playwright even when
