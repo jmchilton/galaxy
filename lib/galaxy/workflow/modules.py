@@ -875,6 +875,42 @@ def step_inputs_given_at_runtime(step: WorkflowStep) -> frozenset[str]:
     return frozenset(connected | {step_input.name for step_input in step.inputs if step_input.default_value_set})
 
 
+def output_filter_state(
+    tool_inputs: ToolInputsT, state_inputs: dict[str, Any], given_at_runtime: AbstractSet[str] | None
+) -> tuple[dict[str, Any], set[str]]:
+    """Return the state a tool step's output filters are evaluated on, and the inputs it doesn't know.
+
+    ``state_inputs`` is the step's configured state of ``tool_inputs``, with placeholders for the values
+    given at runtime. The unknown inputs, by prefixed name, are those in ``given_at_runtime`` (see
+    ``step_inputs_given_at_runtime``) and the parameters set at runtime. Another dataset input has no
+    dataset, whatever placeholder the state holds. If ``given_at_runtime`` is None, the step's
+    connections are not known, and every dataset input is unknown.
+    """
+    state = make_dict_copy(state_inputs)
+    unknown_inputs = set(given_at_runtime or ())
+
+    def callback(input: ToolParameter, prefixed_name: str, value: Any, **kwargs: Any) -> Any:
+        if prefixed_name in unknown_inputs:
+            return NO_REPLACEMENT
+        if input.type in ("data", "data_collection"):
+            if given_at_runtime is None:
+                unknown_inputs.add(prefixed_name)
+            elif is_runtime_value(value):
+                return None
+        elif is_runtime_value(value):
+            unknown_inputs.add(prefixed_name)
+        return NO_REPLACEMENT
+
+    visit_input_values(
+        tool_inputs,
+        state,
+        callback,
+        no_replacement_value=NO_REPLACEMENT,
+        replace_conditional_test_values=False,
+    )
+    return state, unknown_inputs
+
+
 def _missing_element_failure(
     step: WorkflowStep, input_name: str, element_identifier: str | None
 ) -> InvocationFailureOutputNotFound | InvocationUnexpectedFailure:
@@ -3158,47 +3194,13 @@ class ToolModule(WorkflowModule):
             visit_input_values(self.tool.inputs, self.state.inputs, callback)
         return inputs
 
-    def output_filter_state(
-        self, state_inputs: dict[str, Any], given_at_runtime: AbstractSet[str] | None
-    ) -> tuple[dict[str, Any], set[str]]:
-        """Return the step state its output filters are evaluated on, and the inputs it doesn't know.
-
-        ``state_inputs`` is the step's configured state, with placeholders for the values given at
-        runtime. The unknown inputs, by prefixed name, are those in ``given_at_runtime`` (see
-        ``step_inputs_given_at_runtime``) and the parameters set at runtime. Another dataset input has no
-        dataset, whatever placeholder the state holds. If ``given_at_runtime`` is None, the step's
-        connections are not known, and every dataset input is unknown.
-        """
-        assert self.tool
-        state = make_dict_copy(state_inputs)
-        unknown_inputs = set(given_at_runtime or ())
-
-        def callback(input: ToolParameter, prefixed_name: str, value: Any, **kwargs: Any) -> Any:
-            if prefixed_name in unknown_inputs:
-                return NO_REPLACEMENT
-            if input.type in ("data", "data_collection"):
-                if given_at_runtime is None:
-                    unknown_inputs.add(prefixed_name)
-                elif is_runtime_value(value):
-                    return None
-            elif is_runtime_value(value):
-                unknown_inputs.add(prefixed_name)
-            return NO_REPLACEMENT
-
-        visit_input_values(
-            self.tool.inputs,
-            state,
-            callback,
-            no_replacement_value=NO_REPLACEMENT,
-            replace_conditional_test_values=False,
-        )
-        return state, unknown_inputs
-
     def get_all_outputs(self, data_only=False):
         data_outputs = []
         if self.tool:
             # An output whose filters depend on runtime is offered: the step has it, but it may be null.
-            filter_state, unknown_inputs = self.output_filter_state(self.state.inputs, self.inputs_given_at_runtime)
+            filter_state, unknown_inputs = output_filter_state(
+                self.tool.inputs, self.state.inputs, self.inputs_given_at_runtime
+            )
             for name, tool_output in self.tool.outputs.items():
                 if decide_output(self.tool, tool_output, filter_state, unknown_inputs) is OutputFilterDecision.DROP:
                     continue
@@ -3477,7 +3479,9 @@ class ToolModule(WorkflowModule):
             stored_state.decode(
                 self.step_state_to_tool_state(step.tool_inputs or {}), Bunch(inputs=self.tool.inputs), trans.app
             )
-            _, step_unknown_inputs = self.output_filter_state(stored_state.inputs, step_inputs_given_at_runtime(step))
+            _, step_unknown_inputs = output_filter_state(
+                self.tool.inputs, stored_state.inputs, step_inputs_given_at_runtime(step)
+            )
         self.state, step_errors = self.compute_runtime_state(
             trans, step, step_updates=progress.param_map.get(step.id), replace_default_values=True
         )

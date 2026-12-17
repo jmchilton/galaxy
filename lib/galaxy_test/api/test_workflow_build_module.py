@@ -64,6 +64,18 @@ class TestBuildWorkflowModule(ApiTestCase):
         assert inputs["select_ex"]["type"] == "select"
         assert inputs["select_ex"]["multiple"] is True
 
+    @skip_without_tool("output_filter_with_input")
+    def test_build_module_offers_output_filtered_on_parameter_given_at_runtime(self):
+        # out_1's filter, produce_out_1 is True, reads a value given when the step runs, so the
+        # step may have out_1. out_2's filters read filter_text_1, which is set and drops it.
+        for value_class in ("ConnectedValue", "RuntimeValue"):
+            module = self.workflow_populator.build_module(
+                step_type="tool",
+                content_id="output_filter_with_input",
+                inputs={"produce_out_1": {"__class__": value_class}},
+            )
+            assert [output["name"] for output in module["outputs"]] == ["out_1", "out_3"], value_class
+
     def test_build_module_multiple_integer_parameter(self):
         module = self.workflow_populator.build_module(
             step_type="parameter_input",

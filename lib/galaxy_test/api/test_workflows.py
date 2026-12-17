@@ -300,6 +300,12 @@ class BaseWorkflowsApiTestCase(ApiTestCase, RunsWorkflowFixtures):
             preserve_external_subworkflow_links=preserve_external_subworkflow_links,
         )
 
+    def _editor_step_output_names(self, workflow_id: str, label: str) -> list[str]:
+        """Names of the outputs the workflow editor offers for the step labeled ``label``."""
+        editor_workflow = self._download_workflow(workflow_id, style="editor")
+        step = next(step for step in editor_workflow["steps"].values() if step["label"] == label)
+        return [output["name"] for output in step["outputs"]]
+
     def _yaml_workflow_run_form(self, workflow_yaml: str) -> dict[str, Any]:
         """Upload a format2 workflow and download its run form against a fresh history."""
         workflow_id = self.workflow_populator.upload_yaml_workflow(workflow_yaml)
@@ -3064,11 +3070,9 @@ steps:
     @skip_without_tool("param_value_from_file")
     def test_export_editor_outputs_filtered_on_connected_parameter(self):
         workflow_id = self._upload_yaml_workflow(WORKFLOW_FILTER_ON_CONNECTED_PARAMETER)
-        downloaded_workflow = self._download_workflow(workflow_id, style="editor")
-        producer = next(step for step in downloaded_workflow["steps"].values() if step["label"] == "producer")
         # out_1's filter, produce_out_1 is True, reads a connected value, so it depends on runtime.
         # out_2's filters read filter_text_1, which is set and drops it.
-        assert [output["name"] for output in producer["outputs"]] == ["out_1", "out_3"]
+        assert self._editor_step_output_names(workflow_id, "producer") == ["out_1", "out_3"]
 
     @skip_without_tool("output_filter")
     def test_export_editor_outputs_filtered_on_connected_conditional_selector(self):
@@ -3090,10 +3094,8 @@ steps:
               inner_select: "2"
               text: x
 """)
-        downloaded_workflow = self._download_workflow(workflow_id, style="editor")
-        producer = next(step for step in downloaded_workflow["steps"].values() if step["label"] == "producer")
         # repeat_cond_output's filter reads the connected selector, so it depends on runtime.
-        assert [output["name"] for output in producer["outputs"]] == ["repeat_cond_output"]
+        assert self._editor_step_output_names(workflow_id, "producer") == ["repeat_cond_output"]
 
     @skip_without_tool("output_filter_exception_1")
     def test_export_editor_filtered_outputs_exception_handling(self):
@@ -11001,9 +11003,11 @@ test_data:
         assert message["workflow_step_id"] == 2
         assert message["dependent_workflow_step_id"] == 1
 
-    def _output_extensions(self, history_id: str, invocation: dict, output_name: str) -> list[str]:
+    def _output_extensions(self, history_id: str, invocation: dict, output_name: str, step_index: int = 1) -> list[str]:
+        """Datatypes of the elements of the output collection ``output_name`` of an invocation step."""
+        output_collection = invocation["steps"][step_index]["output_collections"][output_name]
         hdca = self.dataset_populator.get_history_collection_details(
-            history_id, content_id=invocation["steps"][1]["output_collections"][output_name]["id"], assert_ok=False
+            history_id, content_id=output_collection["id"], assert_ok=False
         )
         return [element["object"]["file_ext"] for element in hdca["elements"]]
 
@@ -11090,9 +11094,7 @@ steps:
     in:
       input1: producer/out_1
 """)
-        editor_workflow = self._download_workflow(workflow_id, style="editor")
-        producer = next(step for step in editor_workflow["steps"].values() if step["label"] == "producer")
-        assert [output["name"] for output in producer["outputs"]] == ["out_1", "out_3"]
+        assert self._editor_step_output_names(workflow_id, "producer") == ["out_1", "out_3"]
         hdca = self.dataset_collection_populator.create_list_in_history(
             history_id, contents=["a", "b"], wait=True
         ).json()["outputs"][0]
@@ -11152,10 +11154,7 @@ steps:
     def _assert_out_1_extensions(self, history_id: str, invocation: dict, extensions: list[str]):
         assert invocation["state"] in ("scheduled", "completed"), invocation
         assert not invocation["messages"], invocation["messages"]
-        out_1 = self.dataset_populator.get_history_collection_details(
-            history_id, content_id=invocation["steps"][3]["output_collections"]["out_1"]["id"], assert_ok=False
-        )
-        assert [element["object"]["file_ext"] for element in out_1["elements"]] == extensions
+        assert self._output_extensions(history_id, invocation, "out_1", step_index=3) == extensions
 
     @skip_without_tool("output_filter_with_input")
     @skip_without_tool("param_value_from_file")
