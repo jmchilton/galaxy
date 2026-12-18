@@ -472,6 +472,16 @@ class AddElement(_FileModel):
 
 
 class RemoveElement(_FileModel):
+    """Removes the ``occurrences`` elements ``path`` selects that equal ``old``.
+
+    ``path`` must select only the elements to remove. The op reads as applied only when ``path`` selects nothing, as
+    still to apply when exactly ``occurrences`` of what it selects equal ``old``, and as a mismatch for any other
+    selection, such as an edited copy of ``old`` in its place. A ``path`` that also selects another element (a sibling
+    a broader path finds) can read as still to apply, but that element is still there once the op applied, so the op is
+    not idempotent and its unit is a mismatch. A ``path`` that selects nothing reads as applied even when it never
+    matched the tool.
+    """
+
     path: StrictStr
     old: NonEmptyStr
     occurrences: Occurrences
