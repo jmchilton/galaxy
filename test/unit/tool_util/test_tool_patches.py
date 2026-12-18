@@ -4199,6 +4199,8 @@ DRIFTED_SEMICOLON = '<add value=";" preset="x"/>'
 PIPE = '<add value="|"/>'
 SEMICOLON_AND_PIPE_TOOL = SEMICOLON_TOOL.replace(SEMICOLON, SEMICOLON + PIPE)
 ONLY_SEMICOLON = f"{LABEL_ADD}[@value=';']"
+# a removal that fails the after-apply check says how many elements its path still selects
+STILL_SELECTS_ONE = "op 0 is not idempotent: its path still selects 1 element(s) once applied"
 
 
 @pytest.mark.parametrize(
@@ -4236,7 +4238,7 @@ ONLY_SEMICOLON = f"{LABEL_ADD}[@value=';']"
             remove_op(EVERY_ADD, occurrences=1),
             "pre",
             "mismatch",
-            "op 0 is not idempotent",
+            STILL_SELECTS_ONE,
             [";", ";"],
             id="one_of_two_drifted_once",
         ),
@@ -4246,9 +4248,18 @@ ONLY_SEMICOLON = f"{LABEL_ADD}[@value=';']"
             remove_op(LABEL_ADD),
             "pre",
             "mismatch",
-            "op 0 is not idempotent",
+            STILL_SELECTS_ONE,
             [";", "|"],
             id="broad_path",
+        ),
+        pytest.param(
+            SEMICOLON_AND_PIPE_TOOL.replace(PIPE, PIPE + '<add value="&amp;"/>'),
+            remove_op(LABEL_ADD),
+            "pre",
+            "mismatch",
+            "op 0 is not idempotent: its path still selects 2 element(s) once applied",
+            [";", "|", "&"],
+            id="broad_path_two_siblings",
         ),
         # a positional path selects ";" before the removal but its next sibling "|" once applied
         pytest.param(
@@ -4256,7 +4267,7 @@ ONLY_SEMICOLON = f"{LABEL_ADD}[@value=';']"
             remove_op(f"{LABEL_ADD}[1]"),
             "pre",
             "mismatch",
-            "op 0 is not idempotent",
+            STILL_SELECTS_ONE,
             [";", "|"],
             id="positional_path",
         ),
@@ -4324,7 +4335,7 @@ def test_remove_element_selector_count_still_counts_what_a_removal_takes_with_it
 @pytest.mark.parametrize(
     "path,state,detail",
     [
-        pytest.param(LABEL_ADD, MISMATCH, "op 0 is not idempotent", id="path_selects_the_added_element"),
+        pytest.param(LABEL_ADD, MISMATCH, STILL_SELECTS_ONE, id="path_selects_the_added_element"),
         pytest.param(ONLY_SEMICOLON, APPLIED, None, id="precise_path"),
     ],
 )
@@ -4334,6 +4345,15 @@ def test_a_unit_adding_what_its_own_removal_path_selects(
     tool = write_tool(tmp_path / "remove" / "tool.xml", SEMICOLON_TOOL)
     result = run(tool, remove_op(path), {"add_element": {"parent": LABEL_VALID, "new": PIPE, "occurrences": 1}})
     assert (result.state, result.detail) == (state, detail)
+
+
+def test_only_a_removal_says_what_its_path_still_selects(probe: XmlToolSource) -> None:
+    # the command already holds the replacement once more than occurrences allows, so after replacing the one old
+    # text the op reads as neither: other op kinds keep the bare detail
+    op = text_op("'$input1'", "'$output1'")
+    assert patch_engine.classify(probe.xml_tree.getroot(), PatchOp.model_validate(op).body) == "pre"
+    result = run(probe, op)
+    assert (result.state, result.detail) == (MISMATCH, "op 0 is not idempotent")
 
 
 @pytest.mark.parametrize(
