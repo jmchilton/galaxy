@@ -142,6 +142,7 @@ from .test_tool_patches import (
     PARTIAL_FIX_ADVISORY,
     PASSING_CHECKS,
     patch_states,
+    PIPE,
     PRESENT_BODY,
     PRESENT_REASON,
     PROBE_SCRIPT,
@@ -172,6 +173,7 @@ from .test_tool_patches import (
     SEMICOLON_TOOL,
     sha256_text,
     SPACED_NOT_EQUAL_SELECTOR,
+    STILL_SELECTS_ONE,
     text_op,
     TWICE_TOOL,
     unvalidated_check,
@@ -1956,27 +1958,58 @@ MISMATCHES = {
     ),
 }
 
-# A removal of ";" whose path selects an element other than ";": (tool, the op's classification on it, mismatch,
-# detail, what the path selects in the tool as lxml's getpath writes it). It reads as applied only when the path
+# A removal of ";" whose path selects an element other than ";", before the removal or once applied: (tool, the op,
+# its classification on the tool, every rule the unit breaks, detail, what the path selects in the tool as lxml's
+# getpath writes it, how many elements it selects once the op applied). It reads as applied only when the path
 # selects nothing.
 SANITIZER_ADD = "/tool/inputs/param[2]/sanitizer/valid/add"
 REMOVE_SEMICOLON = remove_op(LABEL_ADD)
+REMOVE_THE_FIRST_ADD = remove_op(f"{LABEL_ADD}[1]")
+NOT_IDEMPOTENT_OP_0 = UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=0)
 REMOVALS = {
     # the tool's ";" was edited: not the element to remove, and not gone either
     "drifted": (
         SEMICOLON_TOOL.replace(SEMICOLON, DRIFTED_SEMICOLON),
+        REMOVE_SEMICOLON,
         "neither",
-        UnitMismatch(MismatchReason.OP_DOES_NOT_APPLY, op_index=0, classifications=("neither",)),
+        (UnitMismatch(MismatchReason.OP_DOES_NOT_APPLY, op_index=0, classifications=("neither",)),),
         "op 0: neither",
         (SANITIZER_ADD,),
+        None,
     ),
     # the path also selects the sibling "|", which it still selects once ";" is removed
     "broad_path": (
         SEMICOLON_AND_PIPE_TOOL,
+        REMOVE_SEMICOLON,
         "pre",
-        UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=0),
-        "op 0 is not idempotent: its path still selects 1 element(s) once applied",
+        (NOT_IDEMPOTENT_OP_0,),
+        STILL_SELECTS_ONE,
         (f"{SANITIZER_ADD}[1]", f"{SANITIZER_ADD}[2]"),
+        1,
+    ),
+    # the detail counts every element the path still selects
+    "broad_path_two_siblings": (
+        SEMICOLON_AND_PIPE_TOOL.replace(PIPE, PIPE + '<add value="&amp;"/>'),
+        REMOVE_SEMICOLON,
+        "pre",
+        (NOT_IDEMPOTENT_OP_0,),
+        "op 0 is not idempotent: its path still selects 2 element(s) once applied",
+        (f"{SANITIZER_ADD}[1]", f"{SANITIZER_ADD}[2]", f"{SANITIZER_ADD}[3]"),
+        2,
+    ),
+    # a positional path selects exactly ";" before the removal, but its next sibling "|" once applied; so it also
+    # selects one element after, where a removal of one should leave none
+    "positional_path": (
+        SEMICOLON_AND_PIPE_TOOL,
+        REMOVE_THE_FIRST_ADD,
+        "pre",
+        (
+            NOT_IDEMPOTENT_OP_0,
+            UnitMismatch(MismatchReason.SELECTOR_COUNT_CHANGED, op_index=0, matched_before=1, matched_after=1),
+        ),
+        STILL_SELECTS_ONE,
+        (f"{SANITIZER_ADD}[1]",),
+        1,
     ),
 }
 
@@ -1991,26 +2024,40 @@ def test_every_mismatch_has_its_reason(
     assert result.detail == detail
 
 
-@pytest.mark.parametrize("tool,classification,mismatch,detail,matched", REMOVALS.values(), ids=REMOVALS.keys())
+@pytest.mark.parametrize(
+    "tool,op,classification,mismatches,detail,matched,matched_after", REMOVALS.values(), ids=REMOVALS.keys()
+)
 def test_a_removal_whose_path_selects_another_element_is_a_mismatch(
-    tmp_path: Path, tool: str, classification: str, mismatch: UnitMismatch, detail: str, matched: tuple[str, ...]
+    tmp_path: Path,
+    tool: str,
+    op: dict[str, Any],
+    classification: str,
+    mismatches: tuple[UnitMismatch, ...],
+    detail: str,
+    matched: tuple[str, ...],
+    matched_after: int | None,
 ) -> None:
-    doc = security_doc(REMOVE_SEMICOLON)
+    doc = security_doc(op)
     evaluation = probe_evaluation(tmp_path, doc, tool)
     (state,) = evaluation.states
     assert (state.state, state.detail, evaluation.tree) == ("mismatch", detail, None)
     assert state.advisory is not None and state.advisory.code == "revision_mismatch"
     (unit,) = evaluation.units
     assert unit.result is not None
-    assert (unit.result.mismatch, unit.result.mismatches) == (mismatch, (mismatch,))
+    assert (unit.result.mismatch, unit.result.mismatches) == (mismatches[0], mismatches)
     # the same unit from evaluate_ops
     tree = xml_source(tmp_path / "tools" / "probe.xml").xml_tree
     ops = evaluate_file_ops(PatchFile.model_validate(doc), tree, tool_dir=str(tmp_path / "tools"))
     assert [unit_outcome(u) for u in ops.units] == [unit_outcome(unit)]
-    # classify_and_apply applies the broad path's op, which leaves "|" for the path to select
-    (applied,) = classify_and_apply(tree, bodies_of(REMOVE_SEMICOLON)).ops
-    assert (applied.classification, applied.matched) == (classification, matched)
-    assert applied.matched_after == (1 if classification == "pre" else None)
+    # classify_and_apply applies a broad or positional path's op, which leaves elements for the path to select: as
+    # many as a not_idempotent detail says
+    (applied,) = classify_and_apply(tree, bodies_of(op)).ops
+    assert (applied.classification, applied.matched, applied.matched_after) == (classification, matched, matched_after)
+    if mismatches[0].reason is MismatchReason.NOT_IDEMPOTENT:
+        assert detail == f"op 0 is not idempotent: its path still selects {matched_after} element(s) once applied"
+    # without every_rule, the first rule broken only
+    first = evaluate_unit(tree, bodies_of(op))
+    assert (first.detail, first.mismatches) == (detail, mismatches[:1])
 
 
 def test_a_mismatch_names_the_classification_of_its_op() -> None:
@@ -2037,7 +2084,8 @@ def test_mismatch_reasons_are_strings() -> None:
 
 
 def detail_of(mismatch: UnitMismatch) -> str:
-    """The detail text evaluate_unit writes, rebuilt from the mismatch alone."""
+    """The detail text evaluate_unit writes, rebuilt from the mismatch alone. Not for a remove_element op that is not
+    idempotent, whose detail also counts what its path still selects (REMOVALS)."""
     i = mismatch.op_index
     if mismatch.reason is MismatchReason.OP_DOES_NOT_APPLY:
         return ", ".join(f"op {n}: {c}" for n, c in enumerate(mismatch.classifications))
@@ -2622,7 +2670,7 @@ RETYPE_A_DOC = security_doc(RETYPE_A)
 EVALUATED_FILES = {
     **{f"valid_{param.id}": (param.values[0], PROBE_TOOL) for param in VALID_PATCH_FILES},
     **{f"mismatch_{name}": (security_doc(*ops), PROBE_TOOL) for name, (ops, _, _) in MISMATCHES.items()},
-    **{f"removal_{name}": (security_doc(REMOVE_SEMICOLON), tool) for name, (tool, *_) in REMOVALS.items()},
+    **{f"removal_{name}": (security_doc(op), tool) for name, (tool, op, *_) in REMOVALS.items()},
     "already_applied": (security_doc(QUOTE_LABEL, checks=CHECKS), PROBE_TOOL.replace("echo $label", "echo '$label'")),
     "failing_checks": (security_doc(QUOTE_LABEL, checks=CHECKS), PROBE_TOOL),
     "passing_checks": (security_doc(QUOTE_LABEL, checks=PASSING_CHECKS), PROBE_TOOL),
