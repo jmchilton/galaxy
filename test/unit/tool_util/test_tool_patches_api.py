@@ -119,12 +119,14 @@ from .test_tool_patches import (
     compat_doc,
     DIGITS,
     DIGITS_VALID,
+    DRIFTED_SEMICOLON,
     FRAGMENTS_WITH_A_DOCTYPE,
     GALAXY_CHANGE,
     GUARD_FIXTURES,
     ignored_line,
     ignored_warnings,
     INVALID_PATCH_FILES,
+    LABEL_ADD,
     LABEL_PATTERN,
     LABEL_VALIDATOR,
     LETTERS,
@@ -147,6 +149,7 @@ from .test_tool_patches import (
     PY2_TOOL,
     python2to3_doc,
     QUOTE_LABEL,
+    remove_op,
     replace_label_param,
     REQUIREMENT_OP,
     REQUIREMENT_TOOL,
@@ -164,6 +167,9 @@ from .test_tool_patches import (
     SELECTORS_WITH_A_TAG_LXML_REJECTS,
     SELECTORS_WITH_AN_ATTRIBUTE_LXML_REJECTS,
     SELECTORS_WITH_WHITESPACE_OUTSIDE_QUOTES,
+    SEMICOLON,
+    SEMICOLON_AND_PIPE_TOOL,
+    SEMICOLON_TOOL,
     sha256_text,
     SPACED_NOT_EQUAL_SELECTOR,
     text_op,
@@ -1950,6 +1956,30 @@ MISMATCHES = {
     ),
 }
 
+# A removal of ";" whose path selects an element other than ";": (tool, the op's classification on it, mismatch,
+# detail, what the path selects in the tool as lxml's getpath writes it). It reads as applied only when the path
+# selects nothing.
+SANITIZER_ADD = "/tool/inputs/param[2]/sanitizer/valid/add"
+REMOVE_SEMICOLON = remove_op(LABEL_ADD)
+REMOVALS = {
+    # the tool's ";" was edited: not the element to remove, and not gone either
+    "drifted": (
+        SEMICOLON_TOOL.replace(SEMICOLON, DRIFTED_SEMICOLON),
+        "neither",
+        UnitMismatch(MismatchReason.OP_DOES_NOT_APPLY, op_index=0, classifications=("neither",)),
+        "op 0: neither",
+        (SANITIZER_ADD,),
+    ),
+    # the path also selects the sibling "|", which it still selects once ";" is removed
+    "broad_path": (
+        SEMICOLON_AND_PIPE_TOOL,
+        "pre",
+        UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=0),
+        "op 0 is not idempotent",
+        (f"{SANITIZER_ADD}[1]", f"{SANITIZER_ADD}[2]"),
+    ),
+}
+
 
 @pytest.mark.parametrize("ops,mismatch,detail", MISMATCHES.values(), ids=MISMATCHES.keys())
 def test_every_mismatch_has_its_reason(
@@ -1959,6 +1989,28 @@ def test_every_mismatch_has_its_reason(
     assert (result.state, result.tree) == ("mismatch", None)
     assert result.mismatch == mismatch
     assert result.detail == detail
+
+
+@pytest.mark.parametrize("tool,classification,mismatch,detail,matched", REMOVALS.values(), ids=REMOVALS.keys())
+def test_a_removal_whose_path_selects_another_element_is_a_mismatch(
+    tmp_path: Path, tool: str, classification: str, mismatch: UnitMismatch, detail: str, matched: tuple[str, ...]
+) -> None:
+    doc = security_doc(REMOVE_SEMICOLON)
+    evaluation = probe_evaluation(tmp_path, doc, tool)
+    (state,) = evaluation.states
+    assert (state.state, state.detail, evaluation.tree) == ("mismatch", detail, None)
+    assert state.advisory is not None and state.advisory.code == "revision_mismatch"
+    (unit,) = evaluation.units
+    assert unit.result is not None
+    assert (unit.result.mismatch, unit.result.mismatches) == (mismatch, (mismatch,))
+    # the same unit from evaluate_ops
+    tree = xml_source(tmp_path / "tools" / "probe.xml").xml_tree
+    ops = evaluate_file_ops(PatchFile.model_validate(doc), tree, tool_dir=str(tmp_path / "tools"))
+    assert [unit_outcome(u) for u in ops.units] == [unit_outcome(unit)]
+    # classify_and_apply applies the broad path's op, which leaves "|" for the path to select
+    (applied,) = classify_and_apply(tree, bodies_of(REMOVE_SEMICOLON)).ops
+    assert (applied.classification, applied.matched) == (classification, matched)
+    assert applied.matched_after == (1 if classification == "pre" else None)
 
 
 def test_a_mismatch_names_the_classification_of_its_op() -> None:
@@ -2570,6 +2622,7 @@ RETYPE_A_DOC = security_doc(RETYPE_A)
 EVALUATED_FILES = {
     **{f"valid_{param.id}": (param.values[0], PROBE_TOOL) for param in VALID_PATCH_FILES},
     **{f"mismatch_{name}": (security_doc(*ops), PROBE_TOOL) for name, (ops, _, _) in MISMATCHES.items()},
+    **{f"removal_{name}": (security_doc(REMOVE_SEMICOLON), tool) for name, (tool, *_) in REMOVALS.items()},
     "already_applied": (security_doc(QUOTE_LABEL, checks=CHECKS), PROBE_TOOL.replace("echo $label", "echo '$label'")),
     "failing_checks": (security_doc(QUOTE_LABEL, checks=CHECKS), PROBE_TOOL),
     "passing_checks": (security_doc(QUOTE_LABEL, checks=PASSING_CHECKS), PROBE_TOOL),
