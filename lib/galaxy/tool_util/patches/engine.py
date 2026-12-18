@@ -548,6 +548,19 @@ def _undone_text(mismatch: UnitMismatch) -> str:
     )
 
 
+def _not_idempotent_detail(root: etree._Element, i: int, body: OpBody) -> str:
+    """The detail for op ``i`` not classifying as POST on ``root``, the tree its unit was applied to.
+
+    A remove_element op reads as applied only while its path selects nothing, so here its path still selects at least
+    one element and the detail says how many: a path broader than the elements it removes, a positional one that
+    selects their next sibling once they are gone, or one selecting an element a later op of the unit adds.
+    """
+    detail = f"op {i} is not idempotent"
+    if isinstance(body, RemoveElement):
+        return f"{detail}: its path still selects {len(find(root, body.path))} element(s) once applied"
+    return detail
+
+
 def evaluate_unit(
     tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence[EarlierUnit] = (), *, every_rule: bool = False
 ) -> UnitResult:
@@ -591,7 +604,9 @@ def evaluate_unit(
 
     for i, body in enumerate(bodies):
         if classify(work_root, body) != POST:
-            broken.append((f"op {i} is not idempotent", UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=i)))
+            broken.append(
+                (_not_idempotent_detail(work_root, i, body), UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=i))
+            )
             if done():
                 break
     if not done():
