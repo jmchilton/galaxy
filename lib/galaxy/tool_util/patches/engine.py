@@ -312,6 +312,19 @@ def undone_detail(root: etree._Element, earlier: Sequence[EarlierUnit]) -> str |
     return None
 
 
+def _not_idempotent_detail(root: etree._Element, i: int, body: OpBody) -> str:
+    """The detail for op ``i`` not classifying as POST on ``root``, the tree its unit was applied to.
+
+    A remove_element op reads as applied only while its path selects nothing, so here its path still selects at least
+    one element and the detail says how many: a path broader than the elements it removes, a positional one that
+    selects their next sibling once they are gone, or one selecting an element a later op of the unit adds.
+    """
+    detail = f"op {i} is not idempotent"
+    if isinstance(body, RemoveElement):
+        return f"{detail}: its path still selects {len(find(root, body.path))} element(s) once applied"
+    return detail
+
+
 def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence[EarlierUnit] = ()) -> UnitResult:
     """Evaluate one atomic unit of ops; the input tree is never mutated.
 
@@ -332,7 +345,7 @@ def evaluate_unit(tree: ElementTree, bodies: Sequence[OpBody], earlier: Sequence
         apply_op(work_root, body)
     for i, body in enumerate(bodies):
         if classify(work_root, body) != POST:
-            return UnitResult(MISMATCH, detail=f"op {i} is not idempotent")
+            return UnitResult(MISMATCH, detail=_not_idempotent_detail(work_root, i, body))
     before = selector_counts(root, bodies)
     after = selector_counts(work_root, bodies)
     for i, body in enumerate(bodies):
