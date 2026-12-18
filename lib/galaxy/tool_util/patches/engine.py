@@ -385,7 +385,8 @@ class MismatchReason(StrEnum):
     OP_DOES_NOT_APPLY = "op_does_not_apply"
     # an op no longer applies once the unit's earlier ops have
     NO_LONGER_APPLIES = "no_longer_applies"
-    # once the unit applied, an op doesn't read as applied
+    # once the unit applied, an op doesn't read as applied (such as a remove_element op whose path still selects an
+    # element it didn't remove)
     NOT_IDEMPOTENT = "not_idempotent"
     # once the unit applied, an op's selector matches another number of elements than it should
     SELECTOR_COUNT_CHANGED = "selector_count_changed"
@@ -394,7 +395,8 @@ class MismatchReason(StrEnum):
     # the installed script the file's script_sha256 names can't be confirmed (every unit of the file mismatches)
     SCRIPT_GUARD = "script_guard"
     # once the unit applied, an op of an earlier unit of the file no longer reads as applied (its change was taken
-    # out or altered, or its new text was copied elsewhere); what the earlier op's selector matches may change
+    # out or altered, or its new text was copied elsewhere); what the earlier op's selector matches may change, but
+    # an earlier remove_element op reads as applied only while its path selects nothing
     UNDOES_EARLIER_UNIT = "undoes_earlier_unit"
 
 
@@ -552,10 +554,11 @@ def evaluate_unit(
     """Evaluate one atomic unit of ops; the input tree is never mutated.
 
     ``earlier`` are the file's units whose change ``tree`` holds; a unit mismatches when, once applied, one of their
-    ops no longer classifies as POST. How many elements their selectors match may change. Only then are the unit's ops
-    applied once more, one at a time, to find the op that undid each earlier op (``UnitMismatch.op_index``). An
-    earlier op that reads as applied neither on ``tree`` nor after any of the unit's ops, which ``earlier`` shouldn't
-    hold, mismatches with ``op_index`` None.
+    ops no longer classifies as POST. How many elements their selectors match may change, but a remove_element op
+    reads as applied only while its path selects nothing. Only then are the unit's ops applied once more, one at a
+    time, to find the op that undid each earlier op (``UnitMismatch.op_index``). An earlier op that reads as applied
+    neither on ``tree`` nor after any of the unit's ops, which ``earlier`` shouldn't hold, mismatches with ``op_index``
+    None.
 
     The rules are checked in turn, and the first one broken decides the unit (its ``detail`` and ``mismatch``). With
     ``every_rule``, the rest are checked too and ``mismatches`` lists every rule broken: each op that isn't
