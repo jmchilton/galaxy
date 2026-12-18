@@ -386,7 +386,8 @@ class MismatchReason(StrEnum):
     # an op no longer applies once the unit's earlier ops have
     NO_LONGER_APPLIES = "no_longer_applies"
     # once the unit applied, an op doesn't read as applied (such as a remove_element op whose path still selects an
-    # element it didn't remove)
+    # element it didn't remove: a broad path, or a positional one that selects the next sibling); a remove_element
+    # op's detail also says how many elements its path still selects
     NOT_IDEMPOTENT = "not_idempotent"
     # once the unit applied, an op's selector matches another number of elements than it should
     SELECTOR_COUNT_CHANGED = "selector_count_changed"
@@ -402,7 +403,9 @@ class MismatchReason(StrEnum):
 
 @dataclass(frozen=True)
 class UnitMismatch:
-    """Why a unit is a mismatch, as data: :class:`UnitResult` ``detail`` says the same in words.
+    """Why a unit is a mismatch, as data: :class:`UnitResult` ``detail`` says the same in words. For a not_idempotent
+    remove_element op, ``detail`` also says how many elements its path still selects once the unit applied; no field
+    here holds that count.
 
     ``op_index`` only ever names an op of the unit that mismatched, so ``UnitEvaluation.ops[op_index]`` is that op's
     index in the file's ops. undoes_earlier_unit is also about an op of another unit: ``earlier_unit`` and
