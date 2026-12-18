@@ -4262,6 +4262,16 @@ ONLY_SEMICOLON = f"{LABEL_ADD}[@value=';']"
             [";", "|"],
             id="broad_path",
         ),
+        # a positional path selects ";" before the removal but its next sibling "|" once applied
+        pytest.param(
+            SEMICOLON_AND_PIPE_TOOL,
+            remove_op(f"{LABEL_ADD}[1]"),
+            "pre",
+            "mismatch",
+            "op 0 is not idempotent",
+            [";", "|"],
+            id="positional_path",
+        ),
         pytest.param(
             SEMICOLON_AND_PIPE_TOOL, remove_op(ONLY_SEMICOLON), "pre", "applied", None, ["|"], id="precise_path"
         ),
