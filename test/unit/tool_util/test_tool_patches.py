@@ -4275,6 +4275,29 @@ STILL_SELECTS_ONE = "op 0 is not idempotent: its path still selects 1 element(s)
             [";", "|"],
             id="positional_path",
         ),
+        # "[last()]" mirrors it: it selects ";" before the removal but its previous sibling "|" once applied
+        pytest.param(
+            SEMICOLON_TOOL.replace(SEMICOLON, PIPE + SEMICOLON),
+            remove_op(f"{LABEL_ADD}[last()]"),
+            "pre",
+            "mismatch",
+            STILL_SELECTS_ONE,
+            ["|", ";"],
+            id="positional_path_last",
+        ),
+        # with no other element of that name after ";", a positional path selects nothing once applied
+        pytest.param(
+            SEMICOLON_TOOL, remove_op(f"{LABEL_ADD}[1]"), "pre", "applied", None, [], id="positional_path_only_sibling"
+        ),
+        pytest.param(
+            SEMICOLON_TOOL.replace(SEMICOLON, PIPE + SEMICOLON),
+            remove_op(f"{LABEL_ADD}[2]"),
+            "pre",
+            "applied",
+            None,
+            ["|"],
+            id="positional_path_last_sibling",
+        ),
         pytest.param(
             SEMICOLON_AND_PIPE_TOOL, remove_op(ONLY_SEMICOLON), "pre", "applied", None, ["|"], id="precise_path"
         ),
