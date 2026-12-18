@@ -27,6 +27,7 @@ from typing import (
     cast,
     Optional,
     TYPE_CHECKING,
+    Union,
 )
 
 import yaml
@@ -1114,6 +1115,28 @@ class MinimalJobWrapper(HasResourceParameters):
         for library_attrs in import_model_store.library_properties():
             if library_attrs["model_class"] == "LibraryFolder" and library_attrs.get("id"):
                 self.app.library_folder_manager.get_for_adding(work_request, library_attrs["id"])
+
+    def _set_new_library_item_permissions(
+        self,
+        work_request: WorkRequestContext,
+        folder: model.LibraryFolder,
+        item: Union[model.LibraryFolder, model.LibraryDataset],
+    ) -> None:
+        # The import creates library items without permissions. Give them the permissions of their folder and the
+        # user's default dataset permissions, as JobContext does for items a job adds to a library in the web session.
+        security_agent = self.app.security_agent
+        security_agent.copy_library_permissions(work_request, folder, item)
+        if isinstance(item, model.LibraryFolder):
+            for sub_folder in item.folders:
+                self._set_new_library_item_permissions(work_request, item, sub_folder)
+            for library_dataset in item.datasets:
+                self._set_new_library_item_permissions(work_request, item, library_dataset)
+        else:
+            ldda = item.library_dataset_dataset_association
+            security_agent.copy_library_permissions(work_request, item, ldda)
+            security_agent.set_all_dataset_permissions(
+                ldda.dataset, security_agent.user_get_default_permissions(work_request.user), new=True
+            )
 
     @property
     def job_io(self) -> JobIO:
@@ -2230,12 +2253,18 @@ class MinimalJobWrapper(HasResourceParameters):
                     import_options=import_options,
                     user=job.user,
                     tag_handler=self.app.tag_handler.create_tag_handler_session(job.galaxy_session),
+                    # The imported outputs are committed together with the final job state below.
+                    commit=False,
                 )
                 self._check_can_add_to_library_folders(job, import_model_store)
                 object_import_tracker = import_model_store.perform_import(history=job.history, job=job)
+                if object_import_tracker.library_items_added_to_existing_folders:
+                    work_request = WorkRequestContext(self.app, user=job.user, galaxy_session=job.galaxy_session)
+                    for folder, item in object_import_tracker.library_items_added_to_existing_folders:
+                        self._set_new_library_item_permissions(work_request, folder, item)
                 # Datasets discovered by the job are created by the import, without permissions.
                 # Precreated outputs (hdas_by_id) got their permissions when the job was created.
-                # The import's commit expired the new HDAs, so load them and their dataset permissions in one go.
+                # Load the new HDAs and their dataset permissions in one go.
                 if discovered_hda_ids := [
                     inspect(hda).identity[0] for hda in object_import_tracker.hdas_by_key.values()
                 ]:
@@ -2346,6 +2375,7 @@ class MinimalJobWrapper(HasResourceParameters):
                 collected_bytes = 0
 
         # Calculate dataset hash
+        hash_requests: list[ComputeDatasetHashTaskRequest] = []
         for dataset_assoc in output_dataset_associations:
             dataset = dataset_assoc.dataset.dataset
             if not dataset.purged and dataset.state == Dataset.states.OK and not dataset.hashes:
@@ -2354,15 +2384,14 @@ class MinimalJobWrapper(HasResourceParameters):
                 ):
                     # Calculate dataset hash via a celery task
                     if self.app.config.enable_celery_tasks:
-                        from galaxy.celery.tasks import compute_dataset_hash
-
                         extra_files_path = dataset.extra_files_path if dataset.extra_files_path_exists() else None
-                        request = ComputeDatasetHashTaskRequest(
-                            dataset_id=dataset.id,
-                            extra_files_path=extra_files_path,
-                            hash_function=self.app.config.hash_function,
+                        hash_requests.append(
+                            ComputeDatasetHashTaskRequest(
+                                dataset_id=dataset.id,
+                                extra_files_path=extra_files_path,
+                                hash_function=self.app.config.hash_function,
+                            )
                         )
-                        compute_dataset_hash.delay(request=request)
 
         user = job.user
         if user and collected_bytes > 0 and quota_source_info is not None and quota_source_info.use:
@@ -2394,23 +2423,39 @@ class MinimalJobWrapper(HasResourceParameters):
 
         self._fix_output_permissions()
 
-        # Empirically, we need to update job.user and
-        # job.workflow_invocation_step.workflow_invocation in separate
-        # transactions. Best guess as to why is that the workflow_invocation
-        # may or may not exist when the job is first loaded by the handler -
-        # and depending on whether it is or not sqlalchemy orders the updates
-        # differently and deadlocks can occur (one thread updates user and
-        # waits on invocation and the other updates invocation and waits on
-        # user).
-        self.sa_session.commit()
-
-        # Finally set the job state.  This should only happen *after* all
-        # dataset creation, and will allow us to eliminate force_history_refresh.
-        job.set_final_state(final_job_state)
+        # Outputs, metrics, the output collections' update_time and the final
+        # job state are committed together, so readers never see finished
+        # outputs on a job that is still running, or a finished job without its
+        # metrics or with a history update_time that is about to change.
         if not job.tasks:
             # If job was composed of tasks, don't attempt to recollect statistics
             self._collect_metrics(job, job_metrics_directory)
+        job.touch_collections_update_time()
+        job.set_state(final_job_state)
         self.sa_session.commit()
+
+        # The hash tasks load the datasets, which may have been created in the commit above.
+        if hash_requests:
+            from galaxy.celery.tasks import compute_dataset_hash
+
+            for request in hash_requests:
+                try:
+                    compute_dataset_hash.delay(request=request)
+                except Exception:
+                    log.exception("Error queuing hash calculation for dataset %d", request.dataset_id)
+
+        # The invocation step update_time bump wakes the workflow scheduler.
+        # Every job of a mapped-over step bumps the same workflow_invocation_step
+        # row, so it runs in its own short transaction after the outputs are
+        # visible, not in the one that holds the user's disk usage row. A
+        # failure here leaves the committed job state alone; the scheduler also
+        # checks job states directly.
+        try:
+            job.touch_invocation_steps_update_time()
+            self.sa_session.commit()
+        except Exception:
+            log.exception(f"Updating update_time of invocation steps failed for job {self.job_id}")
+            self.sa_session.rollback()
         if job.state == job.states.ERROR:
             self._report_error()
         elif task_wrapper:

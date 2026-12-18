@@ -933,6 +933,47 @@ steps:
             ]
             assert [(e["history_id"], e["hid"] > 0) for e in elements] == [(history_id_two, True)] * 2
 
+    @pytest.mark.require_new_history
+    def test_use_cached_job_workflow_step_applies_its_own_output_actions(self, history_id):
+        hda_id = self.dataset_populator.new_dataset(history_id, content="a\n", wait=True)["id"]
+        self.dataset_populator.tag_dataset(history_id, hda_id, ["name:foo", "name:kept"])
+        first = self._run_tool_and_wait(history_id, _plain_inputs(hda_id), tool_id="cat1")
+        assert sorted(self._output_details(history_id, first)["tags"]) == ["name:foo", "name:kept"]
+        # The rename makes the cache match in the job wrapper instead of at job creation.
+        self.dataset_populator.rename_dataset(hda_id, "renamed")
+        workflow_id = self.workflow_populator.upload_yaml_workflow(
+            """
+class: GalaxyWorkflow
+inputs:
+  input1: data
+steps:
+  cat:
+    tool_id: cat1
+    in:
+      input1: input1
+    outputs:
+      out_file1:
+        rename: "cached output"
+        add_tags:
+          - "group:bar"
+        remove_tags:
+          - "name:foo"
+"""
+        )
+        invocation_id = self.workflow_populator.invoke_workflow_and_wait(
+            workflow_id,
+            history_id=history_id,
+            inputs={"0": {"src": "hda", "id": hda_id}},
+            request={"use_cached_job": True},
+        ).json()["id"]
+        (job,) = self.workflow_populator.get_invocation_jobs(invocation_id)
+        job_details = self.dataset_populator.get_job_details(job["id"], full=True).json()
+        assert job_details["copied_from_job_id"] == first["jobs"][0]["id"]
+        output = self.dataset_populator.get_history_dataset_details(
+            history_id, dataset_id=job_details["outputs"]["out_file1"]["id"]
+        )
+        assert (output["name"], sorted(output["tags"])) == ("cached output", ["group:bar", "name:kept"])
+
     def _assert_pair_matches(self, history_id, cached, original):
         def pair_datasets(run_response):
             hdca_id = (run_response["output_collections"] or run_response["implicit_collections"])[0]["id"]
@@ -1315,6 +1356,30 @@ steps:
             f"/api/datasets/{dataset_id}/parameters_display", data={"hda_ldda": "hda"}
         )
         self._assert_status_code_is(display_parameters_by_dataset_response, 200)
+
+    @pytest.mark.require_new_history
+    def test_parameters_display_keeps_value_types(self, history_id):
+        dataset_id = self.dataset_populator.new_dataset(history_id, wait=True)["id"]
+        inputs = {
+            "p1|p1use": True,
+            "p1|p1val": "007",
+            "booltest": True,
+            "inttest": 1,
+            "floattest": 1.5,
+            "files_0|file": {"src": "hda", "id": dataset_id},
+        }
+        run_response = self.dataset_populator.run_tool("simple_constructs", inputs, history_id)
+        job_id = run_response["jobs"][0]["id"]
+        self.dataset_populator.wait_for_job(job_id, assert_ok=True)
+        response = self._get(f"/api/jobs/{job_id}/parameters_display")
+        self._assert_status_code_is(response, 200)
+        values = {parameter["text"]: parameter["value"] for parameter in response.json()["parameters"]}
+        assert values["p1use"] == "true"
+        assert values["p1val"] == "007"
+        assert values["booltest"] == "True"
+        assert values["inttest"] == "1"
+        assert values["floattest"] == "1.5"
+        assert [item["id"] for item in values["file"]] == [dataset_id]
 
     def _create_and_search_job(self, history_id, inputs, tool_id):
         # create a job

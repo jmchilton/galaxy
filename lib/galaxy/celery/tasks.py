@@ -95,7 +95,7 @@ def recalculate_user_disk_usage(
         log.error("Recalculate user disk usage task received without user_id.")
 
 
-@galaxy_task(ignore_result=True, action="purge a history dataset")
+@galaxy_task(action="purge a history dataset")
 def purge_hda(
     hda_manager: HDAManager, hda_id: int, task_user_id: Optional[int] = None, preserve_owner_update_time: bool = False
 ):
@@ -154,6 +154,10 @@ def change_datatype(
     can_change_datatype = manager.ensure_can_change_datatype(dataset_instance, raiseException=False)
     if not can_change_datatype:
         log.info(f"Changing datatype is not allowed for {model_class} {dataset_instance.id}")
+        if dataset_instance.state == dataset_instance.states.SETTING_METADATA:
+            # The request that queued this task set the state; no metadata job will reset it.
+            dataset_instance.set_metadata_success_state()
+            sa_session.commit()
         return
     if datatype == "auto":
         path = dataset_instance.dataset.get_file_name()
@@ -259,7 +263,19 @@ def setup_fetch_data(
         kwds={"overwrite": False},
     )
     mini_job_wrapper.prepare()
-    return mini_job_wrapper.working_directory, str(request_json), mini_job_wrapper.job_io.file_sources_dict
+    # Hand the file source configuration to fetch_data through the job directory, not the task result:
+    # task results end up in the broker and result backend.
+    _write_file_sources(mini_job_wrapper.working_directory, mini_job_wrapper.job_io.file_sources_dict)
+    return mini_job_wrapper.working_directory, str(request_json)
+
+
+def _write_file_sources(job_working_directory: str, file_sources_dict: dict[str, Any]) -> None:
+    # prepare() writes the file_sources config file of the data fetch tool, unless tool
+    # evaluation is deferred to the remote side (tool_evaluation_strategy: remote).
+    file_sources_path = Path(job_working_directory) / "working" / "file_sources.json"
+    if file_sources_path.exists():
+        return
+    file_sources_path.write_text(json.dumps(file_sources_dict))
 
 
 @galaxy_task
@@ -307,7 +323,8 @@ def abort_when_job_stops(function: Callable, session: galaxy_scoped_session, job
 
 
 def _fetch_data(setup_return):
-    tool_job_working_directory, request_path, file_sources_dict = setup_return
+    # Chains queued before an upgrade pass the file source configuration as a third element.
+    tool_job_working_directory, request_path, *legacy_file_sources_dict = setup_return
     working_directory = Path(tool_job_working_directory) / "working"
     datatypes_registry = DatatypesRegistry()
     datatypes_registry.load_datatypes(
@@ -321,7 +338,7 @@ def _fetch_data(setup_return):
         request_path=request_path,
         working_directory=str(working_directory),
         registry=datatypes_registry,
-        file_sources_dict=file_sources_dict,
+        file_sources_dict=legacy_file_sources_dict[0] if legacy_file_sources_dict else None,
     )
     return tool_job_working_directory
 

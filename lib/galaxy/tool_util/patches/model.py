@@ -570,8 +570,11 @@ class RemoveElement(_OpBodyModel):
     still to apply when exactly ``occurrences`` of what it selects equal ``old``, and as a mismatch for any other
     selection, such as an edited copy of ``old`` in its place. A ``path`` that also selects another element (a sibling
     a broader path finds) can read as still to apply, but that element is still there once the op applied, so the op is
-    not idempotent and its unit is a mismatch. A ``path`` that selects nothing reads as applied even when it never
-    matched the tool.
+    not idempotent and its unit is a mismatch. So is a positional ``path`` such as ``validator[1]``: it selects exactly
+    ``old`` before the removal but its next sibling after; select by an attribute predicate such as ``[@value=';']``
+    instead. Either way the mismatch detail says how many elements the path still selects, such as ``op 0 is not
+    idempotent: its path still selects 1 element(s) once applied``. A ``path`` that selects nothing reads as applied
+    even when it never matched the tool.
     """
 
     path: StrictStr

@@ -866,8 +866,15 @@ class BaseDatasetPopulator(BasePopulator):
             delete_response = self._delete(dataset_url, {"purge": purge, "stop_job": stop_job}, json=True)
         delete_response.raise_for_status()
         if wait_for_purge and delete_response.status_code == 202:
+            # Servers without purge task reporting answer 202 with an empty body.
+            self.wait_on_purge_tasks(delete_response.json() if delete_response.content else {})
             return self.wait_for_purge(history_id, content_id)
         return delete_response
+
+    def wait_on_purge_tasks(self, purge_result: dict) -> None:
+        """Wait for the purge tasks of a delete or bulk purge response, which finish after the dataset is marked purged."""
+        for purge_task in purge_result.get("purge_tasks", []):
+            assert self.wait_on_task_id(purge_task["id"]), f"Purge task {purge_task['id']} failed"
 
     def wait_for_purge(self, history_id, content_id):
         dataset_url = f"histories/{history_id}/contents/{content_id}"
@@ -3284,6 +3291,39 @@ class LibraryPopulator:
             "modify_ids[]": perm_list,
         }
         self._set_permissions(library_id, permissions)
+
+    def set_item_permissions(self, library_id, role_id):
+        """Grant add, manage and modify permissions and leave the library accessible to everyone."""
+        permissions = {
+            "action": "set_permissions",
+            "add_ids[]": role_id,
+            "manage_ids[]": role_id,
+            "modify_ids[]": role_id,
+        }
+        self._set_permissions(library_id, permissions)
+
+    def new_folder_with_item_permissions(self, library_name: str) -> tuple[dict[str, Any], str]:
+        """Create a library the user may add to, manage and modify, and a folder in it as the user."""
+        library = self.new_library(library_name)
+        self.set_item_permissions(library["id"], self.user_private_role_id())
+        create_data = dict(folder_id=library["root_folder_id"], create_type="folder", name="New Folder")
+        response = self.galaxy_interactor.post(f"libraries/{library['id']}/contents", data=create_data, json=True)
+        api_asserts.assert_status_code_is(response, 200)
+        return library, response.json()[0]["id"]
+
+    def fetch_to_folder(self, folder_id: str, items: list[dict[str, Any]]) -> None:
+        history_id = self.dataset_populator.new_history()
+        destination = {"type": "library_folder", "library_folder_id": folder_id[1:]}
+        self.dataset_populator.fetch(
+            {"history_id": history_id, "targets": [{"destination": destination, "items": items}]}
+        )
+
+    def get_library_dataset_role_ids(self, library_dataset_id: str) -> dict[str, list[str]]:
+        response = self.galaxy_interactor.get(
+            f"libraries/datasets/{library_dataset_id}/permissions?scope=current", admin=True
+        )
+        api_asserts.assert_status_code_is(response, 200)
+        return {permission: [role[1] for role in roles] for permission, roles in response.json().items()}
 
     def set_access_permission(self, library_id, role_id, action=None):
         self._set_single_permission(library_id, role_id, permission="access_ids[]", action=action)

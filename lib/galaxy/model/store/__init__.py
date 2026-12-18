@@ -304,6 +304,7 @@ class ModelImportStore(metaclass=abc.ABCMeta):
         user: Optional[model.User] = None,
         object_store: Optional[ObjectStore] = None,
         tag_handler: Optional["GalaxyTagHandlerSession"] = None,
+        commit: bool = True,
     ) -> None:
         if object_store is None:
             if app is not None:
@@ -320,6 +321,8 @@ class ModelImportStore(metaclass=abc.ABCMeta):
         self.import_options = import_options or ImportOptions()
         self.dataset_state_serialized = True
         self.tag_handler = tag_handler
+        # With commit=False the import only flushes and the caller owns the transaction.
+        self.commit = commit
         if self.defines_new_history():
             self.import_history_encoded_id = self.new_history_properties().get("encoded_id")
         else:
@@ -830,6 +833,8 @@ class ModelImportStore(metaclass=abc.ABCMeta):
             for sub_folder_attrs in folder_attrs.get("folders", []):
                 sub_folder = import_folder(sub_folder_attrs)
                 library_folder.add_folder(sub_folder)
+                if root_folder:
+                    object_import_tracker.library_items_added_to_existing_folders.append((library_folder, sub_folder))
 
             for ld_attrs in folder_attrs.get("datasets", []):
                 ld = model.LibraryDataset(
@@ -839,8 +844,10 @@ class ModelImportStore(metaclass=abc.ABCMeta):
                     ldda = object_import_tracker.lddas_by_key[ld_attrs["ldda"][object_key]]
                     ld.library_dataset_dataset_association = ldda
                 self._session_add(ld)
+                if root_folder:
+                    object_import_tracker.library_items_added_to_existing_folders.append((library_folder, ld))
 
-            self.sa_session.commit()
+            self._flush()
             return library_folder
 
         libraries_attrs = self.library_properties()
@@ -1434,7 +1441,10 @@ class ModelImportStore(metaclass=abc.ABCMeta):
         self.sa_session.add(obj)
 
     def _flush(self) -> None:
-        self.sa_session.commit()
+        if self.commit:
+            self.sa_session.commit()
+        else:
+            self.sa_session.flush()
 
 
 def _copied_from_object_key(
@@ -1479,6 +1489,10 @@ class ObjectImportTracker:
     dces_by_key: dict[ObjectKeyType, model.DatasetCollectionElement]
     dces_by_id: dict[int, model.DatasetCollectionElement]
     lddas_by_key: dict[ObjectKeyType, model.LibraryDatasetDatasetAssociation]
+    # Folders and datasets the import created directly in library folders that existed before, with those folders.
+    library_items_added_to_existing_folders: list[
+        tuple[model.LibraryFolder, Union[model.LibraryFolder, model.LibraryDataset]]
+    ]
     hda_copied_from_sinks: dict[ObjectKeyType, ObjectKeyType]
     hdca_copied_from_sinks: dict[ObjectKeyType, ObjectKeyType]
     jobs_by_key: dict[ObjectKeyType, model.Job]
@@ -1495,6 +1509,7 @@ class ObjectImportTracker:
         self.dces_by_key = {}
         self.dces_by_id = {}
         self.lddas_by_key = {}
+        self.library_items_added_to_existing_folders = []
         self.hda_copied_from_sinks = {}
         self.hdca_copied_from_sinks = {}
         self.jobs_by_key = {}

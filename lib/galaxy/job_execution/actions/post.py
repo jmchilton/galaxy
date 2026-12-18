@@ -55,13 +55,12 @@ class EmailAction(DefaultJobAction):
     def execute(cls, app, sa_session, action, job, replacement_dict=None, final_job_state=None):
         try:
             history_id_encoded = app.security.encode_id(job.history_id)
+            base_url = (app.config.instance_access_url or app.config.galaxy_infrastructure_url).rstrip("/")
             link_invocation = None
             if job.workflow_invocation_step:
                 invocation_id_encoded = app.security.encode_id(job.workflow_invocation_step.workflow_invocation_id)
-                link_invocation = (
-                    f"{app.config.galaxy_infrastructure_url}/workflows/invocations/report?id={invocation_id_encoded}"
-                )
-            link = f"{app.config.galaxy_infrastructure_url}/histories/view?id={history_id_encoded}"
+                link_invocation = f"{base_url}/workflows/invocations/report?id={invocation_id_encoded}"
+            link = f"{base_url}/histories/view?id={history_id_encoded}"
             to = job.get_user_email()
             subject = f"Galaxy job completion notification from history '{job.history.name}'"
             outdata = ",\n".join(ds.dataset.display_name() for ds in job.output_datasets)
@@ -443,14 +442,15 @@ class TagDatasetAction(DefaultJobAction):
     direction = "to"
 
     @classmethod
+    def _tags(cls, action) -> list[str]:
+        return [tag.strip() for tag in action.action_arguments.get("tags", "").split(",") if tag.strip()]
+
+    @classmethod
     def execute_on_mapped_over(
         cls, trans, sa_session, action, step_inputs, step_outputs, replacement_dict, final_job_state=None
     ):
         if action.action_arguments:
-            tags = [
-                t.replace("#", "name:") if t.startswith("#") else t
-                for t in [t.strip() for t in action.action_arguments.get("tags", "").split(",") if t.strip()]
-            ]
+            tags = cls._tags(action)
             if tags and step_outputs:
                 tag_handler = trans.tag_handler
                 for name, step_output in step_outputs.items():
@@ -460,10 +460,7 @@ class TagDatasetAction(DefaultJobAction):
     @classmethod
     def execute(cls, app, sa_session, action, job, replacement_dict=None, final_job_state=None):
         if action.action_arguments:
-            tags = [
-                t.replace("#", "name:") if t.startswith("#") else t
-                for t in [t.strip() for t in action.action_arguments.get("tags", "").split(",") if t.strip()]
-            ]
+            tags = cls._tags(action)
             if tags:
                 tag_handler = app.tag_handler.create_tag_handler_session(job.galaxy_session)
                 for dataset_assoc in job.output_datasets:

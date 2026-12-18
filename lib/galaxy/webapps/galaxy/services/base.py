@@ -37,6 +37,13 @@ from galaxy.short_term_storage import (
 from galaxy.util import ready_name_for_url
 
 
+def public_galaxy_url(trans) -> Optional[str]:
+    """Galaxy base URL for emailed links, preferring the configured ``instance_access_url``."""
+    if instance_access_url := trans.app.config.instance_access_url:
+        return instance_access_url.rstrip("/")
+    return str(trans.url_builder("/", qualified=True)).rstrip("/") if trans.url_builder else None
+
+
 def ensure_celery_tasks_enabled(config):
     if not config.enable_celery_tasks:
         raise ConfigDoesNotAllowException(
@@ -192,3 +199,11 @@ def async_task_summary(async_result: AsyncResult) -> AsyncTaskResultSummary:
         name=name,
         queue=queue,
     )
+
+
+def dispatched_task_summary(async_result: AsyncResult) -> AsyncTaskResultSummary:
+    """Summarize a task from what the dispatching process knows, without querying the result backend.
+
+    For requests that dispatch one task per item, where a backend lookup per task would add up.
+    """
+    return AsyncTaskResultSummary(id=str(async_result.id), ignored=async_result.ignored)

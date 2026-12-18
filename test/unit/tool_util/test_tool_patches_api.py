@@ -1982,7 +1982,7 @@ REMOVALS = {
         SEMICOLON_AND_PIPE_TOOL,
         "pre",
         UnitMismatch(MismatchReason.NOT_IDEMPOTENT, op_index=0),
-        "op 0 is not idempotent",
+        "op 0 is not idempotent: its path still selects 1 element(s) once applied",
         (f"{SANITIZER_ADD}[1]", f"{SANITIZER_ADD}[2]"),
     ),
 }
