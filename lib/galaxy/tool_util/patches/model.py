@@ -554,6 +554,15 @@ class AddElement(_OpBodyModel):
 
 
 class RemoveElement(_OpBodyModel):
+    """Removes the ``occurrences`` elements ``path`` selects that equal ``old``.
+
+    ``path`` must select only the elements to remove. The op reads as applied only when ``path`` selects nothing, and
+    as still to apply when exactly ``occurrences`` of what it selects equal ``old``. Otherwise it is a mismatch: when
+    ``path`` selects an element that differs from ``old``, such as an edited copy of it or a sibling a broader path
+    also selects (still there once the op applied). A ``path`` that selects nothing reads as applied even when it
+    never matched the tool.
+    """
+
     path: StrictStr
     old: NonEmptyStr
     occurrences: Occurrences
