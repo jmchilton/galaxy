@@ -1036,7 +1036,8 @@ $breakpoint-xl: 1200px;
         }
 
         td {
-            display: block;
+            // contains the floated label, also in a cell without a value
+            display: flow-root;
             width: 100%;
             text-align: right;
             padding: 0.5rem;
@@ -1045,6 +1046,7 @@ $breakpoint-xl: 1200px;
             &[data-label]::before {
                 content: attr(data-label);
                 float: left;
+                margin-right: 1rem;
                 font-weight: 600;
                 text-align: left;
             }
