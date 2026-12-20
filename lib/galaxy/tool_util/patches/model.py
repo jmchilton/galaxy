@@ -786,7 +786,8 @@ class PatchFile(_MetadataFile):
     @property
     def unreadable_checks(self) -> List[str]:
         """The labels of the check entries this Galaxy can't read, in file order: set aside, they don't run, and the
-        file's ops apply as they would without them."""
+        file's ops apply as they would without them. A misspelt check type or key reads as one too, so a collection's
+        own lint should treat a non-empty list as an error."""
         return self._unreadable_checks
 
     @classmethod
@@ -907,8 +908,10 @@ class PatchFile(_MetadataFile):
     @model_validator(mode="wrap")
     @classmethod
     def _set_aside_unreadable_checks_first(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> Any:
-        # Defined after _check_rules, so it wraps them as well as the lenient reading: a file is checked whole without
-        # these checks, and metadata that fails validation is still left out beside them.
+        # Keep this the last model validator. Defined after _check_rules, it wraps them as well as the lenient reading:
+        # a file is checked whole without these checks, and metadata that fails validation is still left out beside
+        # them. A model validator defined below it would run outside it, and that validator's errors would skip the
+        # fallback to the errors of the file as written.
         entries, labels = _set_aside_unreadable_checks(data.get("checks") if isinstance(data, dict) else None)
         if not labels:
             return handler(data)
