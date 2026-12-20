@@ -58,13 +58,13 @@ tool patches: <owner>/<repo>/<tool_id>/<version> is exposed: <collection> <colle
 
 To clear it, get the fix onto the tool: list that collection before the one that shadows it, or fix your own collection's file for the tool; upgrade the tool to a version with the fix; or fix the tool some other way. A `mismatch` whose checks pass means the tool was fixed some other way. How checks are written is part of the [patch file format](https://galaxyproject.github.io/tool-patches/#/docs/format).
 
-A collection written for a later Galaxy may hold checks this Galaxy can't read: a new kind of check, or a known kind with a setting it doesn't know. Galaxy doesn't run such a check, but still loads the patch file and applies its changes as if the check weren't there, and runs the file's other checks. The patch states of that file give `checks` as `unreadable` (unless another check fails, which makes it `failed`) and list each such check in `unreadable_checks`, by its reason or as `check <n>`, its position among the file's checks. Each process logs one warning per file:
+A collection written for a later Galaxy may hold checks this Galaxy can't read: a new type of check, or a known type with a key it doesn't know. Galaxy doesn't run such a check, but still loads the patch file and applies its changes as if the check weren't there, and runs the file's other checks. The patch states of that file give `checks` as `unreadable` (unless another check fails, which makes it `failed`) and list each such check in `unreadable_checks`, by its reason or as `check <n>`, its position among the file's checks. Each process logs one warning per file, listing those checks comma-separated:
 
 ```
-tool patches: <collection> <collection_version> <patch_file> has checks Galaxy can't read, not run: "<reason>"
+tool patches: <collection> <collection_version> <patch_file> has checks Galaxy can't read, not run: "<reason>", "check <n>"
 ```
 
-To run those checks, upgrade Galaxy to a release that reads them. A malformed check, such as one without a reason or with a pattern that doesn't compile, still makes the whole file fail to load.
+To run those checks, upgrade Galaxy to a release that reads them. A misspelt check type or key reads the same way, so if this Galaxy should already read the check, look for a typo in the collection. A check is set aside only when the rest of it is valid: a malformed check, such as one without a reason or with a pattern that doesn't compile, still makes the whole file fail to load, even beside a key Galaxy doesn't know, and the error may then name only that key.
 
 ## Checking what applied
 
