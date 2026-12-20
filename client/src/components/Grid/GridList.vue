@@ -8,6 +8,7 @@ import { useRouter } from "vue-router";
 
 import { useFilterTextValidation } from "@/composables/filterTextValidation";
 import { useSerialTagSaves } from "@/composables/serialTagSaves";
+import { useCollapsibleSearch } from "@/composables/useCollapsibleSearch";
 import localize from "@/utils/localization";
 
 import type {
@@ -35,6 +36,7 @@ import GButton from "@/components/BaseComponents/GButton.vue";
 import GCheckbox from "@/components/BaseComponents/GCheckbox.vue";
 import FilterMenu from "@/components/Common/FilterMenu.vue";
 import Heading from "@/components/Common/Heading.vue";
+import SearchToggle from "@/components/Common/SearchToggle.vue";
 import SharingIndicators from "@/components/Indices/SharingIndicators.vue";
 import StatelessTags from "@/components/TagsMultiselect/StatelessTags.vue";
 import UtcDate from "@/components/UtcDate.vue";
@@ -110,6 +112,13 @@ const sortDesc = ref(props.gridConfig ? props.gridConfig.sortDesc : false);
 // filtering refs and handlers
 const filterText = ref("");
 const showAdvanced = ref(false);
+const filterMenu = ref<InstanceType<typeof FilterMenu> | null>(null);
+const { searchCollapsible, searchVisible, searchActive, toggleSearch } = useCollapsibleSearch(filterText, filterMenu, {
+    showAdvanced,
+});
+// The toggle is one of the buttons next to the title. An embedded grid has no title: whoever embeds
+// it shows the toggle next to its own.
+defineExpose({ searchCollapsible, searchVisible, searchActive, toggleSearch });
 const filterClass = props.gridConfig.filtering;
 const { rawFilters, invalidFilters, hasInvalidFilters, validatedFilterText } = useFilterTextValidation(
     filterClass,
@@ -459,6 +468,14 @@ watch(operationMessage, () => {
                     <span v-localize>{{ gridConfig.title }}</span>
                 </Heading>
                 <div class="grid-header-actions d-flex justify-content-between">
+                    <SearchToggle
+                        v-if="filterClass && searchCollapsible"
+                        class="m-1"
+                        outline
+                        color="blue"
+                        :pressed="searchVisible"
+                        :active="searchActive"
+                        @toggle="toggleSearch" />
                     <GButton
                         v-for="(action, actionIndex) in gridConfig.actions"
                         :key="actionIndex"
@@ -475,6 +492,8 @@ watch(operationMessage, () => {
             </div>
             <FilterMenu
                 v-if="filterClass"
+                v-show="searchVisible"
+                ref="filterMenu"
                 v-model:filter-text="filterText"
                 v-model:show-advanced="showAdvanced"
                 :class="{ 'py-2': !embedded }"
