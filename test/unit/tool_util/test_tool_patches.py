@@ -769,6 +769,67 @@ def test_invalid_checks_reject_the_file(checks: Any, match: str) -> None:
         PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=checks))
 
 
+# Check entries a later format could add: a check type this Galaxy doesn't know, or a known type with a key it doesn't
+# know. Each has its own reason, so its label can be told apart.
+FUTURE_TYPE_CHECK = {"forbidden": {**ABSENT_BODY, "reason": "A check of a type from a later format."}}
+FUTURE_KEY_ABSENT_CHECK = {"absent": {**ABSENT_BODY, "severity": "high", "reason": "An absent check with a new key."}}
+FUTURE_KEY_PRESENT_CHECK = {
+    "present": {**PRESENT_BODY, "severity": "high", "reason": "A present check with a new key."}
+}
+FUTURE_CHECKS = [
+    pytest.param(FUTURE_TYPE_CHECK, "forbidden", id="unknown_check_type"),
+    pytest.param(FUTURE_KEY_ABSENT_CHECK, "severity", id="unknown_key_in_absent"),
+    pytest.param(FUTURE_KEY_PRESENT_CHECK, "severity", id="unknown_key_in_present"),
+]
+# Check entries that, beside what a later format could add, are malformed, ambiguous or written wrongly: each is read
+# strictly and rejects the file, with what the error names.
+STRICT_CHECKS = [
+    pytest.param({"forbidden": "x"}, "forbidden", id="unknown_type_holding_a_string"),
+    pytest.param({"forbidden": [ABSENT_BODY]}, "forbidden", id="unknown_type_holding_a_list"),
+    pytest.param({"forbidden": None}, "forbidden", id="unknown_type_holding_null"),
+    pytest.param({"forbidden": ABSENT_BODY, "later": ABSENT_BODY}, "forbidden", id="two_unknown_types"),
+    pytest.param({**ABSENT_CHECK, "forbidden": ABSENT_BODY}, "forbidden", id="known_and_unknown_type"),
+    pytest.param({1: ABSENT_BODY}, "Keys should be strings", id="type_not_a_string"),
+    pytest.param({"absent": {**ABSENT_BODY, "severity": None}}, "severity", id="unknown_key_holding_null"),
+    pytest.param({"absent": {**ABSENT_BODY, 1: "x"}}, "Keys should be strings", id="key_not_a_string"),
+    pytest.param(
+        {"absent": {**without(ABSENT_BODY, "reason"), "severity": "high"}}, "reason", id="unknown_key_without_reason"
+    ),
+    pytest.param(
+        {"absent": {**ABSENT_BODY, "reason": "", "severity": "high"}}, "severity", id="unknown_key_empty_reason"
+    ),
+    pytest.param(
+        {"absent": {**ABSENT_BODY, "pattern": "echo (", "severity": "high"}}, "severity", id="unknown_key_bad_pattern"
+    ),
+    pytest.param(
+        {"absent": {**ABSENT_BODY, "pattern": None, "severity": "high"}}, "pattern", id="unknown_key_null_pattern"
+    ),
+    pytest.param(
+        {"absent": {**ABSENT_BODY, "path": "./@id", "severity": "high"}}, "severity", id="unknown_key_bad_path"
+    ),
+    pytest.param(
+        {"present": {**without(PRESENT_BODY, "within"), "path": ".", "severity": "high"}},
+        "severity",
+        id="unknown_key_pattern_on_the_root",
+    ),
+    pytest.param(
+        {"absent": {**ABSENT_BODY, "within": "inputs", "severity": "high"}}, "within", id="unknown_key_within_on_absent"
+    ),
+]
+
+
+@pytest.mark.parametrize("check,match", [*FUTURE_CHECKS, *STRICT_CHECKS])
+def test_a_check_entry_galaxy_cant_read_strictly_rejects_the_file(check: Any, match: str) -> None:
+    with pytest.raises(ValidationError, match=match):
+        PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=[ABSENT_CHECK, check]))
+
+
+@pytest.mark.parametrize("check,match", FUTURE_CHECKS)
+def test_checks_galaxy_cant_read_on_a_file_without_security_ops_reject_it(check: Any, match: str) -> None:
+    with pytest.raises(ValidationError, match=match):
+        PatchFile.model_validate({**compat_doc(QUOTE_LABEL), "checks": [check]})
+
+
 # lxml reads these on an element without children, and refuses them once it compares them with a child. The model
 # refuses them first, for their namespaced name.
 SELECTORS_REFUSED_BESIDE_A_CHILD = ["{", "{x", ".//{"]
@@ -3092,6 +3153,11 @@ MIXED_WITHOUT_SECURITY_OPS = compat_doc(
         pytest.param({**MIXED_WITHOUT_SECURITY_OPS, "checks": CHECKS}, False, id="mixed_without_security_op"),
         pytest.param({**security_doc(QUOTE_LABEL), "checks": [*CHECKS, {"absent": {}}]}, False, id="invalid_check"),
         pytest.param({**security_doc(QUOTE_LABEL), "checks": [*CHECKS, None]}, False, id="null_check"),
+        *[
+            pytest.param({**security_doc(QUOTE_LABEL), "checks": [*CHECKS, check]}, False, id=f"{p.id}_check")
+            for p in FUTURE_CHECKS
+            for check in p.values[:1]
+        ],
         pytest.param({**security_doc(QUOTE_LABEL), "checks": []}, False, id="empty_checks"),
         pytest.param(security_doc(QUOTE_LABEL), False, id="no_checks"),
         pytest.param(["not", "a", "mapping"], False, id="not_a_mapping"),
@@ -6251,6 +6317,11 @@ def test_a_site_file_that_fixes_the_tool_passes_the_shadowed_checks(
             False,
             id="invalid_check",
         ),
+        pytest.param(
+            security_doc({**QUOTE_LABEL, "note": "x"}, checks=[*PASSING_CHECKS, FUTURE_TYPE_CHECK]),
+            False,
+            id="check_galaxy_cant_read",
+        ),
         pytest.param({**compat_doc(QUOTE_LABEL), "checks": PASSING_CHECKS}, False, id="compat_file_with_checks"),
         pytest.param("kind: [", False, id="not_yaml"),
     ],
@@ -6284,6 +6355,27 @@ def test_checks_of_a_file_that_fails_to_load_still_run(
     # on a tool the checks pass on, the broken file shows nothing
     fixed = db.apply_patches(write_tool(tmp_path / "fixed" / "probe.xml", OTHERWISE_FIXED_TOOL))
     assert [s for s in patch_states(fixed) if s.collection.name == "broken"] == []
+
+
+@pytest.mark.parametrize("readable", [[], PASSING_CHECKS, CHECKS], ids=["alone", "beside_passing", "beside_failing"])
+@pytest.mark.parametrize("check,key", FUTURE_CHECKS)
+def test_a_check_galaxy_cant_read_leaves_the_tool_unpatched(
+    tmp_path: Path, probe: XmlToolSource, caplog: pytest.LogCaptureFixture, check: Any, key: str, readable: list[Any]
+) -> None:
+    doc = security_doc(QUOTE_LABEL, checks=[*readable, check])
+    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
+
+    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
+        patched = db.apply_patches(probe)
+
+    # the file doesn't load: its ops don't apply, and its checks, read on their own, don't validate either
+    assert patched is probe
+    assert "echo $label >>" in command_text(patched.parse_command())
+    assert patch_states(patched) == []
+    assert standalone_checks(doc) is None
+    (error,) = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert error.startswith(f"tool patches: test-patches: patches/{LOCAL_PROBE} is invalid, skipped: ")
+    assert key in error and "Extra inputs are not permitted" in error
 
 
 @pytest.mark.parametrize(
