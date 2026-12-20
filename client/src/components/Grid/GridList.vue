@@ -683,7 +683,7 @@ watch(operationMessage, () => {
                                 selected.size > 0 &&
                                 (!batchOperation.condition || batchOperation.condition(Array.from(selected)))
                             "
-                            class="mr-2"
+                            class="grid-batch-operation mr-2"
                             size="small"
                             color="blue"
                             :data-description="`grid batch ${batchOperation.title.toLowerCase()}`"
@@ -740,6 +740,16 @@ watch(operationMessage, () => {
         flex-wrap: wrap;
         justify-content: flex-end !important;
         white-space: nowrap;
+    }
+
+    // A phone held on its side is too short for a header and a footer pinned around the rows: they
+    // scroll with the rows, and the footer only stays in reach while it holds the operations on a
+    // selection.
+    @include short-viewport {
+        .grid-header,
+        .grid-footer:not(:has(.grid-batch-operation)) {
+            position: static;
+        }
     }
 
     .grid-table {
