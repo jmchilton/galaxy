@@ -4,7 +4,7 @@ import flushPromises from "flush-promises";
 import { describe, expect, it } from "vitest";
 
 import { useServerMock } from "@/api/client/__mocks__";
-import type { ToolAssessment } from "@/api/toolSecurity";
+import type { PatchState, ToolAssessment } from "@/api/toolSecurity";
 
 import {
     appliedWithAdvisory,
@@ -14,6 +14,7 @@ import {
     finding,
     overviewFor,
     patchState,
+    UNREADABLE_CHECKS,
 } from "./testData";
 
 import ToolSecurityDetail from "./ToolSecurityDetail.vue";
@@ -94,6 +95,38 @@ describe("ToolSecurityDetail", () => {
         expect(wrapper.find('[data-description="tool-security-patch-checks"]').text()).toBe(
             "Its checks pass on this tool: fixed some other way.",
         );
+    });
+
+    it("lists the checks this Galaxy can't read, which don't run, without calling the tool fixed", async () => {
+        const unreadable: PatchState = {
+            ...patchState("mismatch"),
+            checks: "unreadable",
+            unreadable_checks: [...UNREADABLE_CHECKS],
+        };
+        const exposed = { ...exposedState(), unreadable_checks: [UNREADABLE_CHECKS[1]!] };
+        const { wrapper } = await mountDetail(assessment({ tool_id: "later_checks", patches: [unreadable, exposed] }));
+        const states = wrapper.findAll('[data-description="tool-security-patch-state"]');
+        expect(states[0]!.find('[data-description="tool-security-patch-checks"]').text()).toBe(
+            "None of its checks this Galaxy reads fails on this tool.",
+        );
+        expect(
+            states[0]!.find('[data-description="tool-security-patch-unreadable-checks"]').text().replace(/\s+/g, " "),
+        ).toBe(
+            `Checks this Galaxy can't read, so doesn't run (a later Galaxy runs them): ` +
+                `"A check of a type from a later format.", "check 2"`,
+        );
+        expect(states[1]!.find('[data-description="tool-security-patch-checks"]').text()).toBe(
+            `Its checks find in this tool: ${FAILED_CHECKS.join(" ")}`,
+        );
+        expect(
+            states[1]!.find('[data-description="tool-security-patch-unreadable-checks"]').text().replace(/\s+/g, " "),
+        ).toContain('"check 2"');
+    });
+
+    it("shows no unreadable checks line when every check was read", async () => {
+        const passed: PatchState = { ...patchState("applied"), checks: "passed", unreadable_checks: [] };
+        const { wrapper } = await mountDetail(assessment({ tool_id: "cleaned", patches: [passed] }));
+        expect(wrapper.find('[data-description="tool-security-patch-unreadable-checks"]').exists()).toBe(false);
     });
 
     it("asks for the tool by query, guid and version included, and for the catalogs without counts", async () => {

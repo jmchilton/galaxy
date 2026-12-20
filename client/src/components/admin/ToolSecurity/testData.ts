@@ -74,6 +74,9 @@ export function exposedState(path = "patches/_local/exposed/1.0.yml"): PatchStat
     return { ...patchState("exposed", path), checks: "failed", failed_checks: [...FAILED_CHECKS] };
 }
 
+// Checks this Galaxy can't read (a later format's): set aside, they don't run; labelled by reason or position.
+export const UNREADABLE_CHECKS = ["A check of a type from a later format.", "check 2"];
+
 export function assessment(overrides: Partial<ToolAssessment> = {}): ToolAssessment {
     return {
         tool_id: "unsafe",

@@ -152,6 +152,19 @@ onMounted(load);
                     <span v-if="state.state === 'mismatch'">Its checks pass on this tool: fixed some other way.</span>
                     <span v-else>Its checks pass on this tool.</span>
                 </div>
+                <div
+                    v-else-if="state.checks === 'unreadable'"
+                    class="small"
+                    data-description="tool-security-patch-checks">
+                    None of its checks this Galaxy reads fails on this tool.
+                </div>
+                <div
+                    v-if="state.unreadable_checks?.length"
+                    class="small text-muted"
+                    data-description="tool-security-patch-unreadable-checks">
+                    Checks this Galaxy can't read, so doesn't run (a later Galaxy runs them):
+                    {{ state.unreadable_checks.map((label) => `"${label}"`).join(", ") }}
+                </div>
                 <div v-if="state.detail" class="small text-muted">{{ state.detail }}</div>
             </div>
 

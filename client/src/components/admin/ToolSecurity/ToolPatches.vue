@@ -197,6 +197,20 @@ onMounted(async () => {
                     <span v-if="item.state.checks === 'passed'" data-description="tool-patches-checks-passed">
                         {{ item.state.state === "mismatch" ? "fixed some other way (checks pass)" : "passed" }}
                     </span>
+                    <span
+                        v-else-if="item.state.checks === 'unreadable'"
+                        class="text-muted"
+                        data-description="tool-patches-checks-unreadable">
+                        checks unreadable
+                    </span>
+                    <div
+                        v-for="(label, index) in item.state.unreadable_checks ?? []"
+                        :key="`unreadable-${index}`"
+                        class="small text-muted"
+                        title="This Galaxy can't read this check, so it doesn't run"
+                        data-description="tool-patches-unreadable-check">
+                        not run: {{ label }}
+                    </div>
                 </template>
             </GTable>
         </div>
