@@ -826,7 +826,7 @@ STRICT_CHECKS = [
 def future_label(check: Any) -> str:
     """The label of a check from FUTURE_CHECKS: its reason."""
     (body,) = check.values()
-    return body["reason"]
+    return str(body["reason"])
 
 
 @pytest.mark.parametrize("check,match", STRICT_CHECKS)
@@ -6554,8 +6554,10 @@ def test_a_file_that_fails_to_load_with_only_checks_galaxy_cant_read(
             assert patched is probe
             assert patch_states(patched) == []
     assert unreadable_warnings(caplog) == [
-        f"tool patches: test-patches 2026.11.25 patches/{LOCAL_PROBE} has checks Galaxy can't read, not run:"
-        f' "{future_label(FUTURE_TYPE_CHECK)}"'
+        (
+            f"tool patches: test-patches 2026.11.25 patches/{LOCAL_PROBE} has checks Galaxy can't read, not run:"
+            f' "{future_label(FUTURE_TYPE_CHECK)}"'
+        )
     ]
 
 
