@@ -22331,7 +22331,7 @@ export interface components {
              */
             changes_dependencies: boolean;
             /** Checks */
-            checks?: ("passed" | "failed") | null;
+            checks?: ("passed" | "failed" | "unreadable") | null;
             collection: components["schemas"]["CollectionRef"];
             /** Detail */
             detail?: string | null;
@@ -22359,6 +22359,8 @@ export interface components {
              * @enum {string}
              */
             state: "applied" | "already_applied" | "mismatch" | "skipped" | "advisory" | "exposed" | "shadowed";
+            /** Unreadable Checks */
+            unreadable_checks?: string[];
             /** Upstream */
             upstream?: components["schemas"]["UpstreamInfo"][];
         };

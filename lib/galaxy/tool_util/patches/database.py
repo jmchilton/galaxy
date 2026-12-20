@@ -32,7 +32,10 @@ from galaxy.tool_util.parser.factory import get_tool_source
 from galaxy.tool_util.parser.interface import ToolSource
 from galaxy.tool_util.parser.xml import XmlToolSource
 from galaxy.util import ElementTree
-from .checks import failed_checks
+from .checks import (
+    failed_checks,
+    warn_unreadable_checks,
+)
 from .codes import (
     DEPENDENCY_CHANGES_DISABLED,
     GENERATED_CODES,
@@ -72,6 +75,7 @@ from .model import (
     AdvisoryInfo,
     CHANGE_KINDS,
     ChangeKind,
+    ChecksOutcome,
     CodeEntry,
     CollectionRef,
     CollectionSummary,
@@ -249,7 +253,19 @@ class _CheckSource:
     digest: str
     # None when the file fails to load and only its checks are read
     patch: PatchFile | None
+    # the checks this Galaxy reads, which run
     checks: list[PatchCheck]
+    # the labels of the file's checks this Galaxy can't read, which don't run
+    unreadable: list[str]
+
+    def run_checks(self, root: etree._Element) -> list[str] | None:
+        """The reasons of the file's checks that fail on ``root``; None when it has no checks. Warns once in this
+        process about the file's checks this Galaxy can't read."""
+        if self.unreadable:
+            warn_unreadable_checks(_collection_label(self.collection), self.rel, self.unreadable)
+        elif not self.checks:
+            return None
+        return failed_checks(root, self.checks)
 
 
 # --- one patch file ---
@@ -404,6 +420,7 @@ def _exposed_state(
     digest: str,
     patch: PatchFile | None,
     failed: list[str],
+    unreadable: Sequence[str],
     shadowed_by: PatchCollection | None = None,
 ) -> PatchState:
     details = []
@@ -420,16 +437,20 @@ def _exposed_state(
         SECURITY,
         EXPOSED,
         detail="; ".join(details) or None,
-        **_checks_fields(failed),
+        **_checks_fields(failed, unreadable),
     )
 
 
 def _with_checks(
-    states: list[PatchState], failed: list[str], exposed: Callable[[list[str]], PatchState]
+    states: list[PatchState],
+    failed: list[str],
+    unreadable: Sequence[str],
+    exposed: Callable[[list[str]], PatchState],
 ) -> list[PatchState]:
-    """A file's states with the outcome of its checks on its security unit's states, then ``exposed`` when one
-    fails."""
-    states = [s.model_copy(update=_checks_fields(failed)) if s.kind == SECURITY else s for s in states]
+    """A file's states with the outcome of its checks (the reasons of those that fail, the labels of those this
+    Galaxy can't read) on its security unit's states, then ``exposed`` when one fails."""
+    fields = _checks_fields(failed, unreadable)
+    states = [s.model_copy(update=fields) if s.kind == SECURITY else s for s in states]
     if failed:
         states.append(exposed(failed))
     return states
@@ -668,7 +689,8 @@ def evaluate_patch_file(
     states = _with_checks(
         list(evaluation.states),
         failed_checks(loaded.getroot(), patch.checks),
-        lambda failed: _exposed_state(key, collection, path, sha256, patch, failed),
+        patch.unreadable_checks,
+        lambda failed: _exposed_state(key, collection, path, sha256, patch, failed, patch.unreadable_checks),
     )
     return replace(evaluation, states=tuple(states))
 
@@ -966,13 +988,13 @@ class ToolPatchDatabase:
         if loaded is not None:
             patch = loaded.patch
             expected_sha256 = patch.advisory.expanded_sha256 if patch.advisory else None
-            source = _CheckSource(c, rel, loaded.sha256, patch, patch.checks or [])
+            source = _CheckSource(c, rel, loaded.sha256, patch, patch.checks or [], patch.unreadable_checks)
         else:
             unloaded = c.unloaded(rel)
             if unloaded is None:
                 return None
             expected_sha256 = unloaded.expanded_sha256
-            source = _CheckSource(c, rel, unloaded.sha256, None, unloaded.checks or [])
+            source = _CheckSource(c, rel, unloaded.sha256, None, unloaded.checks or [], unloaded.unreadable_checks)
         if ref.override and expected_sha256 and expected_sha256 != current.sha256():
             return None
         return source
@@ -1009,10 +1031,9 @@ class ToolPatchDatabase:
         they fail. Each names the shadowed collections."""
         states = result.states
         source = self._check_source(c, result.source, current) if result.source else None
-        if source is not None and source.checks:
-            states = _with_checks(
-                states, failed_checks(loaded_root, source.checks), partial(self._exposed_state, key, source)
-            )
+        failed = source.run_checks(loaded_root) if source is not None else None
+        if source is not None and failed is not None:
+            states = _with_checks(states, failed, source.unreadable, partial(self._exposed_state, key, source))
         if others:
             shadowed = [_ref(other) for other in others]
             states = [s.model_copy(update={"shadowed": list(shadowed)}) for s in states]
@@ -1036,7 +1057,7 @@ class ToolPatchDatabase:
             source = self._shadowed_source(c, key, changeset, current)
             if source is None:
                 continue
-            failed = failed_checks(loaded_root, source.checks) if source.checks else None
+            failed = source.run_checks(loaded_root)
             if not supplier_reported and source.patch is not None:
                 states.append(self._shadowed_state(key, source, supplier, failed))
             if failed:
@@ -1047,7 +1068,14 @@ class ToolPatchDatabase:
         self, key: PatchKey, source: _CheckSource, failed: list[str], shadowed_by: PatchCollection | None = None
     ) -> PatchState:
         return _exposed_state(
-            key, _ref(source.collection), source.rel, source.digest, source.patch, failed, shadowed_by=shadowed_by
+            key,
+            _ref(source.collection),
+            source.rel,
+            source.digest,
+            source.patch,
+            failed,
+            source.unreadable,
+            shadowed_by=shadowed_by,
         )
 
     def _shadowed_state(
@@ -1068,7 +1096,7 @@ class ToolPatchDatabase:
             kind,
             SHADOWED,
             detail=f"{_collection_label(supplier)} supplies this tool's patches and has no usable file for it",
-            **_checks_fields(failed),
+            **_checks_fields(failed, source.unreadable),
         )
 
     def warn_exposed(self, info: ToolPatchInfo) -> None:
@@ -1109,11 +1137,17 @@ def _files_for(c: PatchCollection, key: PatchKey, changeset: str | None) -> list
     return [rel for rel in (c.override_for(key, changeset), c.version_file(key)) if rel is not None]
 
 
-def _checks_fields(failed: list[str] | None) -> dict[str, Any]:
-    """The PatchState fields giving a file's checks outcome; none for a file without checks."""
+def _checks_fields(failed: list[str] | None, unreadable: Sequence[str]) -> dict[str, Any]:
+    """The PatchState fields giving a file's checks outcome, from its failing checks' reasons (None for a file without
+    checks, which gets none) and the labels of its checks this Galaxy can't read.
+
+    A failing check makes it ``failed``, whatever the file holds besides; else a check Galaxy can't read leaves it
+    ``unreadable``, since that check didn't run; else it is ``passed``.
+    """
     if failed is None:
         return {}
-    return {"checks": "failed" if failed else "passed", "failed_checks": list(failed)}
+    outcome: ChecksOutcome = "failed" if failed else "unreadable" if unreadable else "passed"
+    return {"checks": outcome, "failed_checks": list(failed), "unreadable_checks": list(unreadable)}
 
 
 def _override_usable(states: Sequence[PatchState]) -> bool:

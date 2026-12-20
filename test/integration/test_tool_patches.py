@@ -240,7 +240,18 @@ class TestToolPatchExposed(BaseToolPatchesIntegrationTestCase):
         assert advisory["shadowed"] == [CHECKS_COLLECTION]
         assert {
             key: exposed[key]
-            for key in ("state", "kind", "key", "collection", "path", "detail", "shadowed", "checks", "failed_checks")
+            for key in (
+                "state",
+                "kind",
+                "key",
+                "collection",
+                "path",
+                "detail",
+                "shadowed",
+                "checks",
+                "failed_checks",
+                "unreadable_checks",
+            )
         } == {
             "state": "exposed",
             "kind": "security",
@@ -251,6 +262,7 @@ class TestToolPatchExposed(BaseToolPatchesIntegrationTestCase):
             "shadowed": [],
             "checks": "failed",
             "failed_checks": [CHECK_REASON],
+            "unreadable_checks": [],
         }
         assert self._listed_tool(admin=True)["patches"] == [advisory, exposed]
 
