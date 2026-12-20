@@ -199,6 +199,9 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         (_state("mismatch", advisory=REVISION_MISMATCH_ADVISORY, checks="failed", failed_checks=["Reason."]), True),
         (_state("mismatch", advisory=_advisory(True), checks="passed"), True),
         (_state("shadowed", checks="passed"), False),
+        # Checks this Galaxy can't read don't run, so they don't show the tool was fixed some other way.
+        (_state("mismatch", advisory=REVISION_MISMATCH_ADVISORY, checks="unreadable", unreadable_checks=["R."]), True),
+        (_state("applied", checks="unreadable", unreadable_checks=["check 1"]), False),
     ],
     ids=[
         "security_mismatch",
@@ -221,6 +224,8 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         "mismatch_checks_failed",
         "mismatch_checks_passed_vulnerable_advisory",
         "shadowed",
+        "mismatch_checks_unreadable",
+        "applied_checks_unreadable",
     ],
 )
 def test_outstanding_advisories(state: PatchState, outstanding: bool) -> None:
