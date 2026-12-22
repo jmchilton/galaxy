@@ -431,6 +431,8 @@ defineExpose({
 </style>
 
 <style lang="scss">
+@use "../styles/touch-target" as *;
+
 // Baseline for consumers without Bootstrap (the Tool Shed). Every rule sits in :where(), so
 // it has zero specificity and Bootstrap plus the client's theme still win wherever they load.
 // Keep to properties Bootstrap's dropdown rules also set, or the client picks up the extra.
@@ -462,14 +464,12 @@ defineExpose({
 }
 
 // A toggle that is only an icon or a caret is a few pixels wide: on a compact viewport it is at
-// least the minimum touch target (see styles/_touch-target.scss).
-@media (max-width: 767.98px) {
-    .dropdown-toggle.btn {
+// least the minimum touch target.
+.dropdown-toggle.btn {
+    @include touch-target {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        min-width: 24px;
-        min-height: 24px;
     }
 }
 

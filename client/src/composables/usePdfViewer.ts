@@ -1,13 +1,10 @@
-import { useMediaQuery } from "@vueuse/core";
 import { computed, type Ref, ref, watch } from "vue";
 
 import { fetchPlugin } from "@/api/plugins";
+import { useTouchDevice } from "@/composables/useCompactViewport";
 
 /** The visualization plugin that draws PDF documents with PDF.js. */
 const PDF_VIEWER = "pdf";
-
-/** Phones and tablets: a touch screen is the main input and nothing hovers. */
-const TOUCH_DEVICE_QUERY = "(hover: none) and (pointer: coarse)";
 
 /**
  * Phones and tablets have no PDF viewer that works in a frame: iOS draws the first page at its own
@@ -19,7 +16,7 @@ const TOUCH_DEVICE_QUERY = "(hover: none) and (pointer: coarse)";
  * and `pdfViewerPending`, true until that is known
  */
 export function usePdfViewer(isPdf: Ref<boolean>) {
-    const isTouchDevice = useMediaQuery(TOUCH_DEVICE_QUERY);
+    const { isTouchDevice } = useTouchDevice();
     const installed = ref<boolean | null>(null);
 
     const wanted = computed(() => isPdf.value && isTouchDevice.value);

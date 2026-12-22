@@ -11,3 +11,15 @@ export function useCompactViewport() {
     const isCompact = useMediaQuery(COMPACT_VIEWPORT_QUERY);
     return { isCompact };
 }
+
+/**
+ * Phones and tablets: a touch screen is the main input and nothing hovers. Unlike the compact
+ * viewport this follows the input, not the width. Matches the `touch-device` mixin in
+ * `style/scss/_breakpoints.scss`.
+ */
+export const TOUCH_DEVICE_QUERY = "(hover: none) and (pointer: coarse)";
+
+export function useTouchDevice() {
+    const isTouchDevice = useMediaQuery(TOUCH_DEVICE_QUERY);
+    return { isTouchDevice };
+}

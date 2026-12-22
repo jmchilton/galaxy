@@ -31,3 +31,11 @@ $short-viewport-query: "(max-height: #{$short-viewport-max-height - 0.02px}) and
         @content;
     }
 }
+
+// Phones and tablets, at any width: a touch screen is the main input and nothing hovers. Matches
+// TOUCH_DEVICE_QUERY in composables/useCompactViewport.ts.
+@mixin touch-device {
+    @media (hover: none) and (pointer: coarse) {
+        @content;
+    }
+}
