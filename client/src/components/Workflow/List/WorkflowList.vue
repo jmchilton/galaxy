@@ -14,7 +14,6 @@ import { useFilterTextValidation } from "@/composables/filterTextValidation";
 import { useSelectedItems } from "@/composables/selectedItems/selectedItems";
 import { Toast } from "@/composables/toast";
 import { useCollapsibleSearch } from "@/composables/useCollapsibleSearch";
-import { useCompactViewport } from "@/composables/useCompactViewport";
 import { useUserStore } from "@/stores/userStore";
 import localize from "@/utils/localization";
 import { describeFailures, settleEach, type SettleFailure } from "@/utils/settleEach";
@@ -30,6 +29,7 @@ import GButton from "@/components/BaseComponents/GButton.vue";
 import GLink from "@/components/BaseComponents/GLink.vue";
 import GOverlay from "@/components/BaseComponents/GOverlay.vue";
 import BreadcrumbHeading from "@/components/Common/BreadcrumbHeading.vue";
+import CompactLabel from "@/components/Common/CompactLabel.vue";
 import FilterMenu from "@/components/Common/FilterMenu.vue";
 import Heading from "@/components/Common/Heading.vue";
 import ListHeader from "@/components/Common/ListHeader.vue";
@@ -67,7 +67,6 @@ const filterMenu = ref<InstanceType<typeof FilterMenu> | null>(null);
 const { searchCollapsible, searchVisible, searchActive, toggleSearch } = useCollapsibleSearch(filterText, filterMenu, {
     showAdvanced,
 });
-const { isCompact } = useCompactViewport();
 const listHeader = ref<any>(null);
 const workflowCardList = ref<InstanceType<typeof WorkflowCardList> | null>(null);
 const listRoot = ref<HTMLElement | null>(null);
@@ -525,9 +524,7 @@ onMounted(() => {
                                 outline
                                 @click="onToggleDeleted">
                                 <FontAwesomeIcon :icon="faTrash" fixed-width />
-                                <span :aria-label="localize('Show deleted')">
-                                    {{ localize(isCompact ? "Deleted" : "Show deleted") }}
-                                </span>
+                                <CompactLabel label="Show deleted" short-label="Deleted" />
                             </GButton>
 
                             <GButton
@@ -540,9 +537,7 @@ onMounted(() => {
                                 outline
                                 @click="onToggleBookmarked">
                                 <FontAwesomeIcon :icon="faStar" fixed-width />
-                                <span :aria-label="localize('Show bookmarked')">
-                                    {{ localize(isCompact ? "Bookmarked" : "Show bookmarked") }}
-                                </span>
+                                <CompactLabel label="Show bookmarked" short-label="Bookmarked" />
                             </GButton>
                         </template>
                     </div>
