@@ -24,10 +24,25 @@ watch(
     (offset) => emit("scroll", offset),
 );
 
+/**
+ * The element that scrolls the listing: the listing itself, or on a phone, where the panel around
+ * it scrolls as one and the listing grows with its items, the nearest ancestor that scrolls.
+ */
+function scroller(): Element | undefined {
+    let element: Element | null | undefined = root.value;
+    while (element) {
+        if (["auto", "scroll"].includes(getComputedStyle(element).overflowY)) {
+            return element;
+        }
+        element = element.parentElement;
+    }
+    return root.value;
+}
+
 watch(
     () => props.queryKey,
     () => {
-        root.value?.scrollTo({
+        scroller()?.scrollTo({
             top: 0,
         });
     },
@@ -101,13 +116,13 @@ watch(
             // place. Recreating them would drop the row the browser anchors the scroll position
             // to, and the rows the user is reading would jump down whenever new items arrive.
             const firstKey = internalItems.value.length ? getKey(internalItems.value[0], 0) : undefined;
-            const nearTop = (root.value?.scrollTop ?? 0) < NEAR_TOP_PX;
+            const nearTop = (scroller()?.scrollTop ?? 0) < NEAR_TOP_PX;
             internalItems.value = props.items;
             if (nearTop && props.items.length && getKey(props.items[0], 0) !== firstKey) {
                 // Keeping the rows in view in place would hide new items at the top from a user
                 // who scrolled only a few pixels down, so show them instead.
                 await nextTick();
-                root.value?.scrollTo({ top: 0 });
+                scroller()?.scrollTo({ top: 0 });
             }
             return;
         }
