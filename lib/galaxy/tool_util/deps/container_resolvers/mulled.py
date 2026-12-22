@@ -350,16 +350,6 @@ def get_filter(namespace: str | None) -> Callable[[str], bool]:
     return lambda name: name.startswith(prefix) and name.count("/") == 2
 
 
-def _cached_image_matches_platform(cached_image: CachedTarget, target_platform: str) -> bool:
-    if cached_image.platform is not None:
-        return cached_image.platform == target_platform
-    # Unknown platform on an unsuffixed tag. Local runtime inspection is
-    # runtime-specific, so retain legacy behaviour for unsuffixed cached images
-    # while still rejecting explicitly platform-suffixed images for other
-    # architectures.
-    return True
-
-
 def find_best_matching_cached_image(
     targets: list[CondaTarget],
     cached_images: list[CachedTarget],
@@ -370,6 +360,8 @@ def find_best_matching_cached_image(
         return None
 
     target_platform = resolve_target_platform(target_platform)
+    # The platform of unsuffixed images is unknown without inspecting them, so keep those.
+    cached_images = [i for i in cached_images if i.platform in (None, target_platform)]
     image: CachedTarget | None = None
     cached_image: CachedTarget
     if len(targets) == 1:
@@ -378,8 +370,6 @@ def find_best_matching_cached_image(
             if not isinstance(cached_image, CachedMulledImageSingleTarget):
                 continue
             if not cached_image.package_name == target.package:
-                continue
-            if not _cached_image_matches_platform(cached_image, target_platform):
                 continue
             if not target.version or target.version == cached_image.version:
                 image = cached_image
@@ -393,8 +383,6 @@ def find_best_matching_cached_image(
 
         for cached_image in cached_images:
             if not isinstance(cached_image, CachedV2MulledImageMultiTarget):
-                continue
-            if not _cached_image_matches_platform(cached_image, target_platform):
                 continue
 
             if version_hash is None:
@@ -412,8 +400,6 @@ def find_best_matching_cached_image(
         name = v1_image_name(targets)
         for cached_image in cached_images:
             if not isinstance(cached_image, CachedV1MulledImageMultiTarget):
-                continue
-            if not _cached_image_matches_platform(cached_image, target_platform):
                 continue
 
             if name == cached_image.hash:
