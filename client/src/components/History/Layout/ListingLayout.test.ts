@@ -76,6 +76,26 @@ describe("ListingLayout", () => {
         expect(scrollTo).not.toHaveBeenCalled();
     });
 
+    it("returns the panel to the top for a new listing where the panel scrolls instead of the listing", async () => {
+        // On a phone the history panel scrolls as one, and the listing grows with its items.
+        const panel = document.createElement("div");
+        panel.style.overflowY = "auto";
+        document.body.appendChild(panel);
+        const wrapper = mount(ListingLayout, {
+            global: getLocalVue(),
+            attachTo: panel,
+            props: { items: [{ hid: 2 }, { hid: 1 }], queryKey: "history-a", dataKey: "hid" },
+        });
+        (wrapper.element as HTMLElement).style.overflowY = "visible";
+        const panelScrollTo = vi.spyOn(panel, "scrollTo");
+
+        await wrapper.setProps({ items: [{ hid: 1 }], queryKey: "history-a-deleted" });
+        await flushPromises();
+        expect(panelScrollTo).toHaveBeenCalledWith({ top: 0 });
+        wrapper.unmount();
+        panel.remove();
+    });
+
     it("reports the first row in view when other rows change visibility", async () => {
         const wrapper = mountListing([{ hid: 3 }, { hid: 2 }, { hid: 1 }]);
         await flushPromises();
