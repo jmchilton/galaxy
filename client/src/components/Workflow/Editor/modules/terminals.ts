@@ -22,6 +22,7 @@ import {
     type CollectionTypeDescriptor,
     NULL_COLLECTION_TYPE_DESCRIPTION,
 } from "./collectionTypeDescription";
+import { effectiveOutputExtensions } from "./outputExtensions";
 import { applyCompaction, computePickValueCompaction, reverseCompaction } from "./pickValueCompact";
 
 export const NO_COLLECTION_TYPE_INFORMATION_MESSAGE =
@@ -451,6 +452,31 @@ class BaseInputTerminal extends Terminal {
 
     destroyInvalidConnections() {
         this.getInvalidConnectedTerminals().forEach((terminal) => this.disconnect(terminal));
+    }
+
+    /** The outputs this input is not connected to and can take, with the datatypes a drag from each carries. */
+    validOutputTerminals(): OutputTerminals[] {
+        const validOutputTerminals: OutputTerminals[] = [];
+        Object.values(this.stores.stepStore.steps).forEach((step) => {
+            step.outputs?.forEach((output) => {
+                const isConnected = this.connections.some(
+                    (connection) => connection.output.stepId === step.id && connection.output.name === output.name,
+                );
+                if (isConnected) {
+                    return;
+                }
+                const outputTerminal = terminalFactory(
+                    step.id,
+                    { ...output, extensions: effectiveOutputExtensions(output, step.post_job_actions ?? {}) },
+                    this.datatypesMapper,
+                    this.stores,
+                ) as OutputTerminals;
+                if (this.canAccept(outputTerminal).canAccept) {
+                    validOutputTerminals.push(outputTerminal);
+                }
+            });
+        });
+        return validOutputTerminals;
     }
 }
 

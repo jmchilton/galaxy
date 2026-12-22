@@ -48,7 +48,6 @@ import { useCompactViewport } from "@/composables/useCompactViewport";
 import { useWorkflowStores } from "@/composables/workflowStores";
 import { assertDefined } from "@/utils/assertions";
 
-import { effectiveOutputExtensions } from "./modules/outputExtensions";
 import { type InputTerminals, type OutputTerminals, terminalFactory } from "./modules/terminals";
 
 import GButton from "@/components/BaseComponents/GButton.vue";
@@ -154,41 +153,22 @@ function inputChoices(terminal: OutputTerminals): Choice[] {
 }
 
 function outputChoices(terminal: InputTerminals): Choice[] {
-    const connections = terminal.connections;
-    const choices: Choice[] = connections.map((connection) => ({
-        stepId: connection.output.stepId,
-        name: connection.output.name,
-        label: `Disconnect from ${connection.output.name} of ${describeStep(connection.output.stepId)}`,
-        connected: true,
-        toggle: () => terminal.disconnect(connection),
-    }));
-    for (const step of Object.values(stepStore.steps)) {
-        for (const output of step.outputs ?? []) {
-            const isConnected = connections.some(
-                (connection) => connection.output.stepId === step.id && connection.output.name === output.name,
-            );
-            if (isConnected) {
-                continue;
-            }
-            // the same output a drag from the step would carry
-            const outputTerminal = terminalFactory(
-                step.id,
-                { ...output, extensions: effectiveOutputExtensions(output, step.post_job_actions ?? {}) },
-                terminal.datatypesMapper,
-                stores,
-            ) as OutputTerminals;
-            if (terminal.canAccept(outputTerminal).canAccept) {
-                choices.push({
-                    stepId: step.id,
-                    name: output.name,
-                    label: `Connect to ${output.name} of ${describeStep(step.id)}`,
-                    connected: false,
-                    toggle: () => terminal.connect(outputTerminal),
-                });
-            }
-        }
-    }
-    return choices;
+    return [
+        ...terminal.connections.map((connection) => ({
+            stepId: connection.output.stepId,
+            name: connection.output.name,
+            label: `Disconnect from ${connection.output.name} of ${describeStep(connection.output.stepId)}`,
+            connected: true,
+            toggle: () => terminal.disconnect(connection),
+        })),
+        ...terminal.validOutputTerminals().map((output) => ({
+            stepId: output.stepId,
+            name: output.name,
+            label: `Connect to ${output.name} of ${describeStep(output.stepId)}`,
+            connected: false,
+            toggle: () => terminal.connect(output),
+        })),
+    ];
 }
 
 const allElements = computed(() => {
