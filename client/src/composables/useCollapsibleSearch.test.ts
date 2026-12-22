@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 
 import { useCollapsibleSearch } from "./useCollapsibleSearch";
@@ -25,12 +25,15 @@ function setup(options: { enabled?: boolean } = {}) {
 }
 
 describe("useCollapsibleSearch", () => {
+    beforeEach(() => {
+        isCompact.value = true;
+    });
+
     it("keeps the search in view on wide viewports", () => {
         isCompact.value = false;
         const { searchCollapsible, searchVisible } = setup();
         expect(searchCollapsible.value).toBe(false);
         expect(searchVisible.value).toBe(true);
-        isCompact.value = true;
     });
 
     it("keeps the search in view where nothing shows the toggle", () => {

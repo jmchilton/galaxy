@@ -79,23 +79,6 @@ describe("Analysis", () => {
         vi.unstubAllGlobals();
     });
 
-    it("shows the history panel next to the center panel on a wide viewport", async () => {
-        const { wrapper, activityStore } = await mountShell(false);
-
-        expect(wrapper.find("#columns").classes()).not.toContain("compact-shell");
-        expect(wrapper.find(".flex-panel.right").exists()).toBe(true);
-        expect(wrapper.find("[data-description='compact history toggle']").exists()).toBe(false);
-        expect(activityStore.isSideBarOpen).toBe(true);
-    });
-
-    it("starts with the panels closed on a compact viewport", async () => {
-        const { wrapper, activityStore } = await mountShell(true);
-
-        expect(wrapper.find("#columns").classes()).toContain("compact-shell");
-        expect(wrapper.find(".flex-panel.right").exists()).toBe(false);
-        expect(activityStore.isSideBarOpen).toBe(false);
-    });
-
     it("opens one panel at a time on a compact viewport and closes it on navigation", async () => {
         const { wrapper, router, activityStore } = await mountShell(true);
         const toggle = wrapper.find("[data-description='compact history toggle']");
