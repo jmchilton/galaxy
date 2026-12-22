@@ -715,6 +715,12 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         )
         self.sleep_for(WAIT_TYPES.UX_RENDER)
 
+    def history_panel_open_compact(self) -> None:
+        """Open the history panel from the bottom bar of the phone layout, where it starts closed."""
+        history_panel = self.components.history_panel
+        history_panel.compact_toggle.wait_for_and_click()
+        history_panel._.wait_for_visible()
+
     def history_panel_wait_for_hid_ok(self, hid, allowed_force_refreshes=0):
         return self.history_panel_wait_for_hid_state(hid, "ok", allowed_force_refreshes=allowed_force_refreshes)
 
