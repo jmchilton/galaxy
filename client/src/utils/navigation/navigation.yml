@@ -654,6 +654,8 @@ copy_history_modal:
 
 history_view:
   selectors:
+    published_in_center: '#center .history-layout'
+    published_about: '#center .published-item-about'
     switch_to_history: '[data-description="switch to history button"]'
     import_button: '[data-description="import history button"]'
 
@@ -833,6 +835,10 @@ pages:
       history_selection: .selection-dialog-modal tr[data-pk="${id}"]
       embed_dialog_add_button: '.pages-embed .buttons #button-0'
       markdown_editor: '.markdown-textarea'
+      insert_button: '[data-description="markdown insert button"]'
+      toolbox: '.flex-panel'
+      toolbox_tools: '.flex-panel .toolMenuContainer'
+      toolbox_heading: '.flex-panel .activity-panel-heading'
 
   view:
     selectors:
@@ -1022,6 +1028,7 @@ tool_form:
     credentials_manage: '[data-description="manage tool credentials"]'
     options: '.tool-dropdown'
     execute: 'button#execute'
+    run_outputs: '#tool-run-outputs'
     parameter_div: 'div.ui-form-element[id="form-element-${parameter}"]'
     parameter_field: 'div.ui-form-element[id="form-element-${parameter}"] .ui-form-field'
     parameter_error: 'div.ui-form-element[id="form-element-${parameter}"] .ui-form-error-text'
@@ -1111,6 +1118,7 @@ workflows:
     import_button: '#workflow-import'
     save_button: '#workflow-save-button'
     search_box: '.workflows-list input.search-query[data-description="filter text input"]'
+    search_toggle: '#workflows-list-header .list-header [data-description="toggle search"]'
     clear_filter: '.workflows-list [data-description="reset query"]'
     advanced_search_toggle: '.workflows-list [data-description="toggle advanced search"]'
     advanced_search_name_input: '#workflows-advanced-filter-name'
@@ -1395,6 +1403,18 @@ workflow_editor:
   selectors:
     node_inspector: '.tool-inspector'
     node_inspector_close: ".tool-inspector [title='close']"
+    node_inspector_expand: '.tool-inspector [data-description="expand step form"]'
+    side_panel: '.workflow-editor .flex-panel'
+    step_action_bar: '[data-description="workflow step action bar"]'
+    edit_selected_step: '[data-description="edit selected step"]'
+    duplicate_selected_step: '[data-description="duplicate selected step"]'
+    delete_selected_step: '[data-description="delete selected step"]'
+    deselect_step: '[data-description="deselect step"]'
+    connection_sheet: '#input-choices-menu.input-choices-sheet'
+    connection_sheet_choice:
+      type: xpath
+      selector: >
+        //*[@id='input-choices-menu'][contains(@class, 'input-choices-sheet')]//*[@role='menuitem'][starts-with(normalize-space(.), '${label}')]
     canvas_body: '#workflow-canvas'
     canvas_loading: '#workflow-canvas .galaxy-loading-shade'
     attributes_panel: '#edit-attributes'

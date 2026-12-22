@@ -56,12 +56,12 @@ class TestPhoneLayout(SeleniumTestCase):
         self.components._.toolbox_panel.wait_for_absent_or_hidden()
         self._assert_center_panel_fills_screen()
         self.tool_form_execute()
-        self.wait_for_selector_visible("#tool-run-outputs")
+        self.components.tool_form.run_outputs.wait_for_visible()
 
         # So does the history panel, which the bottom bar opens.
         history_panel = self.components.history_panel
         history_panel._.wait_for_absent_or_hidden()
-        history_panel.compact_toggle.wait_for_and_click()
+        self.history_panel_open_compact()
         self.history_panel_wait_for_hid_ok(2)
         self.display_dataset(2)
         history_panel._.wait_for_absent_or_hidden()
@@ -74,7 +74,7 @@ class TestPhoneLayout(SeleniumTestCase):
         self.dataset_populator.new_dataset(history_id, content="2\n", name="phone pear", wait=True)
         self.home()
         history_panel = self.components.history_panel
-        history_panel.compact_toggle.wait_for_and_click()
+        self.history_panel_open_compact()
         self.history_panel_wait_for_hid_ok(2)
 
         # The search takes no room until it is asked for.
@@ -101,13 +101,13 @@ class TestPhoneLayout(SeleniumTestCase):
     def test_side_panel_covers_workflow_list(self):
         self.get("workflows/list")
         # The search toggle is with the other controls of the list, which are a layer of their own.
-        list_search_toggle = "#workflows-list-header .list-header [data-description='toggle search']"
-        self.wait_for_selector_visible(list_search_toggle)
-        assert self.execute_script(SHOWS_JS, list_search_toggle)
+        search_toggle = self.components.workflows.search_toggle
+        search_toggle.wait_for_visible()
+        assert self.execute_script(SHOWS_JS, search_toggle.selector)
 
         # No layer of the center panel shows through a side panel.
         self.open_toolbox()
-        assert not self.execute_script(SHOWS_JS, list_search_toggle)
+        assert not self.execute_script(SHOWS_JS, search_toggle.selector)
 
     @selenium_test
     def test_published_history(self):
@@ -117,9 +117,10 @@ class TestPhoneLayout(SeleniumTestCase):
         self.get(f"published/history?id={history_id}")
 
         # A published item has the same shell, with what the side panel says about it below the item.
-        self.wait_for_selector_visible("#center .history-layout")
+        history_view = self.components.history_view
+        history_view.published_in_center.wait_for_visible()
         self._assert_center_panel_fills_screen()
-        about = self.wait_for_selector_visible("#center .published-item-about")
+        about = history_view.published_about.wait_for_visible()
         assert "About this History" in about.text
 
     @selenium_test
@@ -131,7 +132,7 @@ class TestPhoneLayout(SeleniumTestCase):
         editor.node._(label="first_cat").wait_for_visible()
 
         # The canvas has the screen: the attributes panel, which a wide screen opens with, is closed.
-        self.wait_for_selector_absent_or_hidden(".workflow-editor .flex-panel")
+        editor.side_panel.wait_for_absent_or_hidden()
         self._assert_center_panel_fills_screen()
 
         # A side panel covers the canvas and gives way to the step it inserts.
@@ -142,24 +143,24 @@ class TestPhoneLayout(SeleniumTestCase):
 
         # A tap on a step selects it. Its form opens from the bar of the selected step, over the
         # lower part of the canvas, and expands to cover all of it.
-        self.wait_for_and_click_selector("[node-label='first_cat'] .node-title")
-        self.wait_for_selector_visible("[data-description='workflow step action bar']")
+        editor.node._(label="first_cat").title.wait_for_and_click()
+        editor.step_action_bar.wait_for_visible()
         editor.node_inspector.wait_for_absent_or_hidden()
-        self.wait_for_and_click_selector("[data-description='edit selected step']")
+        editor.edit_selected_step.wait_for_and_click()
         editor.node_inspector.wait_for_visible()
-        self.wait_for_selector_absent_or_hidden("[data-description='workflow step action bar']")
-        covered_width, covered_height = self.execute_script(COVERS_CANVAS_JS, ".tool-inspector")
+        editor.step_action_bar.wait_for_absent_or_hidden()
+        covered_width, covered_height = self.execute_script(COVERS_CANVAS_JS, editor.node_inspector.selector)
         assert covered_width == 1 and 0.4 < covered_height < 0.7, (covered_width, covered_height)
-        self.wait_for_and_click_selector("[data-description='expand step form']")
-        assert self.execute_script(COVERS_CANVAS_JS, ".tool-inspector") == [1, 1]
-        self.wait_for_selector_visible("#workflow-save-button")
+        editor.node_inspector_expand.wait_for_and_click()
+        assert self.execute_script(COVERS_CANVAS_JS, editor.node_inspector.selector) == [1, 1]
+        editor.save_button.wait_for_visible()
 
         # Closing the form leaves the step selected.
         editor.node_inspector_close.wait_for_and_click()
         editor.node_inspector.wait_for_absent_or_hidden()
-        self.wait_for_selector_visible("[data-description='workflow step action bar']")
-        self.wait_for_and_click_selector("[data-description='deselect step']")
-        self.wait_for_selector_absent_or_hidden("[data-description='workflow step action bar']")
+        editor.step_action_bar.wait_for_visible()
+        editor.deselect_step.wait_for_and_click()
+        editor.step_action_bar.wait_for_absent_or_hidden()
 
     @selenium_test
     def test_page_editor(self):
@@ -172,11 +173,11 @@ class TestPhoneLayout(SeleniumTestCase):
         self._assert_center_panel_fills_screen()
 
         # The toolbox covers the text, so it starts out closed and closes once it has been used.
-        self.wait_for_selector_absent_or_hidden(".flex-panel")
-        self.wait_for_and_click_selector("[data-description='markdown insert button']")
-        self.wait_for_selector_visible(".flex-panel .toolMenuContainer")
-        self.wait_for_and_click_selector(".flex-panel .activity-panel-heading")
-        self.wait_for_selector_absent_or_hidden(".flex-panel")
+        editor.toolbox.wait_for_absent_or_hidden()
+        editor.insert_button.wait_for_and_click()
+        editor.toolbox_tools.wait_for_visible()
+        editor.toolbox_heading.wait_for_and_click()
+        editor.toolbox.wait_for_absent_or_hidden()
         editor.markdown_editor.wait_for_visible()
 
     def _assert_center_panel_fills_screen(self):
