@@ -13,6 +13,7 @@ from collections.abc import (
     Callable,
     Iterable,
 )
+from functools import cached_property
 from typing import (
     Any,
     Literal,
@@ -272,7 +273,7 @@ def quay_manifest_platforms(
     cache_key = f"manifest:{namespace}/{image}/{manifest_digest}"
     cached = _cache_get(cache, cache_key)
     if cached is not None:
-        return frozenset(cached)
+        return frozenset(cached) or None
 
     url = f"{QUAY_REPOSITORY_API_ENDPOINT}/{namespace}/{image}/manifest/{manifest_digest}"
     if session is None:
@@ -281,6 +282,8 @@ def quay_manifest_platforms(
     response.raise_for_status()
     data = response.json()
     if not data.get("is_manifest_list"):
+        # Single images don't report a platform. Cache that too, most biocontainers are like this.
+        _cache_set(cache, cache_key, [])
         return None
     manifest_data_raw = data.get("manifest_data")
     if not manifest_data_raw:
@@ -304,66 +307,58 @@ def quay_manifest_platforms(
     return frozenset(platforms)
 
 
-def filter_tags_for_platform(
-    tags: Iterable[str],
-    target_platform: str | None = None,
-    *,
-    namespace: str,
-    image: str,
-    resolution_cache: Optional["ResolutionCache"] = None,
-    session: Session | None = None,
-) -> list[str]:
-    """Keep tags compatible with the target Docker platform.
+class QuayTagPlatforms:
+    """Check which tags of a Quay repository support a target Docker platform.
 
-    Explicit platform suffixes are filtered first. Unsuffixed tags are verified
-    against the registry manifest when metadata is available; unknown legacy
-    unsuffixed tags remain acceptable on linux/amd64 only.
+    Tags are checked one at a time so only the candidates for a request cost a manifest request.
     """
-    target = resolve_target_platform(target_platform)
-    tag_list = list(tags)
-    if not tag_list:
-        return []
 
-    tag_metadata: dict[str, dict[str, Any]] = {}
-    metadata_available = False
-    if resolution_cache is not None:
+    def __init__(
+        self,
+        namespace: str,
+        image: str,
+        target_platform: str | None = None,
+        *,
+        resolution_cache: Optional["ResolutionCache"] = None,
+        session: Session | None = None,
+    ) -> None:
+        self.namespace = namespace
+        self.image = image
+        self.target_platform = resolve_target_platform(target_platform)
+        self.resolution_cache = resolution_cache
+        self.session = session
+
+    @cached_property
+    def _tag_metadata(self) -> dict[str, dict[str, Any]]:
+        """Quay metadata by tag, empty if unavailable."""
+        if self.resolution_cache is None:
+            return {}
         try:
-            tag_metadata = quay_tag_metadata_cached(namespace, image, resolution_cache, session)
-            metadata_available = bool(tag_metadata)
+            return quay_tag_metadata_cached(self.namespace, self.image, self.resolution_cache, self.session)
         except Exception as e:
-            log.debug(f"Unable to fetch tag metadata for {namespace}/{image}: {e}")
+            log.debug(f"Unable to fetch tag metadata for {self.namespace}/{self.image}: {e}")
+            return {}
 
-    filtered: list[str] = []
-    for tag in tag_list:
+    def _manifest_platforms(self, tag: str) -> frozenset[str] | None:
+        digest = self._tag_metadata.get(tag, {}).get("manifest_digest")
+        if not digest:
+            return None
+        try:
+            return quay_manifest_platforms(self.namespace, self.image, digest, self.resolution_cache, self.session)
+        except Exception as e:
+            log.debug(f"Unable to inspect manifest for {self.namespace}/{self.image}:{tag}: {e}")
+            return None
+
+    def supports_target(self, tag: str) -> bool:
         _, suffix_platform = split_platform_suffix(tag)
         if suffix_platform is not None:
-            if suffix_platform == target:
-                filtered.append(tag)
-            continue
-
-        platforms: frozenset[str] | None = None
-        if metadata_available:
-            metadata = tag_metadata.get(tag)
-            if metadata:
-                digest = metadata.get("manifest_digest")
-                if digest:
-                    try:
-                        platforms = quay_manifest_platforms(namespace, image, digest, resolution_cache, session)
-                    except Exception as e:
-                        log.debug(f"Unable to inspect manifest for {namespace}/{image}:{tag}: {e}")
-
+            return suffix_platform == self.target_platform
+        platforms = self._manifest_platforms(tag)
         if platforms is not None:
-            if target in platforms:
-                filtered.append(tag)
-            continue
-
-        # Unknown platform metadata: preserve legacy behaviour on the default
-        # platform, but do not risk pulling an unsuffixed image on other
-        # architectures unless we can verify it.
-        if not metadata_available or target == DEFAULT_DOCKER_PLATFORM:
-            filtered.append(tag)
-
-    return filtered
+            return self.target_platform in platforms
+        # Unknown platform: preserve legacy behaviour on the default platform and when there is no
+        # metadata at all, otherwise do not risk pulling an unverified image.
+        return not self._tag_metadata or self.target_platform == DEFAULT_DOCKER_PLATFORM
 
 
 def _namespace_has_repo_name(namespace: str, repo_name: str, resolution_cache: "ResolutionCache") -> bool:
@@ -656,8 +651,16 @@ def _tag_version(tag: str) -> str:
     return split_tag(base_tag)[0]
 
 
+def _any_tag(tag: str) -> bool:
+    return True
+
+
 def select_single_package_tag(
-    tags: list[str], version: str | None, *, allow_newest_fallback: bool = False
+    tags: list[str],
+    version: str | None,
+    *,
+    allow_newest_fallback: bool = False,
+    is_compatible: Callable[[str], bool] = _any_tag,
 ) -> tuple[str | None, bool]:
     """Pick the best tag for a single-package repo (``tags`` newest-first).
 
@@ -665,24 +668,27 @@ def select_single_package_tag(
     newest tag with ``exact=False`` if ``allow_newest_fallback`` else ``(None, False)``.
     A version-level tag (without a conda build suffix) is preferred over
     build-specific tags when available.
+    Only tags accepted by ``is_compatible`` are picked, it is called for as few tags as possible.
     """
-    if not tags:
-        return None, False
     if version is not None:
         for tag in tags:
             base_tag, _ = split_platform_suffix(tag)
-            if base_tag == version:
+            if base_tag == version and is_compatible(tag):
                 return tag, True
         for tag in tags:
-            if _tag_version(tag) == version:
+            if _tag_version(tag) == version and is_compatible(tag):
                 return tag, True
     if allow_newest_fallback:
-        return tags[0], False
+        return next(filter(is_compatible, tags), None), False
     return None, False
 
 
 def select_mulled_v2_tag(
-    tags: list[str], version_hash: str | None, *, allow_newest_fallback: bool = False
+    tags: list[str],
+    version_hash: str | None,
+    *,
+    allow_newest_fallback: bool = False,
+    is_compatible: Callable[[str], bool] = _any_tag,
 ) -> tuple[str | None, bool]:
     """Pick the best tag for a ``mulled-v2`` repo (``tags`` newest-first).
 
@@ -690,23 +696,22 @@ def select_mulled_v2_tag(
     newest tag carrying that hash; without one (e.g. v1 / unversioned) the newest tag *is* the
     canonical result (``exact=True`` -- there is no finer version to mismatch). When a requested
     ``version_hash`` isn't built, returns the newest tag with ``exact=False`` if
-    ``allow_newest_fallback`` else ``(None, False)``.
+    ``allow_newest_fallback`` else ``(None, False)``. Only tags accepted by ``is_compatible`` are
+    picked, it is called for as few tags as possible.
     """
-    if not tags:
-        return None, False
     if version_hash:
         for tag in tags:
             base_tag, _ = split_platform_suffix(tag)
-            if base_tag == version_hash:
+            if base_tag == version_hash and is_compatible(tag):
                 return tag, True
         for tag in tags:
             base_tag, _ = split_platform_suffix(tag)
-            if base_tag == version_hash or base_tag.startswith(f"{version_hash}-"):
+            if base_tag.startswith(f"{version_hash}-") and is_compatible(tag):
                 return tag, True
-        if allow_newest_fallback:
-            return tags[0], False
-        return None, False
-    return tags[0], True
+        if not allow_newest_fallback:
+            return None, False
+    newest = next(filter(is_compatible, tags), None)
+    return newest, newest is not None and not version_hash
 
 
 def find_remote_mulled_name(
@@ -730,15 +735,12 @@ def find_remote_mulled_name(
     if len(targets) == 1:
         target = targets[0]
         tags = mulled_tags_for(namespace, target.package, resolution_cache=resolution_cache, session=session)
-        tags = filter_tags_for_platform(
-            tags,
-            target_platform,
-            namespace=namespace,
-            image=target.package,
-            resolution_cache=resolution_cache,
-            session=session,
+        platforms = QuayTagPlatforms(
+            namespace, target.package, target_platform, resolution_cache=resolution_cache, session=session
         )
-        tag, exact = select_single_package_tag(tags, target.version, allow_newest_fallback=allow_newest_fallback)
+        tag, exact = select_single_package_tag(
+            tags, target.version, allow_newest_fallback=allow_newest_fallback, is_compatible=platforms.supports_target
+        )
         return MulledNameMatch(f"{target.package}:{tag}", exact) if tag is not None else None
 
     if hash_func == "v2":
@@ -753,15 +755,12 @@ def find_remote_mulled_name(
     else:
         repo_name, version_hash = base_image_name, None
     tags = mulled_tags_for(namespace, repo_name, resolution_cache=resolution_cache, session=session)
-    tags = filter_tags_for_platform(
-        tags,
-        target_platform,
-        namespace=namespace,
-        image=repo_name,
-        resolution_cache=resolution_cache,
-        session=session,
+    platforms = QuayTagPlatforms(
+        namespace, repo_name, target_platform, resolution_cache=resolution_cache, session=session
     )
-    tag, exact = select_mulled_v2_tag(tags, version_hash, allow_newest_fallback=allow_newest_fallback)
+    tag, exact = select_mulled_v2_tag(
+        tags, version_hash, allow_newest_fallback=allow_newest_fallback, is_compatible=platforms.supports_target
+    )
     return MulledNameMatch(f"{repo_name}:{tag}", exact) if tag is not None else None
 
 
@@ -831,7 +830,6 @@ __all__ = (
     "conda_build_target_str",
     "CondaInDockerContext",
     "DEFAULT_CHANNELS",
-    "filter_tags_for_platform",
     "get_files_from_conda_package",
     "host_docker_platform",
     "image_name",
@@ -839,6 +837,7 @@ __all__ = (
     "quay_manifest_platforms",
     "quay_tag_metadata",
     "quay_versions",
+    "QuayTagPlatforms",
     "resolve_target_platform",
     "split_container_name",
     "split_platform_suffix",

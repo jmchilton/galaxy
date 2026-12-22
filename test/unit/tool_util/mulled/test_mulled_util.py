@@ -136,10 +136,12 @@ def quay_repos(monkeypatch):
 
 
 def _find_ngmlr(session, target_platform=None, resolution_cache=None):
+    if resolution_cache is None:
+        resolution_cache = ResolutionCache()
     return find_remote_mulled_name(
         [build_target("ngmlr", version="0.2.7")],
         "biocontainers",
-        resolution_cache=resolution_cache or ResolutionCache(),
+        resolution_cache=resolution_cache,
         session=session,
         target_platform=target_platform,
     )
@@ -174,6 +176,20 @@ def test_find_remote_mulled_v2_picks_build_for_platform(quay_repos, arch):
         target_platform=f"linux/{arch}",
     )
     assert match == (f"{BWA_SAMTOOLS_REPO}:{BWA_SAMTOOLS_HASH}-0-{arch}", True)
+
+
+def test_find_remote_only_inspects_requested_version(quay_repos):
+    session = FakeQuaySession(NGMLR_BUILDS)
+    assert _find_ngmlr(session, "linux/amd64")
+    assert "0.2.6--0" not in session.manifest_requests
+
+
+def test_find_remote_caches_single_image_manifests(quay_repos):
+    session = FakeQuaySession({"0.2.7--h9a82719_3": None})
+    resolution_cache = ResolutionCache()
+    for _ in range(2):
+        assert _find_ngmlr(session, "linux/amd64", resolution_cache) == ("ngmlr:0.2.7--h9a82719_3", True)
+    assert session.manifest_requests == ["0.2.7--h9a82719_3"]
 
 
 def test_find_remote_single_exact(monkeypatch):
