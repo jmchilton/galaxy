@@ -237,6 +237,11 @@ def test_mulled_docker_resolver_uses_target_platform(appinfo, mocker, arch):
     assert container_description.identifier == f"quay.io/biocontainers/foo:1.0--0-{arch}"
 
 
+def test_unsupported_target_platform_is_an_error(appinfo):
+    with pytest.raises(ValueError, match="Unsupported target platform 'linux-amd64'"):
+        MulledDockerContainerResolver(appinfo, target_platform="linux-amd64")
+
+
 @pytest.mark.parametrize("arch", ["amd64", "arm64"])
 @pytest.mark.parametrize(
     "packages,image",

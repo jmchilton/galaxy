@@ -153,7 +153,12 @@ def test_find_remote_prefers_build_over_single_image_version_tag(quay_repos):
 
 
 @pytest.mark.parametrize(
-    "target_platform,tag", [("linux/amd64", "0.2.7--h3be2455_12"), ("linux/arm64", "0.2.7--h84a7dbf_12")]
+    "target_platform,tag",
+    [
+        ("linux/amd64", "0.2.7--h3be2455_12"),
+        ("linux/arm64", "0.2.7--h84a7dbf_12"),
+        ("linux/arm64/v8", "0.2.7--h84a7dbf_12"),
+    ],
 )
 def test_find_remote_picks_build_for_platform(quay_repos, target_platform, tag):
     assert _find_ngmlr(FakeQuaySession(NGMLR_BUILDS), target_platform) == (f"ngmlr:{tag}", True)

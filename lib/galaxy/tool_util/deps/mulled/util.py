@@ -75,6 +75,7 @@ DOCKER_PLATFORM_ALIASES: dict[str, str] = dict(MACHINE_TO_DOCKER_PLATFORM)
 for _platform in DOCKER_PLATFORM_TAG_SUFFIXES.values():
     DOCKER_PLATFORM_ALIASES[_platform] = _platform
 DOCKER_PLATFORM_ALIASES.update(DOCKER_PLATFORM_TAG_SUFFIXES)
+DOCKER_PLATFORM_ALIASES["linux/arm64/v8"] = "linux/arm64"
 QUAY_PLATFORM_CACHE_EXPIRY = 300
 
 
@@ -87,10 +88,11 @@ def resolve_target_platform(target_platform: str | None) -> str:
     """Normalize an explicit target platform, falling back to the host platform."""
     if not target_platform:
         return host_docker_platform()
-    normalized = target_platform.lower()
-    if normalized in DOCKER_PLATFORM_ALIASES:
-        return DOCKER_PLATFORM_ALIASES[normalized]
-    return normalized
+    try:
+        return DOCKER_PLATFORM_ALIASES[target_platform.lower()]
+    except KeyError:
+        supported = ", ".join(DOCKER_PLATFORM_TAG_SUFFIXES.values())
+        raise ValueError(f"Unsupported target platform '{target_platform}', use one of: {supported}") from None
 
 
 def split_platform_suffix(tag: str) -> tuple[str, str | None]:

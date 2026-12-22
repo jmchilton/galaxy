@@ -548,7 +548,7 @@ class CliContainerResolver(ContainerResolver):
     def __init__(self, app_info: "AppInfo", **kwargs) -> None:
         super().__init__(app_info=app_info, **kwargs)
         self._cli_available = bool(which(self.cli))
-        self.target_platform = kwargs.get("target_platform")
+        self.target_platform = resolve_target_platform(kwargs.get("target_platform"))
 
     @property
     def cli_available(self) -> bool:
