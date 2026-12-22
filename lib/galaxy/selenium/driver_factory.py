@@ -1,5 +1,6 @@
 import logging
 import os
+from dataclasses import dataclass
 from typing import (
     Any,
     cast,
@@ -51,12 +52,6 @@ DEFAULT_SELENIUM_REMOTE_HOST = "127.0.0.1"
 DEFAULT_BACKEND_TYPE: Literal["selenium", "playwright"] = "selenium"
 DEFAULT_WINDOW_WIDTH = 1280
 DEFAULT_WINDOW_HEIGHT = 1000
-# The phone emulated with mobile=True: the viewport of a Pixel 7. Emulation covers more than the
-# viewport size - a mobile browser honors the page's viewport meta tag and reports a touch screen,
-# which a narrow desktop window does not.
-MOBILE_WINDOW_WIDTH = 412
-MOBILE_WINDOW_HEIGHT = 839
-MOBILE_DEVICE_SCALE_FACTOR = 2.625
 MOBILE_UNSUPPORTED_MESSAGE = "Mobile emulation needs a Chromium-based browser, not '%s'."
 VALID_LOCAL_BROWSERS = ["CHROME", "FIREFOX"]
 PLAYWRIGHT_UNAVAILABLE_MESSAGE = "playwright must be installed to use the playwright backend, install with 'pip install playwright' and run 'playwright install chromium'"
@@ -91,6 +86,42 @@ class _PlaywrightDriverImpl(HasPlaywrightDriver[Any]):
         return self._timeout_handler
 
 
+@dataclass(frozen=True)
+class DeviceEmulation:
+    """A phone or tablet for a Chromium-based browser to emulate.
+
+    Emulation covers more than the viewport size - a mobile browser honors the page's viewport meta
+    tag and reports a touch screen, which a narrow desktop window does not.
+    """
+
+    width: int
+    height: int
+    scale: float
+    touch: bool = True
+
+    def apply_to_chrome(self, chrome_options: ChromeOptions) -> None:
+        device_metrics = {
+            "width": self.width,
+            "height": self.height,
+            "pixelRatio": self.scale,
+            "mobile": True,
+            "touch": self.touch,
+        }
+        chrome_options.add_experimental_option("mobileEmulation", {"deviceMetrics": device_metrics})
+
+    def playwright_page_options(self) -> dict[str, Any]:
+        return {
+            "viewport": {"width": self.width, "height": self.height},
+            "device_scale_factor": self.scale,
+            "is_mobile": True,
+            "has_touch": self.touch,
+        }
+
+
+# The viewport of a Pixel 7.
+PHONE = DeviceEmulation(width=412, height=839, scale=2.625)
+
+
 class ConfiguredDriver:
     """
     Configured driver factory supporting both Selenium and Playwright backends.
@@ -118,7 +149,7 @@ class ConfiguredDriver:
         remote_port: str = DEFAULT_SELENIUM_REMOTE_PORT,
         headless: bool = False,
         backend_type: Literal["selenium", "playwright"] = DEFAULT_BACKEND_TYPE,
-        mobile: bool = False,
+        emulation: DeviceEmulation | None = None,
     ):
         """
         Initialize a configured driver with the specified backend.
@@ -131,7 +162,7 @@ class ConfiguredDriver:
             remote_port: Remote Selenium Grid port
             headless: Whether to run browser in headless mode
             backend_type: Which backend to use ("selenium" or "playwright")
-            mobile: Whether to emulate a phone (Chromium-based browsers only)
+            emulation: A phone or tablet to emulate (Chromium-based browsers only)
 
         Raises:
             Exception: If Playwright backend is requested with remote=True
@@ -145,7 +176,7 @@ class ConfiguredDriver:
             remote_port=remote_port,
             headless=headless,
             backend_type=backend_type,
-            mobile=mobile,
+            emulation=emulation,
         )
 
         # Validate Playwright limitations
@@ -159,13 +190,13 @@ class ConfiguredDriver:
                     host=remote_host,
                     port=remote_port,
                     browser=browser,
-                    mobile=mobile,
+                    emulation=emulation,
                 )
             else:
                 driver = get_local_driver(
                     browser=browser,
                     headless=headless,
-                    mobile=mobile,
+                    emulation=emulation,
                 )
             # Need larger than default window size for workflow index page, paired list creator.
             driver.set_window_size(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
@@ -176,7 +207,7 @@ class ConfiguredDriver:
             resources = get_playwright_driver(
                 browser=browser,
                 headless=headless,
-                mobile=mobile,
+                emulation=emulation,
             )
             self.driver_impl = cast(HasDriverProtocol, _PlaywrightDriverImpl(resources, timeout_handler))
 
@@ -208,18 +239,7 @@ def get_local_browser(browser):
     return browser
 
 
-def _emulate_mobile(chrome_options: ChromeOptions) -> None:
-    device_metrics = {
-        "width": MOBILE_WINDOW_WIDTH,
-        "height": MOBILE_WINDOW_HEIGHT,
-        "pixelRatio": MOBILE_DEVICE_SCALE_FACTOR,
-        "mobile": True,
-        "touch": True,
-    }
-    chrome_options.add_experimental_option("mobileEmulation", {"deviceMetrics": device_metrics})
-
-
-def get_local_driver(browser=DEFAULT_BROWSER, headless=False, mobile=False) -> WebDriver:
+def get_local_driver(browser=DEFAULT_BROWSER, headless=False, emulation: DeviceEmulation | None = None) -> WebDriver:
     browser = get_local_browser(browser)
     if browser not in VALID_LOCAL_BROWSERS:
         raise AssertionError(f"{browser} not in VALID_LOCAL_BROWSERS ({VALID_LOCAL_BROWSERS})")
@@ -237,11 +257,11 @@ def get_local_driver(browser=DEFAULT_BROWSER, headless=False, mobile=False) -> W
         prefs = {"download.default_directory": DEFAULT_DOWNLOAD_PATH}
         chrome_options.add_experimental_option("prefs", prefs)
         chrome_options.set_capability("goog:loggingPrefs", LOGGING_PREFS)
-        if mobile:
-            _emulate_mobile(chrome_options)
+        if emulation:
+            emulation.apply_to_chrome(chrome_options)
         return driver_class(options=chrome_options)
     else:
-        if mobile:
+        if emulation:
             raise NotImplementedError(MOBILE_UNSUPPORTED_MESSAGE % browser)
         firefox_options = webdriver.FirefoxOptions()
         firefox_options.set_preference("network.proxy.type", 2)
@@ -290,7 +310,7 @@ def get_playwright_browser_type(browser: str = DEFAULT_BROWSER) -> PlaywrightBro
 
 
 def get_playwright_driver(
-    browser: str = DEFAULT_BROWSER, headless: bool = False, mobile: bool = False
+    browser: str = DEFAULT_BROWSER, headless: bool = False, emulation: DeviceEmulation | None = None
 ) -> PlaywrightResources:
     """
     Create Playwright browser resources.
@@ -298,7 +318,7 @@ def get_playwright_driver(
     Args:
         browser: Browser name to launch (CHROME, FIREFOX, auto, etc.)
         headless: Whether to run in headless mode
-        mobile: Whether to emulate a phone (Chromium only)
+        emulation: A phone or tablet to emulate (Chromium only)
 
     Returns:
         PlaywrightResources containing playwright, browser, and page instances
@@ -310,7 +330,7 @@ def get_playwright_driver(
         raise Exception(PLAYWRIGHT_UNAVAILABLE_MESSAGE)
 
     browser_type_name = get_playwright_browser_type(browser)
-    if mobile and browser_type_name != "chromium":
+    if emulation and browser_type_name != "chromium":
         raise NotImplementedError(MOBILE_UNSUPPORTED_MESSAGE % browser)
     playwright = sync_playwright().start()
 
@@ -329,13 +349,8 @@ def get_playwright_driver(
         # Launch browser with headless setting
         browser_instance = browser_type.launch(headless=headless)
 
-        if mobile:
-            page = browser_instance.new_page(
-                viewport={"width": MOBILE_WINDOW_WIDTH, "height": MOBILE_WINDOW_HEIGHT},
-                device_scale_factor=MOBILE_DEVICE_SCALE_FACTOR,
-                is_mobile=True,
-                has_touch=True,
-            )
+        if emulation:
+            page = browser_instance.new_page(**emulation.playwright_page_options())
         else:
             # Create page with viewport size matching Selenium's window size
             page = browser_instance.new_page(viewport={"width": DEFAULT_WINDOW_WIDTH, "height": DEFAULT_WINDOW_HEIGHT})
@@ -353,15 +368,15 @@ def get_playwright_driver(
     )
 
 
-def get_remote_driver(host, port, browser=DEFAULT_BROWSER, mobile=False) -> WebDriver:
+def get_remote_driver(host, port, browser=DEFAULT_BROWSER, emulation: DeviceEmulation | None = None) -> WebDriver:
     # docker run -d -p 4444:4444 -v /dev/shm:/dev/shm selenium/standalone-chrome:3.0.1-aluminum
     options: webdriver.ChromeOptions | webdriver.FirefoxOptions | webdriver.EdgeOptions | SafariOptions
     if browser == "auto" or browser == "CHROME":
         options = webdriver.ChromeOptions()
         options.set_capability("goog:loggingPrefs", LOGGING_PREFS)
-        if mobile:
-            _emulate_mobile(options)
-    elif mobile:
+        if emulation:
+            emulation.apply_to_chrome(options)
+    elif emulation:
         raise NotImplementedError(MOBILE_UNSUPPORTED_MESSAGE % browser)
     elif browser == "FIREFOX":
         options = webdriver.FirefoxOptions()

@@ -1,6 +1,6 @@
 """The layout on a phone-sized screen, where the side panels cover the center panel."""
 
-from galaxy.selenium.driver_factory import MOBILE_WINDOW_WIDTH
+from galaxy.selenium.driver_factory import PHONE
 from .framework import (
     retry_assertion_during_transitions,
     RunsWorkflows,
@@ -52,7 +52,7 @@ return element.contains(document.elementFromPoint(box.left + box.width / 2, box.
 
 
 class TestPhoneLayout(SeleniumTestCase, RunsWorkflows):
-    mobile_viewport = True
+    mobile_viewport = PHONE
     ensure_registered = True
 
     @selenium_test
@@ -292,6 +292,6 @@ class TestPhoneLayout(SeleniumTestCase, RunsWorkflows):
     def _assert_center_panel_fills_screen(self):
         widths = self.execute_script(WIDTHS_JS)
         # Without a viewport meta tag a phone lays the page out about 980px wide and shrinks it.
-        assert widths["layout"] == MOBILE_WINDOW_WIDTH, widths
+        assert widths["layout"] == PHONE.width, widths
         assert widths["content"] <= widths["layout"], widths
         assert widths["center"] == widths["layout"], widths
