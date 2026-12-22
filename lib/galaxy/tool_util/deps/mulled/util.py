@@ -308,8 +308,8 @@ def filter_tags_for_platform(
     tags: Iterable[str],
     target_platform: str | None = None,
     *,
-    namespace: str | None = None,
-    image: str | None = None,
+    namespace: str,
+    image: str,
     resolution_cache: Optional["ResolutionCache"] = None,
     session: Session | None = None,
 ) -> list[str]:
@@ -326,7 +326,7 @@ def filter_tags_for_platform(
 
     tag_metadata: dict[str, dict[str, Any]] = {}
     metadata_available = False
-    if namespace and image and resolution_cache is not None:
+    if resolution_cache is not None:
         try:
             tag_metadata = quay_tag_metadata_cached(namespace, image, resolution_cache, session)
             metadata_available = bool(tag_metadata)

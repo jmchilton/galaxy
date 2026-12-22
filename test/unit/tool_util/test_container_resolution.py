@@ -7,6 +7,7 @@ from galaxy.tool_util.deps.container_classes import DOCKER_CONTAINER_TYPE
 from galaxy.tool_util.deps.container_resolvers.explicit import CachedExplicitSingularityContainerResolver
 from galaxy.tool_util.deps.container_resolvers.mulled import (
     CachedMulledDockerContainerResolver,
+    CachedMulledImageSingleTarget,
     CachedMulledSingularityContainerResolver,
     identifier_to_cached_target,
     MulledDockerContainerResolver,
@@ -236,12 +237,12 @@ def test_mulled_docker_resolver_passes_target_platform(appinfo, mocker):
 
 def test_identifier_to_cached_target_tracks_platform():
     target = identifier_to_cached_target("foo:1.0--0-arm64", "v2")
-    assert target is not None
+    assert isinstance(target, CachedMulledImageSingleTarget)
     assert target.version == "1.0"
     assert target.platform == "linux/arm64"
 
     target = identifier_to_cached_target("foo:1.0-arm64", "v2")
-    assert target is not None
+    assert isinstance(target, CachedMulledImageSingleTarget)
     assert target.version == "1.0"
     assert target.platform == "linux/arm64"
 

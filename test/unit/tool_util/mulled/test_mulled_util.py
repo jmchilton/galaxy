@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from requests import Session
 
 from galaxy.tool_util.deps.container_resolvers import ResolutionCache
 from galaxy.tool_util.deps.mulled import util
@@ -173,8 +174,8 @@ def test_quay_manifest_platforms_parses_manifest_list():
                 ),
             }
 
-    class FakeSession:
-        def get(self, url, timeout=None):
+    class FakeSession(Session):
+        def get(self, url, **kwargs):
             return FakeResponse()
 
     platforms = quay_manifest_platforms(
