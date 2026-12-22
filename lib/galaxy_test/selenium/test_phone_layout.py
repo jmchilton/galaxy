@@ -3,6 +3,7 @@
 from galaxy.selenium.driver_factory import MOBILE_WINDOW_WIDTH
 from .framework import (
     retry_assertion_during_transitions,
+    RunsWorkflows,
     selenium_test,
     SeleniumTestCase,
 )
@@ -16,6 +17,11 @@ steps:
     tool_id: cat1
     in:
       input1: input1
+"""
+
+RUN_TEST_DATA = """
+input1: |
+  1\t2
 """
 
 # How much of the workflow canvas an element covers, as [width, height] ratios.
@@ -45,7 +51,7 @@ return element.contains(document.elementFromPoint(box.left + box.width / 2, box.
 """
 
 
-class TestPhoneLayout(SeleniumTestCase):
+class TestPhoneLayout(SeleniumTestCase, RunsWorkflows):
     mobile_viewport = True
     ensure_registered = True
 
@@ -166,6 +172,25 @@ class TestPhoneLayout(SeleniumTestCase):
         editor.step_action_bar.wait_for_visible()
         editor.deselect_step.wait_for_and_click()
         editor.step_action_bar.wait_for_absent_or_hidden()
+
+    @selenium_test
+    def test_run_workflow_and_view_invocation(self):
+        history_id, inputs = self.workflow_run_setup_inputs(RUN_TEST_DATA)
+        workflow_id = self.workflow_populator.upload_yaml_workflow(EDITOR_WORKFLOW, name="phone run")
+        self.get(f"workflows/run?id={workflow_id}")
+
+        # The run form fills the screen, and nothing covers its Run button.
+        workflow_run = self.components.workflow_run
+        workflow_run.run_workflow.wait_for_visible()
+        self._assert_center_panel_fills_screen()
+        assert self.execute_script(SHOWS_JS, workflow_run.run_workflow.selector)
+        self.workflow_run_specify_inputs(inputs)
+        self.workflow_run_submit()
+
+        # Submitting opens the invocation, which fills the screen as well.
+        self.components.invocations.state_details.wait_for_visible()
+        self._assert_center_panel_fills_screen()
+        self.workflow_populator.wait_for_history_workflows(history_id, expected_invocation_count=1)
 
     @selenium_test
     def test_workflow_editor_connection_sheet(self):
