@@ -331,8 +331,6 @@ class QuayTagPlatforms:
     @cached_property
     def _tag_metadata(self) -> dict[str, dict[str, Any]]:
         """Quay metadata by tag, empty if unavailable."""
-        if self.resolution_cache is None:
-            return {}
         try:
             return quay_tag_metadata_cached(self.namespace, self.image, self.resolution_cache, self.session)
         except Exception as e:

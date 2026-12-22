@@ -45,6 +45,7 @@ from galaxy.tool_util.deps.image_references import (
 from galaxy.util import requests
 from .util import (
     build_target,
+    DEFAULT_DOCKER_PLATFORM,
     find_remote_mulled_name,
     mulled_tags_for,
     MulledNameMatch,
@@ -282,8 +283,14 @@ def _lookup_exact_or_newest(targets: list[CondaTarget], session: Session) -> Mul
     errors propagate to recommend_container's outer handler as a lookup failure.
     """
     try:
+        # Recommendations end up in tools that run elsewhere, so don't depend on the platform of this host.
         return find_remote_mulled_name(
-            targets, BIOCONTAINERS_NAMESPACE, "v2", allow_newest_fallback=True, session=session
+            targets,
+            BIOCONTAINERS_NAMESPACE,
+            "v2",
+            allow_newest_fallback=True,
+            session=session,
+            target_platform=DEFAULT_DOCKER_PLATFORM,
         )
     except HTTPError:
         return None

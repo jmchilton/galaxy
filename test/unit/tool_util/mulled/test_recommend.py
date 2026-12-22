@@ -21,7 +21,10 @@ from galaxy.tool_util.deps.mulled.util import (
     v2_image_name,
 )
 from galaxy.util.unittest_utils import skip_if_quay_down
-from ..util import external_dependency_management
+from ..util import (
+    external_dependency_management,
+    FakeQuaySession,
+)
 
 
 def _version_hash(*name_versions: tuple[str, str]) -> str:
@@ -49,6 +52,7 @@ def _patch_tags(monkeypatch, fake) -> None:
     """
     monkeypatch.setattr(recommend, "mulled_tags_for", fake)
     monkeypatch.setattr(util, "mulled_tags_for", fake)
+    monkeypatch.setattr(util, "quay_tag_metadata", lambda *a, **k: {})
 
 
 @pytest.fixture(autouse=True)
@@ -85,6 +89,12 @@ def test_single_no_version(monkeypatch):
     rec = recommend_container([PackageSpec("samtools")])
     assert rec.image == "quay.io/biocontainers/samtools:1.17--h0_0"
     assert rec.match_quality == MatchQuality.NAME_ONLY
+
+
+def test_single_skips_images_for_other_platforms():
+    session = FakeQuaySession({"0.2.7--h84a7dbf_12": ["arm64"], "0.2.7--h3be2455_12": ["amd64"]})
+    rec = recommend_container([PackageSpec("ngmlr")], session=session)
+    assert rec.image == "quay.io/biocontainers/ngmlr:0.2.7--h3be2455_12"
 
 
 def test_single_uppercase_name_normalized(monkeypatch):
