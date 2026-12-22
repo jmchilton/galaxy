@@ -501,18 +501,17 @@ def targets_to_mulled_name(
                 return None
         return None
 
-    explicit_target_platform = target_platform
     target_platform = resolve_target_platform(target_platform)
-    platform_cache_suffix = f"__platform__{target_platform}" if explicit_target_platform else ""
     if len(targets) == 1:
         target = targets[0]
-        cache_key = f"ns[{namespace}]__single__{target.package}__@__{target.version}{platform_cache_suffix}"
+        cache_key = f"ns[{namespace}]__single__{target.package}__@__{target.version}"
     elif hash_func == "v2":
-        cache_key = f"ns[{namespace}]__{hash_func}__{v2_image_name(targets)}{platform_cache_suffix}"
+        cache_key = f"ns[{namespace}]__{hash_func}__{v2_image_name(targets)}"
     elif hash_func == "v1":
-        cache_key = f"ns[{namespace}]__{hash_func}__{v1_image_name(targets)}{platform_cache_suffix}"
+        cache_key = f"ns[{namespace}]__{hash_func}__{v1_image_name(targets)}"
     else:
         raise Exception(f"Unimplemented mulled hash_func [{hash_func}]")
+    cache_key = f"{cache_key}__platform__{target_platform}"
 
     if cache_key in unresolved_cache:
         return None

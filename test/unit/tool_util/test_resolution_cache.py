@@ -14,6 +14,7 @@ from galaxy.tool_util.deps.mulled.util import (
     QUAY_VERSIONS_CACHE_EXPIRY,
     TAG_CACHE_KEY,
 )
+from .util import FakeQuaySession
 
 
 def _resolution_cache(tmpdir, expire=None):
@@ -75,7 +76,7 @@ def test_targets_to_mulled_name(resolution_cache):
 
 
 def test_targets_to_mulled_name_uses_persistent_cache(resolution_cache):
-    cache_key = "ns[biocontainers]__single__bwa__@__0.7.17"
+    cache_key = "ns[biocontainers]__single__bwa__@__0.7.17__platform__linux/amd64"
     resolution_cache.mulled_resolution_cache[cache_key] = "bwa:0.7.17--h7132678_9"
 
     name = targets_to_mulled_name(
@@ -83,9 +84,26 @@ def test_targets_to_mulled_name_uses_persistent_cache(resolution_cache):
         hash_func="v2",
         namespace="biocontainers",
         resolution_cache=resolution_cache,
+        target_platform="linux/amd64",
     )
 
     assert name == "bwa:0.7.17--h7132678_9"
+
+
+def test_targets_to_mulled_name_cached_per_host_platform(resolution_cache, monkeypatch):
+    resolution_cache.mulled_resolution_cache[NAMESPACE_HAS_REPO_NAME_KEY] = ["bwa"]
+    session = FakeQuaySession({"0.7.17--0-amd64": None, "0.7.17--0-arm64": None})
+    monkeypatch.setattr("galaxy.tool_util.deps.mulled.util.quay_versions", lambda *args: list(session.tags))
+    for machine, tag in (("x86_64", "0.7.17--0-amd64"), ("aarch64", "0.7.17--0-arm64")):
+        monkeypatch.setattr("platform.machine", lambda machine=machine: machine)
+        name = targets_to_mulled_name(
+            [CondaTarget("bwa", "0.7.17")],
+            hash_func="v2",
+            namespace="biocontainers",
+            resolution_cache=resolution_cache,
+            session=session,
+        )
+        assert name == f"bwa:{tag}"
 
 
 def test_mulled_tags_are_written_back_to_persistent_cache(resolution_cache, monkeypatch):
