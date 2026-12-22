@@ -121,6 +121,29 @@ class TestPhoneLayout(SeleniumTestCase, RunsWorkflows):
         assert not self.execute_script(SHOWS_JS, search_toggle.selector)
 
     @selenium_test
+    def test_workflow_list_search_behind_toggle(self):
+        apple_id = self.workflow_populator.upload_yaml_workflow(EDITOR_WORKFLOW, name="phone apple")
+        pear_id = self.workflow_populator.upload_yaml_workflow(EDITOR_WORKFLOW, name="phone pear")
+        self.get("workflows/list")
+        workflows = self.components.workflows
+        workflows.workflow_card_by_id(id=pear_id).wait_for_visible()
+        self._assert_center_panel_fills_screen()
+
+        # The search of a list page is behind its toggle too, and filters the list.
+        workflows.search_box.wait_for_absent_or_hidden()
+        workflows.search_toggle.wait_for_and_click()
+        workflows.search_box.wait_for_and_send_keys("apple")
+        workflows.workflow_card_by_id(id=pear_id).wait_for_absent()
+        workflows.workflow_card_by_id(id=apple_id).wait_for_visible()
+
+        # Closing it keeps the list filtered, and the toggle says so.
+        workflows.search_toggle.wait_for_and_click()
+        workflows.search_box.wait_for_absent_or_hidden()
+        assert workflows.search_toggle.wait_for_visible().get_attribute("data-active") == "true"
+        workflows.workflow_card_by_id(id=pear_id).assert_absent()
+        workflows.workflow_card_by_id(id=apple_id).wait_for_visible()
+
+    @selenium_test
     def test_published_history(self):
         history_id = self.current_history_id()
         self.dataset_populator.new_dataset(history_id, content="1\t2\n", name="phone published", wait=True)
