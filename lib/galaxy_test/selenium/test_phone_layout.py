@@ -142,7 +142,7 @@ class TestPhoneLayout(SeleniumTestCase, RunsWorkflows):
         # Closing it gives the room back and keeps the query, which the toggle then marks.
         history_panel.search_toggle.wait_for_and_click()
         history_panel.search.wait_for_absent_or_hidden()
-        assert history_panel.search_toggle.wait_for_visible().get_attribute("data-active") == "true"
+        self._assert_search_toggle_active(history_panel.search_toggle, "true")
         self.history_panel_wait_for_hid_hidden(2)
 
         # The query is still in the field, where it is cleared.
@@ -151,7 +151,7 @@ class TestPhoneLayout(SeleniumTestCase, RunsWorkflows):
         history_panel.search_reset.wait_for_and_click()
         self.history_panel_wait_for_hid_ok(2)
         history_panel.search_toggle.wait_for_and_click()
-        assert history_panel.search_toggle.wait_for_visible().get_attribute("data-active") == "false"
+        self._assert_search_toggle_active(history_panel.search_toggle, "false")
 
     @selenium_test
     def test_side_panel_covers_workflow_list(self):
@@ -205,10 +205,9 @@ class TestPhoneLayout(SeleniumTestCase, RunsWorkflows):
         editor.edit_selected_step.wait_for_and_click()
         editor.node_inspector.wait_for_visible()
         editor.step_action_bar.wait_for_absent_or_hidden()
-        covered_width, covered_height = self.execute_script(COVERS_CANVAS_JS, editor.node_inspector.selector)
-        assert covered_width == 1 and 0.4 < covered_height < 0.7, (covered_width, covered_height)
+        self._assert_covers_canvas(editor.node_inspector.selector, height=(0.4, 0.7))
         editor.node_inspector_expand.wait_for_and_click()
-        assert self.execute_script(COVERS_CANVAS_JS, editor.node_inspector.selector) == [1, 1]
+        self._assert_covers_canvas(editor.node_inspector.selector, height=(0.99, 1.01))
         editor.save_button.wait_for_visible()
 
         # Closing the form leaves the step selected.
@@ -279,6 +278,16 @@ class TestPhoneLayout(SeleniumTestCase, RunsWorkflows):
         first_cat.wait_for_absent()
         self._wait_for_step_count(2)
         editor.step_action_bar.wait_for_absent_or_hidden()
+
+    @retry_assertion_during_transitions
+    def _assert_search_toggle_active(self, search_toggle, active: str):
+        assert search_toggle.wait_for_visible().get_attribute("data-active") == active
+
+    @retry_assertion_during_transitions
+    def _assert_covers_canvas(self, selector: str, height: tuple[float, float]):
+        # The sheet animates into place, and its edges land on fractions of a pixel.
+        covered_width, covered_height = self.execute_script(COVERS_CANVAS_JS, selector)
+        assert abs(covered_width - 1) < 0.01 and height[0] < covered_height < height[1], (covered_width, covered_height)
 
     @retry_assertion_during_transitions
     def _wait_for_step_count(self, count: int):
