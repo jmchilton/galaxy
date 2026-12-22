@@ -86,7 +86,6 @@ def test_parse_tag_platform_suffix():
     assert str(parsed.version) == "0.2.7"
     assert str(parsed.build_string) == "h84a7dbf_12"
     assert parsed.build_number == 12
-    assert parsed.platform == "linux/arm64"
 
 
 def test_select_mulled_v2_tag_exact():

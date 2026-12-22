@@ -114,7 +114,6 @@ class PARSED_TAG(NamedTuple):
     version: LegacyVersion | Version
     build_string: LegacyVersion | Version
     build_number: int
-    platform: str | None = None
 
 
 def default_mulled_conda_channels_from_env() -> list[str] | None:
@@ -454,9 +453,9 @@ def split_tag(tag: str) -> list[str]:
 
 
 def parse_tag(tag: str) -> PARSED_TAG:
-    """Decompose tag of mulled images into version, build string, build number and platform."""
+    """Decompose tag of mulled images into version, build string and build number, ignoring the platform."""
     version = tag.rsplit(":")[-1]
-    version, platform = split_platform_suffix(version)
+    version, _ = split_platform_suffix(version)
     build_string = "-1"
     build_number = -1
     if match := BUILD_NUMBER_REGEX.search(version):
@@ -476,7 +475,6 @@ def parse_tag(tag: str) -> PARSED_TAG:
         version=parse_version(version),
         build_string=parse_version(build_string),
         build_number=build_number,
-        platform=platform,
     )
 
 
