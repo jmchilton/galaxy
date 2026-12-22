@@ -1,26 +1,26 @@
-import json
-
 import pytest
-from requests import Session
 
 from galaxy.tool_util.deps.container_resolvers import ResolutionCache
 from galaxy.tool_util.deps.mulled import util
 from galaxy.tool_util.deps.mulled.util import (
     build_target,
-    filter_tags_for_platform,
     find_remote_mulled_name,
     get_files_from_conda_package,
     parse_tag,
-    quay_manifest_platforms,
     quay_repositories,
     select_mulled_v2_tag,
     select_single_package_tag,
-    split_platform_suffix,
     v2_image_name,
     version_sorted,
 )
 from galaxy.util.unittest_utils import skip_on_network_error
-from ..util import external_dependency_management
+from ..util import (
+    external_dependency_management,
+    FakeQuaySession,
+)
+
+BWA_SAMTOOLS = [build_target("bwa", version="0.7.17"), build_target("samtools", version="1.17")]
+BWA_SAMTOOLS_REPO, BWA_SAMTOOLS_HASH = v2_image_name(BWA_SAMTOOLS).split(":")
 
 
 def test_quay_repositories_paginates(mocker):
@@ -94,12 +94,6 @@ def test_parse_tag_platform_suffix():
     assert parsed.platform == "linux/arm64"
 
 
-def test_split_platform_suffix():
-    assert split_platform_suffix("1.0--h123_1-arm64") == ("1.0--h123_1", "linux/arm64")
-    assert split_platform_suffix("1.0--h123_1-amd64") == ("1.0--h123_1", "linux/amd64")
-    assert split_platform_suffix("1.0--h123_1") == ("1.0--h123_1", None)
-
-
 def test_select_mulled_v2_tag_exact():
     tags = ["abc123-1", "abc123-0", "def456-0"]
     assert select_mulled_v2_tag(tags, "abc123") == ("abc123-1", True)
@@ -125,126 +119,61 @@ def test_select_mulled_v2_tag_empty():
 # --- find_remote_mulled_name (network faked) --------------------------------
 
 
-NGMLR_TAGS = [
-    "0.2.7",
-    "0.2.7--h84a7dbf_12",
-    "0.2.7--h84a7dbf_12-arm64",
-    "0.2.7--h3be2455_12",
-    "0.2.7--h3be2455_12-amd64",
-]
-NGMLR_TAG_METADATA = {
-    "0.2.7": {"manifest_digest": "sha256:multi"},
-    "0.2.7--h84a7dbf_12": {"manifest_digest": "sha256:arm-list"},
-    "0.2.7--h84a7dbf_12-arm64": {"manifest_digest": "sha256:arm-single"},
-    "0.2.7--h3be2455_12": {"manifest_digest": "sha256:amd-list"},
-    "0.2.7--h3be2455_12-amd64": {"manifest_digest": "sha256:amd-single"},
+NGMLR_BUILDS: dict[str, list[str] | None] = {
+    "0.2.6--0": None,
+    "0.2.7--h9a82719_3": None,
+    "0.2.7--h84a7dbf_12": ["arm64"],
+    "0.2.7--h84a7dbf_12-arm64": None,
+    "0.2.7--h3be2455_12": ["amd64"],
+    "0.2.7--h3be2455_12-amd64": None,
 }
-NGMLR_PLATFORMS = {
-    "sha256:multi": frozenset({"linux/amd64", "linux/arm64"}),
-    "sha256:arm-list": frozenset({"linux/arm64"}),
-    "sha256:amd-list": frozenset({"linux/amd64"}),
-}
+NGMLR_TAGS = {"0.2.7": ["amd64", "arm64", "arm/v7"], **NGMLR_BUILDS}
 
 
-def _mock_ngmlr_metadata(monkeypatch):
-    monkeypatch.setattr(util, "quay_tag_metadata_cached", lambda *a, **k: NGMLR_TAG_METADATA)
-    monkeypatch.setattr(
-        util,
-        "quay_manifest_platforms",
-        lambda namespace, image, digest, *a, **k: NGMLR_PLATFORMS.get(digest),
-    )
+@pytest.fixture
+def quay_repos(monkeypatch):
+    monkeypatch.setattr(util, "quay_repositories", lambda namespace: ["ngmlr", BWA_SAMTOOLS_REPO])
 
 
-def test_quay_manifest_platforms_parses_manifest_list():
-    class FakeResponse:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {
-                "is_manifest_list": True,
-                "manifest_data": json.dumps(
-                    {
-                        "manifests": [
-                            {"platform": {"os": "linux", "architecture": "amd64"}},
-                            {"platform": {"os": "linux", "architecture": "arm64"}},
-                            {"platform": {"os": "linux", "architecture": "arm", "variant": "v7"}},
-                        ]
-                    }
-                ),
-            }
-
-    class FakeSession(Session):
-        def get(self, url, **kwargs):
-            return FakeResponse()
-
-    platforms = quay_manifest_platforms(
-        "biocontainers", "ngmlr", "sha256:multi", resolution_cache=ResolutionCache(), session=FakeSession()
-    )
-    assert platforms == frozenset({"linux/amd64", "linux/arm64", "linux/arm/v7"})
-
-
-def test_filter_tags_for_platform_amd64(monkeypatch):
-    _mock_ngmlr_metadata(monkeypatch)
-    assert filter_tags_for_platform(
-        NGMLR_TAGS,
-        "linux/amd64",
-        namespace="biocontainers",
-        image="ngmlr",
-        resolution_cache=ResolutionCache(),
-    ) == ["0.2.7", "0.2.7--h3be2455_12", "0.2.7--h3be2455_12-amd64"]
-
-
-def test_filter_tags_for_platform_arm64(monkeypatch):
-    _mock_ngmlr_metadata(monkeypatch)
-    assert filter_tags_for_platform(
-        NGMLR_TAGS,
-        "linux/arm64",
-        namespace="biocontainers",
-        image="ngmlr",
-        resolution_cache=ResolutionCache(),
-    ) == ["0.2.7", "0.2.7--h84a7dbf_12", "0.2.7--h84a7dbf_12-arm64"]
-
-
-def test_find_remote_ngmlr_prefers_multi_arch_version_tag(monkeypatch):
-    _mock_ngmlr_metadata(monkeypatch)
-    monkeypatch.setattr(util, "mulled_tags_for", lambda *a, **k: version_sorted(NGMLR_TAGS))
-    match = find_remote_mulled_name(
+def _find_ngmlr(session, target_platform=None, resolution_cache=None):
+    return find_remote_mulled_name(
         [build_target("ngmlr", version="0.2.7")],
         "biocontainers",
-        resolution_cache=ResolutionCache(),
-        target_platform="linux/amd64",
+        resolution_cache=resolution_cache or ResolutionCache(),
+        session=session,
+        target_platform=target_platform,
     )
-    assert match == ("ngmlr:0.2.7", True)
 
 
-def test_find_remote_ngmlr_arm64_falls_back_to_compatible_build(monkeypatch):
-    _mock_ngmlr_metadata(monkeypatch)
-    tags = [tag for tag in NGMLR_TAGS if tag != "0.2.7"]
-    monkeypatch.setattr(util, "mulled_tags_for", lambda *a, **k: version_sorted(tags))
+@pytest.mark.parametrize("target_platform", ["linux/amd64", "linux/arm64", "linux/arm/v7"])
+def test_find_remote_prefers_multi_arch_version_tag(quay_repos, target_platform):
+    assert _find_ngmlr(FakeQuaySession(NGMLR_TAGS), target_platform) == ("ngmlr:0.2.7", True)
+
+
+@pytest.mark.parametrize(
+    "target_platform,tag", [("linux/amd64", "0.2.7--h3be2455_12"), ("linux/arm64", "0.2.7--h84a7dbf_12")]
+)
+def test_find_remote_picks_build_for_platform(quay_repos, target_platform, tag):
+    assert _find_ngmlr(FakeQuaySession(NGMLR_BUILDS), target_platform) == (f"ngmlr:{tag}", True)
+
+
+@pytest.mark.parametrize("machine,tag", [("x86_64", "0.2.7--h3be2455_12"), ("aarch64", "0.2.7--h84a7dbf_12")])
+def test_find_remote_defaults_to_host_platform(quay_repos, monkeypatch, machine, tag):
+    monkeypatch.setattr("platform.machine", lambda: machine)
+    assert _find_ngmlr(FakeQuaySession(NGMLR_BUILDS)) == (f"ngmlr:{tag}", True)
+
+
+@pytest.mark.parametrize("arch", ["amd64", "arm64"])
+def test_find_remote_mulled_v2_picks_build_for_platform(quay_repos, arch):
+    session = FakeQuaySession({f"{BWA_SAMTOOLS_HASH}-0-amd64": None, f"{BWA_SAMTOOLS_HASH}-0-arm64": None})
     match = find_remote_mulled_name(
-        [build_target("ngmlr", version="0.2.7")],
+        BWA_SAMTOOLS,
         "biocontainers",
         resolution_cache=ResolutionCache(),
-        target_platform="linux/arm64",
+        session=session,
+        target_platform=f"linux/{arch}",
     )
-    assert match == ("ngmlr:0.2.7--h84a7dbf_12", True)
-
-
-# --- find_remote_mulled_name (network faked) --------------------------------
-
-
-def test_find_remote_ngmlr_amd64_falls_back_to_compatible_build(monkeypatch):
-    _mock_ngmlr_metadata(monkeypatch)
-    tags = [tag for tag in NGMLR_TAGS if tag != "0.2.7"]
-    monkeypatch.setattr(util, "mulled_tags_for", lambda *a, **k: version_sorted(tags))
-    match = find_remote_mulled_name(
-        [build_target("ngmlr", version="0.2.7")],
-        "biocontainers",
-        resolution_cache=ResolutionCache(),
-        target_platform="linux/amd64",
-    )
-    assert match == ("ngmlr:0.2.7--h3be2455_12", True)
+    assert match == (f"{BWA_SAMTOOLS_REPO}:{BWA_SAMTOOLS_HASH}-0-{arch}", True)
 
 
 def test_find_remote_single_exact(monkeypatch):

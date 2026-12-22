@@ -3,13 +3,12 @@ from subprocess import CalledProcessError
 
 import pytest
 
+from galaxy.tool_util.deps.conda_util import CondaTarget
 from galaxy.tool_util.deps.container_classes import DOCKER_CONTAINER_TYPE
 from galaxy.tool_util.deps.container_resolvers.explicit import CachedExplicitSingularityContainerResolver
 from galaxy.tool_util.deps.container_resolvers.mulled import (
     CachedMulledDockerContainerResolver,
-    CachedMulledImageSingleTarget,
     CachedMulledSingularityContainerResolver,
-    identifier_to_cached_target,
     MulledDockerContainerResolver,
 )
 from galaxy.tool_util.deps.containers import ContainerRegistry
@@ -17,7 +16,9 @@ from galaxy.tool_util.deps.dependencies import (
     AppInfo,
     ToolInfo,
 )
+from galaxy.tool_util.deps.mulled.util import v2_image_name
 from galaxy.tool_util.deps.requirements import ToolRequirement
+from .util import FakeQuaySession
 
 SINGULARITY_IMAGES = (
     "foo:1.0--bar",
@@ -222,48 +223,43 @@ def test_cached_singularity_container_resolver_picks_newest_cached_image(tmp_pat
     assert resolve("bar", None) == "bar:10.0--0"
 
 
-def test_mulled_docker_resolver_passes_target_platform(appinfo, mocker):
+@pytest.mark.parametrize("arch", ["amd64", "arm64"])
+def test_mulled_docker_resolver_uses_target_platform(appinfo, mocker, arch):
     mocker.patch("galaxy.tool_util.deps.container_resolvers.mulled.which", return_value=None)
-    resolver = MulledDockerContainerResolver(appinfo, target_platform="linux/arm64")
-    requirement = ToolRequirement(name="samtools", version="1.10", type="package")
-    tool_info = ToolInfo(requirements=[requirement])
-    targets_to_mulled_name = mocker.patch(
-        "galaxy.tool_util.deps.container_resolvers.mulled.targets_to_mulled_name",
-        return_value="samtools:1.10",
+    mocker.patch("galaxy.tool_util.deps.mulled.util.quay_repositories", return_value=["foo"])
+    resolver = MulledDockerContainerResolver(appinfo, target_platform=f"linux/{arch}")
+    container_description = resolver.resolve(
+        enabled_container_types=["docker"],
+        tool_info=ToolInfo(requirements=[ToolRequirement(name="foo", version="1.0", type="package")]),
+        session=FakeQuaySession({"1.0--0-amd64": None, "1.0--0-arm64": None}),
     )
-    resolver.resolve(enabled_container_types=["docker"], tool_info=tool_info)
-    assert targets_to_mulled_name.call_args.kwargs["target_platform"] == "linux/arm64"
+    assert container_description
+    assert container_description.identifier == f"quay.io/biocontainers/foo:1.0--0-{arch}"
 
 
-def test_identifier_to_cached_target_tracks_platform():
-    target = identifier_to_cached_target("foo:1.0--0-arm64", "v2")
-    assert isinstance(target, CachedMulledImageSingleTarget)
-    assert target.version == "1.0"
-    assert target.platform == "linux/arm64"
-
-    target = identifier_to_cached_target("foo:1.0-arm64", "v2")
-    assert isinstance(target, CachedMulledImageSingleTarget)
-    assert target.version == "1.0"
-    assert target.platform == "linux/arm64"
-
-
-def test_cached_singularity_container_resolver_filters_platform(tmp_path):
-    for image in ("foo:1.0--0-amd64", "foo:1.0--0-arm64"):
-        (tmp_path / image).touch()
-    app_info = AppInfo(container_image_cache_path=str(tmp_path))
-    requirement = ToolRequirement(name="foo", version="1.0", type="package")
-    tool_info = ToolInfo(requirements=[requirement])
-
-    amd64_resolver = CachedMulledSingularityContainerResolver(
-        app_info=app_info, cache_directory=str(tmp_path), target_platform="linux/amd64"
+@pytest.mark.parametrize("arch", ["amd64", "arm64"])
+@pytest.mark.parametrize(
+    "packages,image",
+    [
+        ({"foo": "1.0"}, "foo:1.0--0"),
+        ({"foo": "1.0"}, "foo:1.0"),
+        (
+            {"bwa": "0.7.17", "samtools": "1.17"},
+            v2_image_name([CondaTarget("bwa", "0.7.17"), CondaTarget("samtools", "1.17")]) + "-0",
+        ),
+    ],
+)
+def test_cached_singularity_container_resolver_filters_platform(tmp_path, packages, image, arch):
+    for suffix in ("amd64", "arm64"):
+        (tmp_path / f"{image}-{suffix}").touch()
+    resolver = CachedMulledSingularityContainerResolver(
+        app_info=AppInfo(container_image_cache_path=str(tmp_path)),
+        cache_directory=str(tmp_path),
+        target_platform=f"linux/{arch}",
     )
-    description = amd64_resolver.resolve(enabled_container_types=["singularity"], tool_info=tool_info)
+    requirements = [ToolRequirement(name=name, version=version, type="package") for name, version in packages.items()]
+    description = resolver.resolve(
+        enabled_container_types=["singularity"], tool_info=ToolInfo(requirements=requirements)
+    )
     assert description
-    assert os.path.basename(description.identifier) == "foo:1.0--0-amd64"
-
-    arm64_resolver = CachedMulledSingularityContainerResolver(
-        app_info=app_info, cache_directory=str(tmp_path), target_platform="linux/arm64"
-    )
-    description = arm64_resolver.resolve(enabled_container_types=["singularity"], tool_info=tool_info)
-    assert description
-    assert os.path.basename(description.identifier) == "foo:1.0--0-arm64"
+    assert os.path.basename(description.identifier) == f"{image}-{arch}"
