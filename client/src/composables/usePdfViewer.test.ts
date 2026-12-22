@@ -1,22 +1,35 @@
 import flushPromises from "flush-promises";
+import { http as mswHttp } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type EffectScope, effectScope, type Ref, ref } from "vue";
 
-import { fetchPlugin } from "@/api/plugins";
+import { HttpResponse, useServerMock } from "@/api/client/__mocks__";
 
 import { usePdfViewer } from "./usePdfViewer";
 
 const isTouchDevice = ref(true);
 
-vi.mock("@vueuse/core", () => ({
-    useMediaQuery: () => isTouchDevice,
+vi.mock("@/composables/useCompactViewport", () => ({
+    useTouchDevice: () => ({ isTouchDevice }),
 }));
 
-vi.mock("@/api/plugins", () => ({
-    fetchPlugin: vi.fn(),
-}));
+const { server } = useServerMock();
 
-const mockedFetchPlugin = vi.mocked(fetchPlugin);
+const PDF_PLUGIN = { name: "pdf", description: "", href: "", html: "" };
+
+let pluginRequests: string[];
+
+/** Answers the plugin lookup of the composable as the server does, where the plugin is or is not installed. */
+function servePlugin(installed: boolean) {
+    server.use(
+        mswHttp.get("/api/plugins/:id", ({ params }) => {
+            pluginRequests.push(params.id as string);
+            return installed
+                ? HttpResponse.json(PDF_PLUGIN)
+                : HttpResponse.json({ err_msg: "Not found", err_code: 404001 }, { status: 404 });
+        }),
+    );
+}
 
 let scope: EffectScope;
 
@@ -29,8 +42,8 @@ describe("usePdfViewer", () => {
     beforeEach(() => {
         scope = effectScope();
         isTouchDevice.value = true;
-        mockedFetchPlugin.mockReset();
-        mockedFetchPlugin.mockResolvedValue({ name: "pdf", description: "", href: "", html: "" });
+        pluginRequests = [];
+        servePlugin(true);
     });
 
     afterEach(() => scope.stop());
@@ -41,7 +54,7 @@ describe("usePdfViewer", () => {
         await flushPromises();
         expect(pdfViewer.value).toBeNull();
         expect(pdfViewerPending.value).toBe(false);
-        expect(mockedFetchPlugin).not.toHaveBeenCalled();
+        expect(pluginRequests).toEqual([]);
     });
 
     it("leaves other datasets alone on a touch device", async () => {
@@ -49,7 +62,7 @@ describe("usePdfViewer", () => {
         await flushPromises();
         expect(pdfViewer.value).toBeNull();
         expect(pdfViewerPending.value).toBe(false);
-        expect(mockedFetchPlugin).not.toHaveBeenCalled();
+        expect(pluginRequests).toEqual([]);
     });
 
     it("shows a PDF with the PDF viewer on a touch device", async () => {
@@ -57,13 +70,13 @@ describe("usePdfViewer", () => {
         expect(pdfViewer.value).toBeNull();
         expect(pdfViewerPending.value).toBe(true);
         await flushPromises();
-        expect(mockedFetchPlugin).toHaveBeenCalledWith("pdf");
+        expect(pluginRequests).toEqual(["pdf"]);
         expect(pdfViewer.value).toBe("pdf");
         expect(pdfViewerPending.value).toBe(false);
     });
 
     it("falls back to the browser where the PDF viewer is not installed", async () => {
-        mockedFetchPlugin.mockRejectedValue(new Error("Not found"));
+        servePlugin(false);
         const { pdfViewer, pdfViewerPending } = setup(ref(true));
         await flushPromises();
         expect(pdfViewer.value).toBeNull();
