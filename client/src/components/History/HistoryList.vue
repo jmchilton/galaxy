@@ -48,7 +48,6 @@ import { useFilterTextValidation } from "@/composables/filterTextValidation";
 import { useSelectedItems } from "@/composables/selectedItems/selectedItems";
 import { Toast } from "@/composables/toast";
 import { useCollapsibleSearch } from "@/composables/useCollapsibleSearch";
-import { useCompactViewport } from "@/composables/useCompactViewport";
 import { useHistoryStore } from "@/stores/historyStore";
 import { updateHistoryFields } from "@/stores/services/history.services";
 import { useUserStore } from "@/stores/userStore";
@@ -63,6 +62,7 @@ import GButton from "@/components/BaseComponents/GButton.vue";
 import GLink from "@/components/BaseComponents/GLink.vue";
 import GOverlay from "@/components/BaseComponents/GOverlay.vue";
 import BreadcrumbHeading from "@/components/Common/BreadcrumbHeading.vue";
+import CompactLabel from "@/components/Common/CompactLabel.vue";
 import FilterMenu from "@/components/Common/FilterMenu.vue";
 import Heading from "@/components/Common/Heading.vue";
 import ListHeader from "@/components/Common/ListHeader.vue";
@@ -108,7 +108,6 @@ const breadcrumbItems = [{ title: "Histories", to: "/histories/list" }];
 
 const router = useRouter();
 const userStore = useUserStore();
-const { isCompact } = useCompactViewport();
 const historyStore = useHistoryStore();
 const { confirm } = useConfirmDialog();
 
@@ -638,7 +637,7 @@ onMounted(async () => {
 
             <BNav pills justified class="mb-2">
                 <BNavItem id="histories-my-tab" :active="myView" :disabled="userStore.isAnonymous" to="/histories/list">
-                    <span aria-label="My Histories">{{ isCompact ? "Mine" : "My Histories" }}</span>
+                    <CompactLabel label="My Histories" short-label="Mine" />
                     <LoginRequired
                         v-if="userStore.isAnonymous"
                         target="histories-my-tab"
@@ -649,9 +648,7 @@ onMounted(async () => {
                     :active="sharedView"
                     :disabled="userStore.isAnonymous"
                     to="/histories/list_shared">
-                    <span aria-label="Histories Shared with Me">
-                        {{ isCompact ? "Shared with me" : "Histories Shared with Me" }}
-                    </span>
+                    <CompactLabel label="Histories Shared with Me" short-label="Shared with me" />
                     <LoginRequired
                         v-if="userStore.isAnonymous"
                         target="histories-shared-tab"
@@ -662,7 +659,7 @@ onMounted(async () => {
                     :active="publishedView"
                     :disabled="userStore.isAnonymous"
                     to="/histories/list_published">
-                    <span aria-label="Public Histories">{{ isCompact ? "Public" : "Public Histories" }}</span>
+                    <CompactLabel label="Public Histories" short-label="Public" />
                     <LoginRequired
                         v-if="userStore.isAnonymous"
                         target="histories-published-tab"
@@ -673,7 +670,7 @@ onMounted(async () => {
                     :active="archivedView"
                     :disabled="userStore.isAnonymous"
                     to="/histories/archived">
-                    <span aria-label="Archived Histories">{{ isCompact ? "Archived" : "Archived Histories" }}</span>
+                    <CompactLabel label="Archived Histories" short-label="Archived" />
                     <LoginRequired
                         v-if="userStore.isAnonymous"
                         target="histories-archived-tab"
@@ -728,7 +725,7 @@ onMounted(async () => {
                                 outline
                                 @click="onToggleDeleted">
                                 <FontAwesomeIcon :icon="faTrash" fixed-width />
-                                <span aria-label="Show deleted">{{ isCompact ? "Deleted" : "Show deleted" }}</span>
+                                <CompactLabel label="Show deleted" short-label="Deleted" />
                             </GButton>
                         </template>
                     </div>

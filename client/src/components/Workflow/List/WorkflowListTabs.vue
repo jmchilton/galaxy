@@ -3,10 +3,9 @@ import { BNav, BNavItem } from "bootstrap-vue";
 import { computed } from "vue";
 
 import { useConfig } from "@/composables/config";
-import { useCompactViewport } from "@/composables/useCompactViewport";
 import { useUserStore } from "@/stores/userStore";
-import localize from "@/utils/localization";
 
+import CompactLabel from "@/components/Common/CompactLabel.vue";
 import LoginRequired from "@/components/Common/LoginRequired.vue";
 
 type WorkflowListTab = "curated" | "my" | "shared_with_me" | "published";
@@ -31,8 +30,6 @@ defineProps<Props>();
 
 const userStore = useUserStore();
 const { config, isConfigLoaded } = useConfig();
-
-const { isCompact } = useCompactViewport();
 
 const tabs = computed<TabDefinition[]>(() => {
     const definitions: TabDefinition[] = [];
@@ -89,7 +86,7 @@ const tabs = computed<TabDefinition[]>(() => {
             :active="active === tab.key"
             :disabled="tab.loginRequired && userStore.isAnonymous"
             :to="tab.to">
-            <span :aria-label="localize(tab.label)">{{ localize(isCompact ? tab.shortLabel : tab.label) }}</span>
+            <CompactLabel :label="tab.label" :short-label="tab.shortLabel" />
             <LoginRequired
                 v-if="tab.loginRequired && userStore.isAnonymous"
                 :target="tab.id"
