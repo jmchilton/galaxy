@@ -327,6 +327,7 @@ class QuayTagPlatforms:
         self.target_platform = resolve_target_platform(target_platform)
         self.resolution_cache = resolution_cache
         self.session = session
+        self._platforms_by_tag: dict[str, frozenset[str] | None] = {}
 
     @cached_property
     def _tag_metadata(self) -> dict[str, dict[str, Any]]:
@@ -338,6 +339,11 @@ class QuayTagPlatforms:
             return {}
 
     def _manifest_platforms(self, tag: str) -> frozenset[str] | None:
+        if tag not in self._platforms_by_tag:
+            self._platforms_by_tag[tag] = self._fetch_manifest_platforms(tag)
+        return self._platforms_by_tag[tag]
+
+    def _fetch_manifest_platforms(self, tag: str) -> frozenset[str] | None:
         digest = self._tag_metadata.get(tag, {}).get("manifest_digest")
         if not digest:
             return None
@@ -346,6 +352,10 @@ class QuayTagPlatforms:
         except Exception as e:
             log.debug(f"Unable to inspect manifest for {self.namespace}/{self.image}:{tag}: {e}")
             return None
+
+    def is_verified(self, tag: str) -> bool:
+        """Whether the tag is a manifest list that includes the target platform."""
+        return self.target_platform in (self._manifest_platforms(tag) or ())
 
     def supports_target(self, tag: str) -> bool:
         _, suffix_platform = split_platform_suffix(tag)
@@ -664,15 +674,9 @@ def select_single_package_tag(
 
     Returns ``(tag, exact)``: an exact version match when ``version`` is found, otherwise the
     newest tag with ``exact=False`` if ``allow_newest_fallback`` else ``(None, False)``.
-    A version-level tag (without a conda build suffix) is preferred over
-    build-specific tags when available.
     Only tags accepted by ``is_compatible`` are picked, it is called for as few tags as possible.
     """
     if version is not None:
-        for tag in tags:
-            base_tag, _ = split_platform_suffix(tag)
-            if base_tag == version and is_compatible(tag):
-                return tag, True
         for tag in tags:
             if _tag_version(tag) == version and is_compatible(tag):
                 return tag, True
@@ -700,11 +704,7 @@ def select_mulled_v2_tag(
     if version_hash:
         for tag in tags:
             base_tag, _ = split_platform_suffix(tag)
-            if base_tag == version_hash and is_compatible(tag):
-                return tag, True
-        for tag in tags:
-            base_tag, _ = split_platform_suffix(tag)
-            if base_tag.startswith(f"{version_hash}-") and is_compatible(tag):
+            if (base_tag == version_hash or base_tag.startswith(f"{version_hash}-")) and is_compatible(tag):
                 return tag, True
         if not allow_newest_fallback:
             return None, False
@@ -729,6 +729,9 @@ def find_remote_mulled_name(
     version-hash. With ``allow_newest_fallback`` the newest available tag is returned (with
     ``exact=False``) when there's no exact match; otherwise ``None``. Network errors from
     :func:`mulled_tags_for` propagate to the caller.
+
+    A multi-platform tag for just the version (e.g. ``1.17``) is preferred over tags for its builds.
+    Other version tags are older single images that later builds replaced, so they sort last.
     """
     if len(targets) == 1:
         target = targets[0]
@@ -736,6 +739,8 @@ def find_remote_mulled_name(
         platforms = QuayTagPlatforms(
             namespace, target.package, target_platform, resolution_cache=resolution_cache, session=session
         )
+        if target.version in tags and platforms.is_verified(target.version):
+            return MulledNameMatch(f"{target.package}:{target.version}", True)
         tag, exact = select_single_package_tag(
             tags, target.version, allow_newest_fallback=allow_newest_fallback, is_compatible=platforms.supports_target
         )
@@ -756,6 +761,8 @@ def find_remote_mulled_name(
     platforms = QuayTagPlatforms(
         namespace, repo_name, target_platform, resolution_cache=resolution_cache, session=session
     )
+    if version_hash in tags and platforms.is_verified(version_hash):
+        return MulledNameMatch(f"{repo_name}:{version_hash}", True)
     tag, exact = select_mulled_v2_tag(
         tags, version_hash, allow_newest_fallback=allow_newest_fallback, is_compatible=platforms.supports_target
     )

@@ -81,11 +81,6 @@ def test_select_single_package_tag_empty():
     assert select_single_package_tag([], "1.0") == (None, False)
 
 
-def test_select_single_package_tag_prefers_version_level_tag():
-    tags = ["0.2.7--h3be2455_12-amd64", "0.2.7", "0.2.7--h84a7dbf_12-arm64"]
-    assert select_single_package_tag(tags, "0.2.7") == ("0.2.7", True)
-
-
 def test_parse_tag_platform_suffix():
     parsed = parse_tag("0.2.7--h84a7dbf_12-arm64")
     assert str(parsed.version) == "0.2.7"
@@ -150,6 +145,11 @@ def _find_ngmlr(session, target_platform=None, resolution_cache=None):
 @pytest.mark.parametrize("target_platform", ["linux/amd64", "linux/arm64", "linux/arm/v7"])
 def test_find_remote_prefers_multi_arch_version_tag(quay_repos, target_platform):
     assert _find_ngmlr(FakeQuaySession(NGMLR_TAGS), target_platform) == ("ngmlr:0.2.7", True)
+
+
+def test_find_remote_prefers_build_over_single_image_version_tag(quay_repos):
+    session = FakeQuaySession({"0.2.7": None, "0.2.7--h9a82719_3": None})
+    assert _find_ngmlr(session, "linux/amd64") == ("ngmlr:0.2.7--h9a82719_3", True)
 
 
 @pytest.mark.parametrize(
