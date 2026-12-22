@@ -7,13 +7,18 @@ from galaxy.tool_util.deps.mulled.util import (
     find_remote_mulled_name,
     get_files_from_conda_package,
     parse_tag,
+    quay_manifest_platforms,
     quay_repositories,
+    quay_tag_metadata,
     select_mulled_v2_tag,
     select_single_package_tag,
     v2_image_name,
     version_sorted,
 )
-from galaxy.util.unittest_utils import skip_on_network_error
+from galaxy.util.unittest_utils import (
+    skip_if_quay_down,
+    skip_on_network_error,
+)
 from ..util import (
     external_dependency_management,
     FakeQuaySession,
@@ -234,6 +239,19 @@ def test_find_remote_multi_no_match_returns_none(monkeypatch):
     assert find_remote_mulled_name(targets, "biocontainers") is None
     match = find_remote_mulled_name(targets, "biocontainers", allow_newest_fallback=True)
     assert match is not None and match.exact is False
+
+
+@external_dependency_management
+@skip_if_quay_down
+@pytest.mark.parametrize("target_platform", ["linux/amd64", "linux/arm64"])
+def test_find_remote_live_quay(target_platform):
+    tags = quay_tag_metadata("biocontainers", "ngmlr")
+    platforms = quay_manifest_platforms("biocontainers", "ngmlr", tags["0.2.7"]["manifest_digest"])
+    assert platforms and target_platform in platforms
+    match = find_remote_mulled_name(
+        [build_target("ngmlr", version="0.2.7")], "biocontainers", target_platform=target_platform
+    )
+    assert match and match.exact
 
 
 @external_dependency_management
