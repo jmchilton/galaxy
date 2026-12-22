@@ -1332,6 +1332,7 @@ workflow_editor:
         selector: '//div[@data-output-name="${output_name}"]//span[text()[contains(., "(${extension})")]]'
       output_terminal: "${_} [output-name='${name}']"
       input_terminal: "${_} [input-name='${name}']"
+      input_row: "${_} .node-input:has([input-name='${name}'])"
       input_mapping_icon: "${_} [input-name='${name}'].mapped-over"
       connector_destroy_callout: "${_} [input-name='${name}'] + .delete-terminal-button"
       workflow_output_toggle: "${_} [data-output-name='${name}'] .callout-terminal "

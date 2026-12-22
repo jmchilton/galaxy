@@ -2,6 +2,7 @@
 
 from galaxy.selenium.driver_factory import MOBILE_WINDOW_WIDTH
 from .framework import (
+    retry_assertion_during_transitions,
     selenium_test,
     SeleniumTestCase,
 )
@@ -22,6 +23,10 @@ COVERS_CANVAS_JS = """
 const canvas = document.querySelector("#workflow-canvas").getBoundingClientRect();
 const element = document.querySelector(arguments[0]).getBoundingClientRect();
 return [element.width / canvas.width, element.height / canvas.height];
+"""
+
+STEP_COUNT_JS = """
+return document.querySelectorAll("#workflow-canvas .workflow-node").length;
 """
 
 WIDTHS_JS = """
@@ -161,6 +166,53 @@ class TestPhoneLayout(SeleniumTestCase):
         editor.step_action_bar.wait_for_visible()
         editor.deselect_step.wait_for_and_click()
         editor.step_action_bar.wait_for_absent_or_hidden()
+
+    @selenium_test
+    def test_workflow_editor_connection_sheet(self):
+        workflow_id = self.workflow_populator.upload_yaml_workflow(EDITOR_WORKFLOW, name="phone connections")
+        self.get(f"workflows/edit?id={workflow_id}")
+        editor = self.components.workflow_editor
+        first_cat = editor.node._(label="first_cat")
+        first_cat.wait_for_visible()
+        self.workflow_editor_assert_connected("input1#output", "first_cat#input1")
+
+        # A tap on an input row of the selected step lists what it is connected to as a sheet,
+        # which disconnects it and closes.
+        first_cat.title.wait_for_and_click()
+        editor.step_action_bar.wait_for_visible()
+        first_cat.input_row(name="input1").wait_for_and_click()
+        editor.connection_sheet.wait_for_visible()
+        editor.connection_sheet_choice(label="Disconnect from output of step 1: input1").wait_for_and_click()
+        editor.connection_sheet.wait_for_absent()
+        self.workflow_editor_assert_not_connected("input1#output", "first_cat#input1")
+
+        # The same sheet lists the outputs the input can take.
+        first_cat.input_row(name="input1").wait_for_and_click()
+        editor.connection_sheet_choice(label="Connect to output of step 1: input1").wait_for_and_click()
+        editor.connection_sheet.wait_for_absent()
+        self.workflow_editor_assert_connected("input1#output", "first_cat#input1")
+
+        # The connection made through the sheet is saved with the workflow.
+        self.assert_workflow_has_changes_and_save()
+        workflow = self.workflow_populator.download_workflow(workflow_id)
+        cat_step = next(step for step in workflow["steps"].values() if step["label"] == "first_cat")
+        connection = cat_step["input_connections"]["input1"]
+        connections = connection if isinstance(connection, list) else [connection]
+        assert [c["output_name"] for c in connections] == ["output"], connections
+
+        # Duplicate and Delete of the bar act on the selected step, which stays the original.
+        editor.step_action_bar.wait_for_visible()
+        assert self.execute_script(STEP_COUNT_JS) == 2
+        editor.duplicate_selected_step.wait_for_and_click()
+        self._wait_for_step_count(3)
+        editor.delete_selected_step.wait_for_and_click()
+        first_cat.wait_for_absent()
+        self._wait_for_step_count(2)
+        editor.step_action_bar.wait_for_absent_or_hidden()
+
+    @retry_assertion_during_transitions
+    def _wait_for_step_count(self, count: int):
+        assert self.execute_script(STEP_COUNT_JS) == count
 
     @selenium_test
     def test_page_editor(self):
