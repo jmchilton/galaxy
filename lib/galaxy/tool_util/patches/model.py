@@ -2,13 +2,11 @@
 
 Galaxy reads strictly what it acts on: the ops, the checks, the file's kind, the fields that gate the ops
 (``needed_from``, ``reproducibility``, ``reproducibility_doc``, ``changes_dependencies``, ``script_sha256``), the
-advisory and the rules tying them together, with one exception: a check entry this Galaxy can't read (a check type,
-or a key of a known type, from a later format) is set aside unrun, so the file still loads and its ops apply. The rest
-of a file, and ``codes.yml``, is metadata: a key this Galaxy doesn't know is ignored, an unknown value of a metadata
-enum is read as a fallback that tells the admin no less, and metadata that fails validation (an ``upstream`` or
-``galaxy_change`` entry, a ``reproducibility_reason``, ``provenance``, a ``codes.yml`` entry) is left out. A patch file
-names all of these in one warning, so a collection written for a newer Galaxy still loads. Authoring rules live in the
-collection's own lint.
+advisory and the rules tying them together. The rest of a file, and ``codes.yml``, is metadata: a key this Galaxy
+doesn't know is ignored, an unknown value of a metadata enum is read as a fallback that tells the admin no less, and
+metadata that fails validation (an ``upstream`` or ``galaxy_change`` entry, a ``reproducibility_reason``,
+``provenance``, a ``codes.yml`` entry) is left out. A patch file names all of these in one warning, so a collection
+written for a newer Galaxy still loads. Authoring rules live in the collection's own lint.
 
 Values are read with their YAML type: a number is not read as a boolean or a string, nor a boolean or a float as an
 integer. An optional key is left out, not given null: an explicit null makes the file invalid, in metadata too, unless
@@ -30,7 +28,6 @@ from typing import (
     get_origin,
     List,
     Literal,
-    NamedTuple,
     Optional,
     Pattern,
     Tuple,
@@ -88,9 +85,7 @@ Vulnerable = Literal[True, "unknown"]
 FormatVersion = Literal[1]
 MergeState = Literal["applied", "mismatch"]
 PatchStateName = Literal["applied", "already_applied", "mismatch", "skipped", "advisory", "exposed", "shadowed"]
-# a file's checks on the loaded tool: one of them fails; else one of them this Galaxy can't read, so doesn't run; else
-# all of them pass
-ChecksOutcome = Literal["passed", "failed", "unreadable"]
+ChecksOutcome = Literal["passed", "failed"]
 
 REPRODUCIBILITY_LEVELS: Tuple[ReproducibilityLevel, ...] = get_args(ReproducibilityLevel)
 CHANGE_KINDS: Tuple[ChangeKind, ...] = get_args(ChangeKind)
@@ -686,9 +681,6 @@ class PresentCheck(_FileModel):
 
 
 CheckBody = Union[AbsentCheck, PresentCheck]
-_CHECK_TYPES: Dict[str, Any] = {"absent": AbsentCheck, "present": PresentCheck}
-# the keys of a check type: a key of the other type is known, so stays an error under this one
-_CHECK_KEYS = frozenset(AbsentCheck.model_fields) | frozenset(PresentCheck.model_fields)
 
 
 class PatchCheck(_FileModel):
@@ -708,50 +700,6 @@ class PatchCheck(_FileModel):
         return body
 
 
-def _unreadable_check_label(entry: Any, n: int) -> Optional[str]:
-    """The label of a check entry this Galaxy can't read, which is set aside unrun; None for any other entry, which is
-    read strictly.
-
-    An entry Galaxy can't read has one key, a string: a check type other than ``absent`` and ``present`` holding a
-    mapping, or one of them holding a mapping with string keys that has a key neither type knows, holds no null under
-    such a key, and is a valid check without them. So a malformed known check, or one with such a key beside a
-    problem in what Galaxy knows, still rejects the file. The label is the ``reason`` the entry's mapping holds, when
-    it is a non-empty string, else ``check {n}`` (``n`` numbers the file's check entries from 1).
-    """
-    if not isinstance(entry, dict) or len(entry) != 1:
-        return None
-    ((name, body),) = entry.items()
-    if not isinstance(name, str) or not isinstance(body, dict):
-        return None
-    model = _CHECK_TYPES.get(name)
-    if model is not None:
-        if not all(isinstance(key, str) for key in body):
-            return None
-        unknown = [key for key in body if key not in _CHECK_KEYS]
-        if not unknown or any(body[key] is None for key in unknown):
-            return None
-        try:
-            model.model_validate({k: v for k, v in body.items() if k not in unknown})
-        except ValidationError:
-            return None
-    reason = body.get("reason")
-    return reason if isinstance(reason, str) and reason else f"check {n}"
-
-
-def _set_aside_unreadable_checks(entries: Any) -> Tuple[Any, List[str]]:
-    """``entries`` (a file's raw checks) without the entries this Galaxy can't read, and their labels in file order.
-
-    ``entries`` itself when it has none (or isn't a list); an empty list when every entry is one.
-    """
-    if not isinstance(entries, list):
-        return entries, []
-    labels = [_unreadable_check_label(entry, n) for n, entry in enumerate(entries, start=1)]
-    if not any(labels):
-        return entries, []
-    readable = [entry for entry, label in zip(entries, labels) if label is None]
-    return readable, [label for label in labels if label is not None]
-
-
 class PatchFile(_MetadataFile):
     format_version: StrictFormatVersion
     kind: FileKind
@@ -769,8 +717,7 @@ class PatchFile(_MetadataFile):
     script_sha256: Optional[ScriptGuard] = None
     ops: Optional[List[Entry[PatchOp]]] = Field(default=None, min_length=1)
     # what must be absent from, or present in, the loaded tool; a security file with ops or a mixed file with
-    # security ops only. Once validated, the checks this Galaxy reads, which run (None when every entry is one it
-    # can't read); the others are only labelled, in ``unreadable_checks``.
+    # security ops only
     checks: Optional[List[Entry[PatchCheck]]] = Field(default=None, min_length=1)
     advisory: Optional[Advisory] = None
     # the collection's own metadata: any mapping with string keys, its contents unvalidated like fixes; not acted on
@@ -780,15 +727,6 @@ class PatchFile(_MetadataFile):
     # one by one. What gates the ops, and the advisory admins are shown, stays strict.
     droppable = frozenset({"upstream", "galaxy_change", "reproducibility_reason", "provenance"})
     droppable_entries = frozenset({"upstream", "galaxy_change"})
-
-    _unreadable_checks: List[str] = PrivateAttr(default_factory=list)
-
-    @property
-    def unreadable_checks(self) -> List[str]:
-        """The labels of the check entries this Galaxy can't read, in file order: set aside, they don't run, and the
-        file's ops apply as they would without them. A misspelt check type or key reads as one too, so a collection's
-        own lint should treat a non-empty list as an error."""
-        return self._unreadable_checks
 
     @classmethod
     def _read_nested_leniently(cls, data: Dict[Any, Any], ignored: List[str]) -> None:
@@ -905,52 +843,15 @@ class PatchFile(_MetadataFile):
         if touches != self.changes_dependencies:
             raise ValueError(f"changes_dependencies must be {touches} for these ops")
 
-    @model_validator(mode="wrap")
-    @classmethod
-    def _set_aside_unreadable_checks_first(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> Any:
-        # Keep this the last model validator. Defined after _check_rules, it wraps them as well as the lenient reading:
-        # a file is checked whole without these checks, and metadata that fails validation is still left out beside
-        # them. A model validator defined below it would run outside it, and that validator's errors would skip the
-        # fallback to the errors of the file as written.
-        entries, labels = _set_aside_unreadable_checks(data.get("checks") if isinstance(data, dict) else None)
-        if not labels:
-            return handler(data)
-        readable = dict(data)
-        if entries:
-            readable["checks"] = entries
-        else:
-            del readable["checks"]
-        try:
-            parsed = handler(readable)
-        except ValidationError:
-            parsed = None
-        if parsed is None or not parsed.ops_of_kind(SECURITY):
-            # A file that is invalid without them, or allows no checks, is invalid as it is: validate it whole, so the
-            # errors are those of the file as written, each where the file has it. Its entries Galaxy can't read fail
-            # strict validation, so this raises.
-            return handler(data)
-        parsed._unreadable_checks = labels
-        return parsed
-
 
 _CHECK_LIST: TypeAdapter[List[PatchCheck]] = TypeAdapter(Annotated[List[Entry[PatchCheck]], Field(min_length=1)])
 
 
-class StandaloneChecks(NamedTuple):
-    """The checks of a patch file that fails to load, read on their own."""
-
-    # the checks this Galaxy reads, which run; empty when every entry is one it can't read
-    checks: List[PatchCheck]
-    # the labels of the entries it can't read, in file order
-    unreadable: List[str]
-
-
-def standalone_checks(data: Any) -> Optional[StandaloneChecks]:
+def standalone_checks(data: Any) -> Optional[List[PatchCheck]]:
     """The checks of a patch file that fails to load, read on their own; None when they don't validate.
 
     Only a file whose raw kind and ops allow checks has them: a security file with ops, or a mixed file with an op
-    of kind security. An entry this Galaxy can't read is set aside as in a file that loads (``PatchFile``), with its
-    label; the others validate as a file's checks do.
+    of kind security.
     """
     if not isinstance(data, dict) or data.get("checks") is None:
         return None
@@ -963,12 +864,10 @@ def standalone_checks(data: Any) -> Optional[StandaloneChecks]:
         allowed = data.get("kind") == SECURITY
     if not allowed:
         return None
-    entries, unreadable = _set_aside_unreadable_checks(data["checks"])
     try:
-        checks = _CHECK_LIST.validate_python(entries) if entries or not unreadable else []
+        return _CHECK_LIST.validate_python(data["checks"])
     except ValidationError:
         return None
-    return StandaloneChecks(checks, unreadable)
 
 
 class CodeEntry(_MetadataModel):
@@ -1059,9 +958,6 @@ class PatchState(BaseModel):
     checks: Optional[ChecksOutcome] = None
     # the failing checks' reasons, in file order
     failed_checks: List[str] = Field(default_factory=list)
-    # the labels of that file's checks this Galaxy can't read (a later format's), which don't run, in file order: each
-    # one's reason, or ``check {n}`` numbering the file's checks from 1
-    unreadable_checks: List[str] = Field(default_factory=list)
 
 
 class ToolPatchInfo(BaseModel):
