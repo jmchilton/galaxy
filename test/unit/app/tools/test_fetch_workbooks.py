@@ -195,6 +195,67 @@ def test_parse_ignores_trailing_blank_rows():
     assert parsed.rows == [{"url": "https://example.org/a.bed", "name": "a"}]
 
 
+def _fetch_workbook_base64(rows: list[list[str | None]], workbook_format: str) -> str:
+    """``rows``, header row first, as an xlsx or tsv fetch workbook - None is an empty cell."""
+    if workbook_format == "tsv":
+        return _text_base64("".join("\t".join(cell or "" for cell in row) + "\n" for row in rows))
+    workbook = Workbook()
+    _write_rows(workbook, rows, first_row=1)
+    return _xlsx_base64(workbook)
+
+
+@pytest.mark.parametrize("workbook_format", ["xlsx", "tsv"])
+def test_parse_skips_blank_rows(workbook_format: str):
+    rows = [
+        ["URI", "List Identifier"],
+        ["https://example.org/a.fastq.gz", "a"],
+        [None, None],
+        ["https://example.org/b.fastq.gz", "b"],
+        [None, "  "],
+        [None, None],
+        ["https://example.org/c.fastq.gz", "c"],
+    ]
+    parsed = parse(ParseFetchWorkbook(content=_fetch_workbook_base64(rows, workbook_format)))
+    assert [row["list_identifiers"] for row in parsed.rows] == ["a", "b", "c"]
+
+
+def test_parse_skips_empty_lines_in_text_workbook():
+    tsv = "URI\tName\nhttps://example.org/a.bed\ta\n\nhttps://example.org/b.bed\tb\n"
+    parsed = parse(ParseFetchWorkbook(content=_text_base64(tsv)))
+    assert [row["name"] for row in parsed.rows] == ["a", "b"]
+
+
+@pytest.mark.parametrize("workbook_format", ["xlsx", "tsv"])
+@pytest.mark.parametrize("identifying_column_title", ["List Identifier", "Name"])
+def test_parse_rejects_row_with_values_but_no_uri(workbook_format: str, identifying_column_title: str):
+    rows = [
+        ["URI", identifying_column_title],
+        ["https://example.org/a.fastq.gz", "a"],
+        [None, "b"],
+        ["https://example.org/c.fastq.gz", "c"],
+    ]
+    with pytest.raises(RequestParameterInvalidException) as exception_info:
+        parse(ParseFetchWorkbook(content=_fetch_workbook_base64(rows, workbook_format)))
+    assert str(exception_info.value).startswith('Row 3 has values but nothing in the "URI" column.')
+
+
+def test_parse_reports_every_row_with_values_but_no_uri():
+    rows: list[list[str | None]] = [["URI 1 (Forward)", "URI 2 (Reverse)", "List Identifier"]]
+    rows += [[None, f"https://example.org/{i}_2.fastq.gz", f"sample{i}"] for i in range(12)]
+    rows.insert(2, [None, None, None])
+    with pytest.raises(RequestParameterInvalidException) as exception_info:
+        parse(ParseFetchWorkbook(content=_fetch_workbook_base64(rows, "xlsx")))
+    assert str(exception_info.value).startswith(
+        'Rows 2, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 2 more have values but nothing in the "URI 1 (Forward)" column.'
+    )
+
+
+def test_parse_generated_workbook_skips_blank_rows_beside_instructions():
+    data = [["https://example.org/a.fastq.gz", "a"], [], [], ["https://example.org/d.fastq.gz", "d"]]
+    parsed = parse(ParseFetchWorkbook(content=_xlsx_base64(_generated_list_workbook(data))))
+    assert [row["list_identifiers"] for row in parsed.rows] == ["a", "d"]
+
+
 def test_parse_generated_workbook_with_added_columns_over_instructions():
     # Columns C and D are added metadata; the instructions' labels are left in D below the data.
     workbook = _generated_list_workbook(
@@ -211,6 +272,14 @@ def test_parse_generated_workbook_with_added_columns_over_instructions():
         {"url": "https://example.org/a.fastq.gz", "list_identifiers": "a", "dbkey": "hg38", "name": "first"},
         {"url": "https://example.org/b.fastq.gz", "list_identifiers": "b", "dbkey": "mm10", "name": "second"},
     ]
+
+
+def test_parse_reads_past_blank_rows_no_more_numerous_than_the_data():
+    # More blank rows in all than may follow the data, but never more of them than rows read so far.
+    names = [f"sample{i}" for i in range(1200)]
+    tsv = "URI\tName\n" + "".join(f"https://example.org/{name}.bed\t{name}\n\n" for name in names)
+    parsed = parse(ParseFetchWorkbook(content=_text_base64(tsv)))
+    assert [row["name"] for row in parsed.rows] == names
 
 
 def test_parse_does_not_read_rows_far_below_the_data():

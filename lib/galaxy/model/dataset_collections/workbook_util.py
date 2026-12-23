@@ -5,7 +5,10 @@ workbooks.
 """
 
 import base64
-from collections.abc import Generator
+from collections.abc import (
+    Collection,
+    Generator,
+)
 from csv import (
     Dialect,
     reader,
@@ -399,3 +402,70 @@ def read_column_header_titles(worksheet: Worksheet) -> list[str]:
         titles.append(value)
         index += 1
     return titles
+
+
+MAX_ROW_NUMBERS_IN_EXCEPTION = 10
+# How many more blank rows than other rows a sheet may hold before reading stops.
+BLANK_ROW_ALLOWANCE = 1000
+
+
+def _is_empty_cell(row: tuple[Any, ...], column_index: int) -> bool:
+    """Whether ``row`` holds nothing at ``column_index``. 0 and False are values, whitespace is not."""
+    if column_index >= len(row):
+        return True
+    value = row[column_index]
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def read_data_rows(
+    workbook: ReadOnlyWorkbook,
+    num_columns: int,
+    *,
+    identifying_column_indexes: Collection[int],
+    required_column_index: int,
+    required_column_title: str,
+) -> list[tuple[Any, ...]]:
+    """Return the rows below the header row that hold data, ``num_columns`` wide as ``iter_rows`` gives them.
+
+    Only the cells in ``identifying_column_indexes`` decide whether a row holds data.
+    Callers leave out the columns users add for extra metadata, because the
+    instructions a generated workbook carries beside its own columns sit under them.
+    A row with no identifying cell filled in is blank and skipped wherever it is. A
+    row with some filled in but not ``required_column_index`` is rejected rather than
+    dropped, and all such rows are reported together by their row number in the sheet.
+    ``required_column_index`` must be one of the identifying columns, or a row holding
+    only that cell would be skipped as blank.
+
+    Reading stops once blank rows outnumber the other rows by more than
+    ``BLANK_ROW_ALLOWANCE``, so a sheet whose used range runs far past its data, as
+    with formatted but empty rows, is not read to its end.
+    """
+    rows: list[tuple[Any, ...]] = []
+    incomplete_row_numbers: list[int] = []
+    blank_row_count = 0
+    for row_number, row in enumerate(workbook.iter_rows(num_columns), start=1):
+        if row_number == 1:  # skip column headers
+            continue
+        if all(_is_empty_cell(row, column_index) for column_index in identifying_column_indexes):
+            blank_row_count += 1
+            other_row_count = len(rows) + len(incomplete_row_numbers)
+            if blank_row_count - other_row_count > BLANK_ROW_ALLOWANCE:
+                break
+        elif _is_empty_cell(row, required_column_index):
+            incomplete_row_numbers.append(row_number)
+        else:
+            rows.append(row)
+    if incomplete_row_numbers:
+        raise RequestParameterInvalidException(_incomplete_rows_message(incomplete_row_numbers, required_column_title))
+    return rows
+
+
+def _incomplete_rows_message(row_numbers: list[int], required_column_title: str) -> str:
+    listed = [str(row_number) for row_number in row_numbers[:MAX_ROW_NUMBERS_IN_EXCEPTION]]
+    if len(row_numbers) > len(listed):
+        listed.append(f"{len(row_numbers) - len(listed)} more")
+    if len(listed) > 1:
+        which_rows = f"Rows {', '.join(listed[:-1])} and {listed[-1]} have"
+    else:
+        which_rows = f"Row {listed[0]} has"
+    return f'{which_rows} values but nothing in the "{required_column_title}" column. Fill in that column or clear the other cells.'
