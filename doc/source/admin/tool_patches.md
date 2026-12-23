@@ -44,7 +44,7 @@ Two options limit which patches Galaxy applies. A patch over either limit is not
 | `tool_patch_reproducibility` | `ordinary_inputs` | The highest reproducibility impact allowed, from lowest: `identical`, `rejects_inputs`, `unusual_inputs`, `ordinary_inputs`. Each patch file declares its level. | `reproducibility_above_cap` |
 | `tool_patch_dependency_changes` | `true` | Whether a patch may change a tool's dependencies, the packages and containers it runs with. | `dependency_changes_disabled` |
 
-A patch at `identical` leaves job outputs byte-identical, so every setting allows it. [Configuration Options](options.rst) describes each level.
+A patch at `identical` leaves job outputs byte-identical, so every `tool_patch_reproducibility` setting allows it. [Configuration Options](options.rst) describes each level.
 
 ## Checks
 
@@ -70,7 +70,7 @@ The outcome for each patched tool is its **patch state**:
 | `already_applied` | The installed tool already contains the fix. | Nothing. |
 | `mismatch` | The patch doesn't fit the installed tool, usually because the tool's content differs from what the patch was written for. Galaxy leaves the change out. | Nothing if `checks` is `passed`: the tool was fixed some other way. Otherwise update the repository to its latest installable revision at that version. If the mismatch persists, report it to the collection. |
 | `skipped` | Every compat change in the file is for a later Galaxy release (see [Release gating](#release-gating)). | Nothing. |
-| `advisory` | Nothing was applied. Either a policy limit held the patch back, or the collection has an advisory for this tool version instead of a patch. | Follow the advisory's message, which may ask you to raise a limit or upgrade the tool. |
+| `advisory` | No change of this kind was applied. Either a policy limit held the patch back, or the collection has an advisory for this tool version instead of a patch. | Follow the advisory's message, which may ask you to raise a limit or upgrade the tool. |
 | `exposed` | A check found the problem still present in the loaded tool (see [Checks](#checks)). The tool loads as usual. | Upgrade the tool, or get the fix onto it. |
 | `shadowed` | An earlier collection's file for this tool is unusable, and it keeps this collection's patch from applying (see [Several collections](#several-collections)). | Fix or remove the earlier collection's file, or reorder `tool_patch_paths`. |
 
