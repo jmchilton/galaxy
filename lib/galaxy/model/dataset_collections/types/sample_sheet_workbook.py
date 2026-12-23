@@ -209,14 +209,25 @@ def parse_workbook(payload: ParseWorkbook) -> ParsedWorkbook:
     extra_columns, inferred_columns_log = _read_extra_column_headers(workbook, payload)
     parse_log.extend(inferred_columns_log)
     rows = _load_row_data(workbook, payload, inferred_columns_log)
-    if not workbook.typed:
-        _normalize_rows(rows, payload)
-    _text_columns_to_text(rows, payload)
+    _match_rows_to_column_types(workbook, rows, payload)
     return ParsedWorkbook(
         rows=rows,
         extra_columns=[c.parsed_column for c in extra_columns],
         parse_log=parse_log,
     )
+
+
+def _match_rows_to_column_types(workbook: ReadOnlyWorkbook, rows: ParsedRows, payload: AnyParseWorkbook) -> None:
+    """Give both kinds of workbook the same row values for the same sheet.
+
+    An Excel file holds typed cells, so its text columns are turned into text. A
+    text file holds only text, so its ``int``, ``float`` and ``boolean`` columns
+    are turned into those types.
+    """
+    if workbook.typed:
+        _text_columns_to_text(rows, payload)
+    else:
+        _normalize_rows(rows, payload)
 
 
 def _normalize_rows(rows: ParsedRows, payload: AnyParseWorkbook) -> None:
@@ -305,9 +316,7 @@ def parse_workbook_for_collection(payload: ParseWorkbookForCollection) -> Parsed
     parse_log: SampleSheetParseLog = []
     parse_log.extend(parse_format_messages(workbook))
     rows = _load_row_data(workbook, payload, [])
-    if not workbook.typed:
-        _normalize_rows(rows, payload)
-    _text_columns_to_text(rows, payload)
+    _match_rows_to_column_types(workbook, rows, payload)
     return ParsedWorkbook(rows=rows, extra_columns=[], parse_log=parse_log)
 
 
