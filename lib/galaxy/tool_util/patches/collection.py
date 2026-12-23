@@ -99,23 +99,19 @@ class UnloadedPatch:
     """A patch file that was read but fails to load: what Galaxy still reads from it."""
 
     sha256: str
-    # its checks this Galaxy reads, when they validate on their own and the file's kind and ops allow checks
+    # its checks, when they validate on their own and the file's kind and ops allow checks
     checks: Optional[List[PatchCheck]]
     # the content an override is for, from the file's advisory
     expanded_sha256: Optional[str]
-    # the labels of its checks this Galaxy can't read, when the others validate
-    unreadable_checks: List[str]
 
     @classmethod
     def read(cls, data: Any, sha256: str) -> "UnloadedPatch":
         advisory = data.get("advisory") if isinstance(data, dict) else None
         expanded_sha256 = advisory.get("expanded_sha256") if isinstance(advisory, dict) else None
-        checks = standalone_checks(data)
         return cls(
             sha256=sha256,
-            checks=checks.checks if checks is not None else None,
+            checks=standalone_checks(data),
             expanded_sha256=expanded_sha256 if isinstance(expanded_sha256, str) else None,
-            unreadable_checks=checks.unreadable if checks is not None else [],
         )
 
 

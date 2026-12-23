@@ -4,8 +4,7 @@ Selectors have the ops' semantics (``.`` selects the root; a check's path is nev
 element's own text (lxml ``.text``, no text reading as ''), and searches it with the check's pattern, compiled when
 the file was validated. A check with a pattern reads elements below the root, whose own text is only white space. A
 check without a pattern only asks whether its path selects an element: an ``absent`` one fails when it selects any, a
-``present`` one passes when it selects one that isn't negated. A check this Galaxy can't read (from a later format)
-doesn't run; its file's states report it (``unreadable_checks``), and each process warns once about the file.
+``present`` one passes when it selects one that isn't negated.
 """
 
 import logging
@@ -40,9 +39,6 @@ log = logging.getLogger(__name__)
 # (path, within, error) of the checks already reported as unevaluable in this process
 _unevaluable: Set[Tuple[str, Optional[str], str]] = set()
 _unevaluable_lock = threading.Lock()
-# (collection, path, labels) of the files whose checks this Galaxy can't read already reported in this process
-_unreadable: Set[Tuple[str, str, Tuple[str, ...]]] = set()
-_unreadable_lock = threading.Lock()
 
 
 def is_negated(element: etree._Element) -> bool:
@@ -263,22 +259,6 @@ def _warn_unevaluable(check: PatchCheck, error: Exception) -> None:
         body.path,
         f" within {within!r}" if within is not None else "",
         seen[2],
-    )
-
-
-def warn_unreadable_checks(collection: str, path: str, labels: Sequence[str]) -> None:
-    """Warn that the file at ``path`` in ``collection`` holds checks this Galaxy can't read, which don't run (named by
-    their labels): once per file and labels in this process, however many tools or loads it serves."""
-    seen = (collection, path, tuple(labels))
-    with _unreadable_lock:
-        if seen in _unreadable:
-            return
-        _unreadable.add(seen)
-    log.warning(
-        "tool patches: %s %s has checks Galaxy can't read, not run: %s",
-        collection,
-        path,
-        ", ".join(f'"{label}"' for label in labels),
     )
 
 
