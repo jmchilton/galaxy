@@ -3222,7 +3222,7 @@ def test_a_check_lxml_refuses_on_a_tool_warns_once_per_selector(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # the warning is once per selector and error in the process: start from none warned
-    monkeypatch.setattr(patch_checks, "_unevaluable", set())
+    monkeypatch.setattr(patch_checks, "_warned", set())
     checks = [
         unvalidated_check("absent", path="inputs/param x", pattern="x"),
         unvalidated_check("present", path="param x", within="inputs"),
@@ -6493,7 +6493,7 @@ def checks_and_labels_of(tool_source: ToolSource) -> List[Tuple[str, str, Option
 @pytest.fixture
 def no_unreadable_warnings_yet(monkeypatch: pytest.MonkeyPatch) -> None:
     # the warning is once per file in the process: start from none warned
-    monkeypatch.setattr(patch_checks, "_unreadable", set())
+    monkeypatch.setattr(patch_checks, "_warned", set())
 
 
 @pytest.mark.parametrize(

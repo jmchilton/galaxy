@@ -12,7 +12,6 @@ import logging
 import threading
 from typing import (
     List,
-    Optional,
     Sequence,
     Set,
     Tuple,
@@ -30,12 +29,9 @@ from .xmlutil import find
 
 log = logging.getLogger(__name__)
 
-# (path, within, error) of the checks already reported as unevaluable in this process
-_unevaluable: Set[Tuple[str, Optional[str], str]] = set()
-_unevaluable_lock = threading.Lock()
-# (collection, path, labels) of the files whose checks this Galaxy can't read already reported in this process
-_unreadable: Set[Tuple[str, str, Tuple[str, ...]]] = set()
-_unreadable_lock = threading.Lock()
+# (message, arguments) of the warnings about checks already logged in this process
+_warned: Set[Tuple[str, Tuple[str, ...]]] = set()
+_warned_lock = threading.Lock()
 
 
 def is_negated(element: etree._Element) -> bool:
@@ -98,31 +94,30 @@ def _passes_on_tool(root: etree._Element, check: PatchCheck) -> bool:
         return False
 
 
+def _warn_once(message: str, *args: str) -> None:
+    """Log a warning the first time this process gives it, however many tools or loads repeat it."""
+    with _warned_lock:
+        if (message, args) in _warned:
+            return
+        _warned.add((message, args))
+    log.warning(message, *args)
+
+
 def _warn_unevaluable(check: PatchCheck, error: Exception) -> None:
     body = check.body
     within = body.within if isinstance(body, PresentCheck) else None
-    seen = (body.path, within, f"{type(error).__name__}: {error}")
-    with _unevaluable_lock:
-        if seen in _unevaluable:
-            return
-        _unevaluable.add(seen)
-    log.warning(
+    _warn_once(
         "tool patches: a check with path %r%s can't be evaluated on a tool, counted as failing: %s",
         body.path,
         f" within {within!r}" if within is not None else "",
-        seen[2],
+        f"{type(error).__name__}: {error}",
     )
 
 
 def warn_unreadable_checks(collection: str, path: str, labels: Sequence[str]) -> None:
     """Warn that the file at ``path`` in ``collection`` holds checks this Galaxy can't read, which don't run (named by
     their labels): once per file and labels in this process, however many tools or loads it serves."""
-    seen = (collection, path, tuple(labels))
-    with _unreadable_lock:
-        if seen in _unreadable:
-            return
-        _unreadable.add(seen)
-    log.warning(
+    _warn_once(
         "tool patches: %s %s has checks Galaxy can't read, not run: %s",
         collection,
         path,
