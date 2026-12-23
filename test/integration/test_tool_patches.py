@@ -266,3 +266,15 @@ class TestToolPatchChecksPass(BaseToolPatchesIntegrationTestCase):
         assert (state["state"], state["collection"], state["path"]) == ("applied", CHECKS_COLLECTION, PATCH_PATH)
         assert (state["checks"], state["failed_checks"], state["shadowed"]) == ("passed", [], [SITE_COLLECTION])
         assert "#set $clean_identifier" in self._raw_tool_source()
+
+
+class TestToolPatchUnreadableCheck(BaseToolPatchesIntegrationTestCase):
+    """A file holding a check of a type Galaxy doesn't know: its ops still apply, and its other check still runs."""
+
+    collection = "identifier_single_unsanitized_later_check"
+
+    def test_patch_applies_and_api_reports_the_unreadable_check(self):
+        (state,) = self._patch_states()
+        assert (state["state"], state["checks"], state["failed_checks"]) == ("applied", "unreadable", [])
+        assert state["unreadable_checks"] == ["A check of a type from a later format."]
+        assert "#set $clean_identifier" in self._raw_tool_source()
