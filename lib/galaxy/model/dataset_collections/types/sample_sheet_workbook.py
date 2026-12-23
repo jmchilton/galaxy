@@ -33,6 +33,7 @@ from galaxy.model.dataset_collections.workbook_util import (
     add_extra_column_help_as_new_sheet,
     add_instructions_to_sheet,
     Base64StringT,
+    cell_value_to_text,
     ContentTypeMessage,
     CsvDialectInferenceMessage,
     ExtraColumnsHelpConfiguration,
@@ -210,6 +211,7 @@ def parse_workbook(payload: ParseWorkbook) -> ParsedWorkbook:
     rows = _load_row_data(workbook, payload, inferred_columns_log)
     if not workbook.typed:
         _normalize_rows(rows, payload)
+    _text_columns_to_text(rows, payload)
     return ParsedWorkbook(
         rows=rows,
         extra_columns=[c.parsed_column for c in extra_columns],
@@ -267,6 +269,26 @@ def _normalize_rows(rows: ParsedRows, payload: AnyParseWorkbook) -> None:
                     pass
 
 
+_TYPED_COLUMN_TYPES = ("int", "float", "boolean")
+
+
+def _text_columns_to_text(rows: ParsedRows, payload: AnyParseWorkbook) -> None:
+    """Turn the typed cells of an Excel file into text wherever the column holds text.
+
+    That is the URI and element identifier columns, the extra metadata columns
+    and the ``string`` and ``element_identifier`` columns, so a sample named ``1``
+    is the same identifier from an Excel file as from a text file. Numbers and
+    booleans in ``int``, ``float`` and ``boolean`` columns are left as they are
+    for validation to check; a date there becomes text so it can be reported.
+    """
+    typed_columns = {c.name for c in payload.column_definitions if c.type in _TYPED_COLUMN_TYPES}
+    for row in rows:
+        for column_name, value in row.items():
+            if column_name in typed_columns and isinstance(value, (int, float, bool)):
+                continue
+            row[column_name] = cell_value_to_text(value)
+
+
 def _read_extra_column_headers(
     workbook: ReadOnlyWorkbook, payload: AnyParseWorkbook
 ) -> tuple[list[HeaderColumn], list[InferredColumnMapping]]:
@@ -283,6 +305,7 @@ def parse_workbook_for_collection(payload: ParseWorkbookForCollection) -> Parsed
     parse_log: SampleSheetParseLog = []
     parse_log.extend(parse_format_messages(workbook))
     rows = _load_row_data(workbook, payload, [])
+    _text_columns_to_text(rows, payload)
     return ParsedWorkbook(rows=rows, extra_columns=[], parse_log=parse_log)
 
 
