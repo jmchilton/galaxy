@@ -58,8 +58,6 @@ tool patches: <owner>/<repo>/<tool_id>/<version> is exposed: <collection> <colle
 
 To clear it, upgrade the tool to a version with the fix, or get the fix onto the installed version: list that collection before the one that overrides it, or add the fix to your own collection's file.
 
-A collection written for a later Galaxy may hold checks this Galaxy can't read. Galaxy skips those checks, still uses the rest of the file, and logs a warning naming them. Upgrade Galaxy to run them.
-
 ## Checking what applied
 
 The outcome for each patched tool is its **patch state**:
@@ -87,7 +85,7 @@ Admins also see the states in the tool API. `GET /api/tools/{tool_id}` adds a `p
 - `state` and `kind`: the patch state, and the kind of change it is for (`security`, `compat` or `python2to3`).
 - `collection` and `path`: the patch file, which says what the patch changes and which jobs it affects.
 - `advisory`: the advisory, if there is one.
-- `checks`: `passed`, `failed` or `unreadable` (none failed, but Galaxy couldn't read at least one), for a file with checks. `failed_checks` and `unreadable_checks` name the checks.
+- `checks`: `passed` or `failed`, for a file with checks. `failed_checks` names the checks that failed.
 
 Other users never see `patches`.
 

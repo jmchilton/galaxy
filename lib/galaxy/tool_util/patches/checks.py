@@ -4,14 +4,14 @@ Selectors have the ops' semantics (``.`` selects the root; a check's path is nev
 element's own text (lxml ``.text``, no text reading as ''), and searches it with the check's pattern, compiled when
 the file was validated. A check with a pattern reads elements below the root, whose own text is only white space. A
 check without a pattern only asks whether its path selects an element: an ``absent`` one fails when it selects any, a
-``present`` one passes when it selects one that isn't negated. A check this Galaxy can't read (from a later format)
-doesn't run; its file's states report it (``unreadable_checks``), and each process warns once about the file.
+``present`` one passes when it selects one that isn't negated.
 """
 
 import logging
 import threading
 from typing import (
     List,
+    Optional,
     Sequence,
     Set,
     Tuple,
@@ -29,9 +29,9 @@ from .xmlutil import find
 
 log = logging.getLogger(__name__)
 
-# (message, arguments) of the warnings about checks already logged in this process
-_warned: Set[Tuple[str, Tuple[str, ...]]] = set()
-_warned_lock = threading.Lock()
+# (path, within, error) of the checks already reported as unevaluable in this process
+_unevaluable: Set[Tuple[str, Optional[str], str]] = set()
+_unevaluable_lock = threading.Lock()
 
 
 def is_negated(element: etree._Element) -> bool:
@@ -94,34 +94,19 @@ def _passes_on_tool(root: etree._Element, check: PatchCheck) -> bool:
         return False
 
 
-def _warn_once(message: str, *args: str) -> None:
-    """Log a warning the first time this process gives it, however many tools or loads repeat it."""
-    with _warned_lock:
-        if (message, args) in _warned:
-            return
-        _warned.add((message, args))
-    log.warning(message, *args)
-
-
 def _warn_unevaluable(check: PatchCheck, error: Exception) -> None:
     body = check.body
     within = body.within if isinstance(body, PresentCheck) else None
-    _warn_once(
+    seen = (body.path, within, f"{type(error).__name__}: {error}")
+    with _unevaluable_lock:
+        if seen in _unevaluable:
+            return
+        _unevaluable.add(seen)
+    log.warning(
         "tool patches: a check with path %r%s can't be evaluated on a tool, counted as failing: %s",
         body.path,
         f" within {within!r}" if within is not None else "",
-        f"{type(error).__name__}: {error}",
-    )
-
-
-def warn_unreadable_checks(collection: str, path: str, labels: Sequence[str]) -> None:
-    """Warn that the file at ``path`` in ``collection`` holds checks this Galaxy can't read, which don't run (named by
-    their labels): once per file and labels in this process, however many tools or loads it serves."""
-    _warn_once(
-        "tool patches: %s %s has checks Galaxy can't read, not run: %s",
-        collection,
-        path,
-        ", ".join(f'"{label}"' for label in labels),
+        seen[2],
     )
 
 
