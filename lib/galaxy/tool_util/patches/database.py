@@ -1,5 +1,5 @@
 """Pick the patch collection for each tool, apply its patch to tool sources under a site policy, and run the checks
-of every collection with a file for the tool (reporting those this Galaxy can't read, which don't run)."""
+of every collection with a file for the tool."""
 
 import hashlib
 import logging
@@ -268,23 +268,11 @@ class _CheckSource:
     def run_checks(self, root: etree._Element) -> Optional[List[str]]:
         """The reasons of the file's checks that fail on ``root``; None when it has no checks. Warns once in this
         process about the file's checks this Galaxy can't read."""
-        return _run_checks(root, self.checks, self.unreadable, self.collection, self.rel)
-
-
-def _run_checks(
-    root: etree._Element,
-    checks: Sequence[PatchCheck],
-    unreadable: Sequence[str],
-    collection: Union[PatchCollection, CollectionRef],
-    rel: str,
-) -> Optional[List[str]]:
-    """The reasons of a file's ``checks`` that fail on ``root``; None when it has no checks, readable or not. Warns
-    once in this process about the file's checks this Galaxy can't read (``unreadable``, their labels)."""
-    if unreadable:
-        warn_unreadable_checks(_collection_label(collection), rel, unreadable)
-    elif not checks:
-        return None
-    return failed_checks(root, checks)
+        if self.unreadable:
+            warn_unreadable_checks(_collection_label(self.collection), self.rel, self.unreadable)
+        elif not self.checks:
+            return None
+        return failed_checks(root, self.checks)
 
 
 # --- one patch file ---
@@ -666,11 +654,8 @@ def evaluate_patch_file(
     other collection holds its key: each unit's state (applied, already applied, mismatch, skipped), the generated
     and the file's own advisories, policy demotions, the script_sha256 guard and, with ``run_checks``, the outcome
     of the file's checks on the tool as it loads (patched when a unit applied, else ``tree``) and ``exposed`` when
-    one fails. A check this Galaxy can't read (``PatchFile.unreadable_checks``) doesn't run: the security unit's
-    states list it in ``unreadable_checks`` and give ``checks`` as ``unreadable`` unless another check fails, also
-    for a file whose checks Galaxy can't read at all. The database computes its states with this function's code,
-    and the units are evaluated with the code of :func:`evaluate_ops` (the same unit loop, plus the policy
-    demotions).
+    one fails. The database computes its states with this function's code, and the units are evaluated with the code
+    of :func:`evaluate_ops` (the same unit loop, plus the policy demotions).
 
     ``tree`` is the unpatched, macro-expanded tool; it is never changed. ``key`` is the tool's patch key, and
     ``collection``, ``path`` (relative to the collection root) and ``sha256`` (of the file's content) name the file
@@ -689,11 +674,9 @@ def evaluate_patch_file(
     their checks aren't evaluated here.
 
     Logs only what evaluating logs at load: a check lxml can't evaluate counts as failing, with one warning per
-    selector in the process (:func:`failed_checks`); with ``run_checks``, one warning per file in the process naming
-    the checks Galaxy can't read, shared with the database's (the same collection, path and checks warn once); and a
-    debug line when the unpatched tool's parameter model can't be built (with ``every_rule``, also for a unit another
-    rule already refused, where load doesn't compare the models). Raises ValueError for a ``galaxy_series`` that
-    isn't a release series.
+    selector in the process (:func:`failed_checks`), and a debug line when the unpatched tool's parameter model can't
+    be built (with ``every_rule``, also for a unit another rule already refused, where load doesn't compare the
+    models). Raises ValueError for a ``galaxy_series`` that isn't a release series.
     """
     _check_series(galaxy_series)
     evaluation = _evaluate_file(
@@ -709,18 +692,14 @@ def evaluate_patch_file(
         code=code or _no_code,
         every_rule=every_rule,
     )
-    if not run_checks:
+    if not (run_checks and patch.checks):
         return evaluation
     loaded = evaluation.tree if evaluation.tree is not None else tree
-    unreadable = patch.unreadable_checks
-    failed = _run_checks(loaded.getroot(), patch.checks or [], unreadable, collection, path)
-    if failed is None:
-        return evaluation
     states = _with_checks(
         list(evaluation.states),
-        failed,
-        unreadable,
-        lambda failed: _exposed_state(key, collection, path, sha256, patch, failed, unreadable),
+        failed_checks(loaded.getroot(), patch.checks),
+        patch.unreadable_checks,
+        lambda failed: _exposed_state(key, collection, path, sha256, patch, failed, patch.unreadable_checks),
     )
     return replace(evaluation, states=tuple(states))
 

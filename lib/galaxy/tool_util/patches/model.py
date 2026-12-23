@@ -1192,13 +1192,6 @@ class PatchValidation:
         invalid."""
         return tuple(self.patch.dropped) if self.patch is not None else ()
 
-    @property
-    def unreadable_checks(self) -> Tuple[str, ...]:
-        """The labels of the valid file's checks this Galaxy can't read, which don't run
-        (``PatchFile.unreadable_checks``); empty when invalid, where such checks are among the problems. A misspelt
-        check type or key reads as one too, so a collection's own lint should treat a non-empty value as an error."""
-        return tuple(self.patch.unreadable_checks) if self.patch is not None else ()
-
 
 def _validation_problems(error: ValidationError) -> List[PatchProblem]:
     """Every problem a ``PatchFile`` validation error holds, at each error's location.

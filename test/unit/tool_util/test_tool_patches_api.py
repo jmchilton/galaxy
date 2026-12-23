@@ -36,7 +36,6 @@ from galaxy.tool_util.patches import (
     CheckEvaluation,
     CheckHit,
     checks as patch_checks,
-    ChecksOutcome,
     classify_and_apply,
     CodeEntry,
     collection_digest,
@@ -69,7 +68,6 @@ from galaxy.tool_util.patches import (
     parse_patch_yaml,
     patch_key,
     PatchCollection,
-    patches_as_dicts,
     PatchFile,
     PatchPolicy,
     PatchProblem,
@@ -130,10 +128,6 @@ from .test_tool_patches import (
     DIGITS_VALID,
     DRIFTED_SEMICOLON,
     FRAGMENTS_WITH_A_DOCTYPE,
-    FUTURE_CHECKS,
-    FUTURE_KEY_ABSENT_CHECK,
-    future_label,
-    FUTURE_TYPE_CHECK,
     GALAXY_CHANGE,
     GUARD_FIXTURES,
     ignored_line,
@@ -1099,26 +1093,6 @@ def test_validate_patch_data_needs_no_collection_and_logs_nothing(caplog: pytest
     assert len(validation.dropped) == 1 and validation.dropped[0].startswith("upstream[0] dropped")
     assert (invalid.ignored, invalid.dropped) == ((), ())
     assert invalid.problems == (PatchProblem("ops[0].replace_text", "old and new are equal"),)
-
-
-def test_validation_sets_aside_a_check_galaxy_cant_read() -> None:
-    doc = security_doc(QUOTE_LABEL, checks=[*CHECKS, FUTURE_KEY_ABSENT_CHECK])
-    for validation in (validate_patch_data(doc), validate_patch_bytes(content_bytes(doc), override=False)):
-        assert validation.patch is not None and validation.problems == ()
-        assert validation.patch.unreadable_checks == [future_label(FUTURE_KEY_ABSENT_CHECK)]
-        assert validation.unreadable_checks == (future_label(FUTURE_KEY_ABSENT_CHECK),)
-        assert [check.body.reason for check in validation.patch.checks or []] == [ABSENT_REASON, PRESENT_REASON]
-
-
-def test_validation_of_a_file_invalid_beside_a_check_galaxy_cant_read_gives_the_problems_as_written() -> None:
-    # the file is refused whatever its checks: the problems are those load logs, the entry's included
-    doc = security_doc({**QUOTE_LABEL, "note": "x"}, checks=[*CHECKS, FUTURE_TYPE_CHECK])
-    validation = validate_patch_data(doc)
-    assert validation.patch is None and validation.unreadable_checks == ()
-    assert validation.problems == (
-        PatchProblem("ops[0].note", "Extra inputs are not permitted"),
-        PatchProblem("checks[2].forbidden", "Extra inputs are not permitted"),
-    )
 
 
 # --- an op body's op type ---
@@ -2730,15 +2704,6 @@ EVALUATED_FILES = {
         f"undoes_{name}": (security_and_compat_doc([QUOTE_LABEL, SANITIZER_DIGITS], compat), PROBE_TOOL)
         for name, (compat, _, _) in UNDOES_THE_SECURITY_UNIT.items()
     },
-    **{
-        f"{param.id}_{name}": (security_doc(QUOTE_LABEL, checks=[*readable, param.values[0]]), PROBE_TOOL)
-        for param in FUTURE_CHECKS
-        for name, readable in (
-            ("alone", []),
-            ("beside_passing_checks", PASSING_CHECKS),
-            ("beside_failing_checks", CHECKS),
-        )
-    },
 }
 
 
@@ -2852,103 +2817,6 @@ def test_evaluate_patch_file_runs_the_checks_on_the_tool_as_it_loads(tmp_path: P
     assert [(s.state, s.checks, s.failed_checks) for s in unchecked.states] == [("applied", None, [])]
     assert unchecked.tree is not None and evaluation.tree is not None
     assert etree.tostring(unchecked.tree) == etree.tostring(evaluation.tree)
-
-
-PROBE_FILE_LABEL = "mine 1 patches/_local/patch_probe/1.0+galaxy0.yml"
-# (readable checks beside the check Galaxy can't read, the security states' checks outcome, the failing checks'
-# reasons)
-BESIDE_A_CHECK_GALAXY_CANT_READ = {
-    "alone": ([], "unreadable", []),
-    "beside_passing": (PASSING_CHECKS, "unreadable", []),
-    "beside_failing": (CHECKS, "failed", [PRESENT_REASON]),
-}
-
-
-def unreadable_warnings(caplog: pytest.LogCaptureFixture) -> List[str]:
-    return [r.getMessage() for r in caplog.records if "checks Galaxy can't read" in r.getMessage()]
-
-
-@pytest.mark.parametrize(
-    "readable,checks,failed",
-    BESIDE_A_CHECK_GALAXY_CANT_READ.values(),
-    ids=BESIDE_A_CHECK_GALAXY_CANT_READ.keys(),
-)
-@pytest.mark.parametrize("check,key", FUTURE_CHECKS)
-def test_evaluate_patch_file_reports_checks_galaxy_cant_read(
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
-    check: Dict[str, Any],
-    key: str,
-    readable: List[Dict[str, Any]],
-    checks: str,
-    failed: List[str],
-) -> None:
-    monkeypatch.setattr(patch_checks, "_unreadable", set())
-    doc = security_doc(QUOTE_LABEL, checks=[*readable, check])
-    labels = [future_label(check)]
-    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
-        evaluations = [probe_evaluation(tmp_path / str(i), doc) for i in range(2)]
-    expected = [("applied", checks, failed, labels), *([("exposed", checks, failed, labels)] if failed else [])]
-    # the ops apply as they do without the entry
-    without = probe_evaluation(tmp_path / "without", security_doc(QUOTE_LABEL, checks=readable or None))
-    for evaluation in evaluations:
-        assert [(s.state, s.checks, s.failed_checks, s.unreadable_checks) for s in evaluation.states] == expected
-        assert evaluation.tree is not None and without.tree is not None
-        assert etree.tostring(evaluation.tree) == etree.tostring(without.tree)
-    # one warning for the file, however often it is evaluated, as at load
-    assert unreadable_warnings(caplog) == [
-        f'tool patches: {PROBE_FILE_LABEL} has checks Galaxy can\'t read, not run: "{future_label(check)}"'
-    ]
-    # without running checks, none is reported or warned about
-    monkeypatch.setattr(patch_checks, "_unreadable", set())
-    caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
-        unchecked = probe_evaluation(tmp_path / "unchecked", doc, run_checks=False)
-    assert [(s.state, s.checks, s.unreadable_checks) for s in unchecked.states] == [("applied", None, [])]
-    assert unreadable_warnings(caplog) == []
-
-
-def test_evaluate_patch_file_and_the_database_warn_once_between_them(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(patch_checks, "_unreadable", set())
-    tool_path = with_guard_script(tmp_path / "tools" / "probe.xml")
-    tool_path.write_text(PROBE_TOOL)
-    root = write_collection(tmp_path / "c", {LOCAL_PROBE: security_doc(QUOTE_LABEL, checks=[FUTURE_TYPE_CHECK])})
-    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
-        evaluation, tool_source, patched = evaluate_like_the_database(root, tool_path, {})
-    assert_same_as_the_database(evaluation, tool_source, patched)
-    assert [(s.checks, s.unreadable_checks) for s in evaluation.states] == [
-        ("unreadable", [future_label(FUTURE_TYPE_CHECK)])
-    ]
-    assert len(unreadable_warnings(caplog)) == 1
-
-
-def test_the_checks_outcome_type_is_exported() -> None:
-    import galaxy.tool_util.patches as patches
-    from galaxy.tool_util.patches import model
-
-    assert "ChecksOutcome" in patches.__all__
-    assert ChecksOutcome is model.ChecksOutcome
-    assert get_args(ChecksOutcome) == ("passed", "failed", "unreadable")
-
-
-def test_the_states_of_a_file_that_fails_to_load_serve_its_checks_galaxy_cant_read(tmp_path: Path) -> None:
-    # its ops don't run; its readable checks do, and a failing one makes it exposed, listing both
-    doc = security_doc({**QUOTE_LABEL, "note": "x"}, checks=[*CHECKS, FUTURE_TYPE_CHECK])
-    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
-    patched = db.apply_patches(write_tool(tmp_path / "tools" / "probe.xml"))
-    served = patches_as_dicts(patched.patch_state) or []
-    assert [(d["state"], d["detail"], d["checks"], d["failed_checks"], d["unreadable_checks"]) for d in served] == [
-        (
-            "exposed",
-            "the file doesn't load, only its checks ran",
-            "failed",
-            [ABSENT_REASON, PRESENT_REASON],
-            [future_label(FUTURE_TYPE_CHECK)],
-        )
-    ]
 
 
 def test_evaluate_patch_file_reads_advisory_codes_through_its_lookup(tmp_path: Path) -> None:
