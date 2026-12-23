@@ -3,7 +3,6 @@
 import copy
 import hashlib
 import itertools
-import json
 import logging
 import os
 import re
@@ -81,7 +80,6 @@ from galaxy.tool_util.patches.model import (
     PresentCheck,
     ScriptGuard,
     standalone_checks,
-    StandaloneChecks,
     UpstreamRef,
 )
 from galaxy.tool_util.patches.xmlutil import (
@@ -710,201 +708,65 @@ def without(body: dict[str, Any], *keys: str) -> dict[str, Any]:
     return {k: v for k, v in body.items() if k not in keys}
 
 
-# Malformed checks, each rejecting the file. A check of a type this Galaxy doesn't know, or a known type with a key it
-# doesn't know, is set aside instead (FUTURE_CHECKS).
-INVALID_CHECKS = [
-    pytest.param([{**ABSENT_CHECK, "note": "x"}], "note", id="unknown_key_beside_check_type"),
-    pytest.param([{**ABSENT_CHECK, **PRESENT_CHECK}], "exactly one of absent, present", id="two_check_types"),
-    pytest.param([{}], "exactly one of absent, present", id="no_check_type"),
-    pytest.param([{"absent": without(ABSENT_BODY, "path")}], "path", id="absent_without_path"),
-    pytest.param([{"absent": without(ABSENT_BODY, "reason")}], "reason", id="absent_without_reason"),
-    pytest.param([{"present": without(PRESENT_BODY, "path")}], "path", id="present_without_path"),
-    pytest.param([{"present": without(PRESENT_BODY, "reason")}], "reason", id="present_without_reason"),
-    pytest.param([{"absent": {**ABSENT_BODY, "pattern": ""}}], "pattern", id="empty_absent_pattern"),
-    pytest.param([{"absent": {**ABSENT_BODY, "reason": ""}}], "reason", id="empty_absent_reason"),
-    pytest.param([{"present": {**PRESENT_BODY, "pattern": ""}}], "pattern", id="empty_present_pattern"),
-    pytest.param([{"present": {**PRESENT_BODY, "reason": ""}}], "reason", id="empty_present_reason"),
-    pytest.param([{"present": {**PRESENT_BODY, "within": ""}}], "within", id="empty_within"),
-    pytest.param([{"absent": {**ABSENT_BODY, "path": 1}}], "path", id="path_not_a_string"),
-    pytest.param([{"absent": {**ABSENT_BODY, "pattern": 1}}], "pattern", id="pattern_not_a_string"),
-    pytest.param([{"absent": {**ABSENT_BODY, "reason": ["r"]}}], "reason", id="reason_not_a_string"),
-    pytest.param([{"present": {**PRESENT_BODY, "within": True}}], "within", id="within_not_a_string"),
-    pytest.param([{"absent": {**ABSENT_BODY, "pattern": "echo ("}}], "doesn't compile", id="absent_pattern"),
-    pytest.param([{"present": {**PRESENT_BODY, "pattern": "[a-"}}], "doesn't compile", id="present_pattern"),
-    pytest.param([{"absent": {**ABSENT_BODY, "path": "inputs["}}], "invalid selector", id="invalid_path"),
-    pytest.param([{"absent": {**ABSENT_BODY, "path": "./@id"}}], "root identity", id="path_root_identity"),
-    pytest.param([{"present": {**PRESENT_BODY, "within": "x[0]"}}], "invalid selector", id="invalid_within"),
-    pytest.param([{"present": {**PRESENT_BODY, "within": "@version"}}], "root identity", id="within_identity"),
-    pytest.param([{"absent": {**ABSENT_BODY, "within": "inputs"}}], "within", id="within_on_absent"),
-    *[
-        pytest.param([{kind: {**body, "path": ""}}], re.escape(EMPTY_CHECK_PATH), id=f"empty_path_{id}")
-        for kind, body, id in (
-            ("absent", ABSENT_BODY, "absent"),
-            ("absent", without(ABSENT_BODY, "pattern"), "absent_without_pattern"),
-            ("present", PRESENT_BODY, "present_within"),
-            ("present", without(PRESENT_BODY, "within", "pattern"), "present"),
-        )
+@pytest.mark.parametrize(
+    "checks,match",
+    [
+        pytest.param([{"absent": {**ABSENT_BODY, "note": "x"}}], "note", id="unknown_key_in_absent"),
+        pytest.param([{"present": {**PRESENT_BODY, "note": "x"}}], "note", id="unknown_key_in_present"),
+        pytest.param([{**ABSENT_CHECK, "note": "x"}], "note", id="unknown_key_beside_check_type"),
+        pytest.param([{"forbidden": ABSENT_BODY}], "forbidden", id="unknown_check_type"),
+        pytest.param([{**ABSENT_CHECK, **PRESENT_CHECK}], "exactly one of absent, present", id="two_check_types"),
+        pytest.param([{}], "exactly one of absent, present", id="no_check_type"),
+        pytest.param([{"absent": without(ABSENT_BODY, "path")}], "path", id="absent_without_path"),
+        pytest.param([{"absent": without(ABSENT_BODY, "reason")}], "reason", id="absent_without_reason"),
+        pytest.param([{"present": without(PRESENT_BODY, "path")}], "path", id="present_without_path"),
+        pytest.param([{"present": without(PRESENT_BODY, "reason")}], "reason", id="present_without_reason"),
+        pytest.param([{"absent": {**ABSENT_BODY, "pattern": ""}}], "pattern", id="empty_absent_pattern"),
+        pytest.param([{"absent": {**ABSENT_BODY, "reason": ""}}], "reason", id="empty_absent_reason"),
+        pytest.param([{"present": {**PRESENT_BODY, "pattern": ""}}], "pattern", id="empty_present_pattern"),
+        pytest.param([{"present": {**PRESENT_BODY, "reason": ""}}], "reason", id="empty_present_reason"),
+        pytest.param([{"present": {**PRESENT_BODY, "within": ""}}], "within", id="empty_within"),
+        pytest.param([{"absent": {**ABSENT_BODY, "path": 1}}], "path", id="path_not_a_string"),
+        pytest.param([{"absent": {**ABSENT_BODY, "pattern": 1}}], "pattern", id="pattern_not_a_string"),
+        pytest.param([{"absent": {**ABSENT_BODY, "reason": ["r"]}}], "reason", id="reason_not_a_string"),
+        pytest.param([{"present": {**PRESENT_BODY, "within": True}}], "within", id="within_not_a_string"),
+        pytest.param([{"absent": {**ABSENT_BODY, "pattern": "echo ("}}], "doesn't compile", id="absent_pattern"),
+        pytest.param([{"present": {**PRESENT_BODY, "pattern": "[a-"}}], "doesn't compile", id="present_pattern"),
+        pytest.param([{"absent": {**ABSENT_BODY, "path": "inputs["}}], "invalid selector", id="invalid_path"),
+        pytest.param([{"absent": {**ABSENT_BODY, "path": "./@id"}}], "root identity", id="path_root_identity"),
+        pytest.param([{"present": {**PRESENT_BODY, "within": "x[0]"}}], "invalid selector", id="invalid_within"),
+        pytest.param([{"present": {**PRESENT_BODY, "within": "@version"}}], "root identity", id="within_identity"),
+        pytest.param([{"absent": {**ABSENT_BODY, "within": "inputs"}}], "within", id="within_on_absent"),
+        *[
+            pytest.param([{kind: {**body, "path": ""}}], re.escape(EMPTY_CHECK_PATH), id=f"empty_path_{id}")
+            for kind, body, id in (
+                ("absent", ABSENT_BODY, "absent"),
+                ("absent", without(ABSENT_BODY, "pattern"), "absent_without_pattern"),
+                ("present", PRESENT_BODY, "present_within"),
+                ("present", without(PRESENT_BODY, "within", "pattern"), "present"),
+            )
+        ],
+        # a check reads an element's own text, and the root's is only the white space before its first child
+        *[
+            pytest.param([{kind: {**body, "path": path}}], re.escape(f"{ROOT_PATTERN}{path!r}"), id=f"{id}_{path!r}")
+            for path in (".", ".[1]")
+            for kind, body, id in (
+                ("absent", ABSENT_BODY, "absent_pattern_on_the_root"),
+                ("present", without(PRESENT_BODY, "within"), "present_pattern_on_the_root"),
+            )
+        ],
+        pytest.param(
+            [{"present": {**PRESENT_BODY, "within": ".", "path": "."}}],
+            re.escape(f"{ROOT_PATTERN}'.' within '.'"),
+            id="present_pattern_on_the_root_within_the_root",
+        ),
+        pytest.param([], "checks", id="empty_list"),
+        pytest.param(ABSENT_CHECK, "checks", id="not_a_list"),
     ],
-    # a check reads an element's own text, and the root's is only the white space before its first child
-    *[
-        pytest.param([{kind: {**body, "path": path}}], re.escape(f"{ROOT_PATTERN}{path!r}"), id=f"{id}_{path!r}")
-        for path in (".", ".[1]")
-        for kind, body, id in (
-            ("absent", ABSENT_BODY, "absent_pattern_on_the_root"),
-            ("present", without(PRESENT_BODY, "within"), "present_pattern_on_the_root"),
-        )
-    ],
-    pytest.param(
-        [{"present": {**PRESENT_BODY, "within": ".", "path": "."}}],
-        re.escape(f"{ROOT_PATTERN}'.' within '.'"),
-        id="present_pattern_on_the_root_within_the_root",
-    ),
-    pytest.param([], "checks", id="empty_list"),
-    pytest.param(ABSENT_CHECK, "checks", id="not_a_list"),
-]
-
-
-@pytest.mark.parametrize("checks,match", INVALID_CHECKS)
+)
 def test_invalid_checks_reject_the_file(checks: Any, match: str) -> None:
     with pytest.raises(ValidationError, match=match):
         PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=checks))
-
-
-# Check entries a later format could add: a check type this Galaxy doesn't know, or a known type with a key it doesn't
-# know. Each has its own reason, so its label can be told apart.
-FUTURE_TYPE_CHECK = {"forbidden": {**ABSENT_BODY, "reason": "A check of a type from a later format."}}
-FUTURE_KEY_ABSENT_CHECK = {"absent": {**ABSENT_BODY, "severity": "high", "reason": "An absent check with a new key."}}
-FUTURE_KEY_PRESENT_CHECK = {
-    "present": {**PRESENT_BODY, "severity": "high", "reason": "A present check with a new key."}
-}
-FUTURE_CHECKS = [
-    pytest.param(FUTURE_TYPE_CHECK, "forbidden", id="unknown_check_type"),
-    pytest.param(FUTURE_KEY_ABSENT_CHECK, "severity", id="unknown_key_in_absent"),
-    pytest.param(FUTURE_KEY_PRESENT_CHECK, "severity", id="unknown_key_in_present"),
-]
-# Check entries that, beside what a later format could add, are malformed, ambiguous or written wrongly: each is read
-# strictly and rejects the file, with what the error names.
-STRICT_CHECKS = [
-    pytest.param({"forbidden": "x"}, "forbidden", id="unknown_type_holding_a_string"),
-    pytest.param({"forbidden": [ABSENT_BODY]}, "forbidden", id="unknown_type_holding_a_list"),
-    pytest.param({"forbidden": None}, "forbidden", id="unknown_type_holding_null"),
-    pytest.param({"forbidden": ABSENT_BODY, "later": ABSENT_BODY}, "forbidden", id="two_unknown_types"),
-    pytest.param({**ABSENT_CHECK, "forbidden": ABSENT_BODY}, "forbidden", id="known_and_unknown_type"),
-    pytest.param({1: ABSENT_BODY}, "Keys should be strings", id="type_not_a_string"),
-    pytest.param({"absent": {**ABSENT_BODY, "severity": None}}, "severity", id="unknown_key_holding_null"),
-    pytest.param({"absent": {**ABSENT_BODY, 1: "x"}}, "Keys should be strings", id="key_not_a_string"),
-    pytest.param(
-        {"absent": {**without(ABSENT_BODY, "reason"), "severity": "high"}}, "reason", id="unknown_key_without_reason"
-    ),
-    pytest.param(
-        {"absent": {**ABSENT_BODY, "reason": "", "severity": "high"}}, "severity", id="unknown_key_empty_reason"
-    ),
-    pytest.param(
-        {"absent": {**ABSENT_BODY, "pattern": "echo (", "severity": "high"}}, "severity", id="unknown_key_bad_pattern"
-    ),
-    pytest.param(
-        {"absent": {**ABSENT_BODY, "pattern": None, "severity": "high"}}, "pattern", id="unknown_key_null_pattern"
-    ),
-    pytest.param(
-        {"absent": {**ABSENT_BODY, "path": "./@id", "severity": "high"}}, "severity", id="unknown_key_bad_path"
-    ),
-    pytest.param(
-        {"present": {**without(PRESENT_BODY, "within"), "path": ".", "severity": "high"}},
-        "severity",
-        id="unknown_key_pattern_on_the_root",
-    ),
-    pytest.param(
-        {"absent": {**ABSENT_BODY, "within": "inputs", "severity": "high"}}, "within", id="unknown_key_within_on_absent"
-    ),
-]
-
-
-def future_label(check: Any) -> str:
-    """The label of a check from FUTURE_CHECKS: its reason."""
-    (body,) = check.values()
-    return str(body["reason"])
-
-
-@pytest.mark.parametrize("check,match", STRICT_CHECKS)
-def test_a_malformed_or_ambiguous_check_entry_rejects_the_file(check: Any, match: str) -> None:
-    with pytest.raises(ValidationError, match=match):
-        PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=[ABSENT_CHECK, check]))
-
-
-@pytest.mark.parametrize("check,key", FUTURE_CHECKS)
-def test_a_check_entry_galaxy_cant_read_is_set_aside(check: Any, key: str) -> None:
-    patch = PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=[ABSENT_CHECK, check, PRESENT_CHECK]))
-    # the file reads as it would without the entry, which is only labelled
-    assert patch.model_dump() == PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=CHECKS)).model_dump()
-    assert patch.checks is not None
-    assert [c.body.reason for c in patch.checks] == [ABSENT_BODY["reason"], PRESENT_BODY["reason"]]
-    assert patch.unreadable_checks == [future_label(check)]
-    assert (patch.ignored, patch.dropped) == ([], [])
-
-
-@pytest.mark.parametrize("check,key", FUTURE_CHECKS)
-def test_a_file_whose_checks_galaxy_cant_read_all_loads(check: Any, key: str) -> None:
-    patch = PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=[check, check]))
-    assert patch.checks is None
-    assert patch.unreadable_checks == [future_label(check)] * 2
-    assert patch.model_dump(exclude_none=True) == PatchFile.model_validate(security_doc(QUOTE_LABEL)).model_dump(
-        exclude_none=True
-    )
-
-
-# A file without them, or with checks Galaxy reads, has none to label.
-@pytest.mark.parametrize("checks", [None, CHECKS], ids=["no_checks", "readable_checks"])
-def test_a_file_without_checks_galaxy_cant_read_labels_none(checks: list[dict[str, Any]] | None) -> None:
-    assert PatchFile.model_validate(security_doc(QUOTE_LABEL, checks=checks)).unreadable_checks == []
-
-
-@pytest.mark.parametrize(
-    "body,label",
-    [
-        pytest.param({"path": "command", "reason": "Why."}, "Why.", id="reason"),
-        pytest.param({"path": "command", "reason": " "}, " ", id="white_space_reason"),
-        pytest.param({"path": "command"}, "check 3", id="no_reason"),
-        pytest.param({"path": "command", "reason": ""}, "check 3", id="empty_reason"),
-        pytest.param({"path": "command", "reason": None}, "check 3", id="null_reason"),
-        pytest.param({"path": "command", "reason": ["Why."]}, "check 3", id="reason_not_a_string"),
-        pytest.param({"path": "command", "reason": 1}, "check 3", id="reason_a_number"),
-        pytest.param({}, "check 3", id="empty_mapping"),
-    ],
-)
-def test_a_check_galaxy_cant_read_is_labelled_by_its_reason_or_position(body: dict[str, Any], label: str) -> None:
-    # numbered among all the file's checks, those Galaxy reads included
-    patch = PatchFile.model_validate(
-        security_doc(QUOTE_LABEL, checks=[ABSENT_CHECK, FUTURE_TYPE_CHECK, {"forbidden": body}, PRESENT_CHECK])
-    )
-    assert patch.unreadable_checks == [future_label(FUTURE_TYPE_CHECK), label]
-
-
-@pytest.mark.parametrize("check,key", FUTURE_CHECKS)
-def test_checks_galaxy_cant_read_on_a_file_without_security_ops_reject_it(check: Any, key: str) -> None:
-    for checks in ([check], [check, ABSENT_CHECK]):
-        with pytest.raises(ValidationError, match=key):
-            PatchFile.model_validate({**compat_doc(QUOTE_LABEL), "checks": checks})
-
-
-# Beside a check Galaxy can't read, a malformed check still rejects the file, and the errors are those of the file as
-# written: each where the file has it, the set-aside entry's included.
-@pytest.mark.parametrize("checks,match", [p for p in INVALID_CHECKS if p.id not in ("empty_list", "not_a_list")])
-def test_a_malformed_check_beside_one_galaxy_cant_read_rejects_the_file(checks: Any, match: str) -> None:
-    doc = security_doc(QUOTE_LABEL, checks=[FUTURE_TYPE_CHECK, *checks])
-    with pytest.raises(ValidationError, match=match) as e:
-        PatchFile.model_validate(doc)
-    locs = error_locs(e.value)
-    assert ("checks", 0, "forbidden") in locs
-    assert all(loc[:2] != ("checks", 0) or loc == ("checks", 0, "forbidden") for loc in locs)
-    assert any(loc[:2] == ("checks", 1) for loc in locs)
-
-
-def test_a_file_invalid_beside_a_check_galaxy_cant_read_shows_the_errors_as_written() -> None:
-    doc = security_doc(QUOTE_LABEL, reproducibility=None, checks=[FUTURE_TYPE_CHECK, ABSENT_CHECK])
-    with pytest.raises(ValidationError) as e:
-        PatchFile.model_validate(doc)
-    # the model's rules don't run past an invalid entry, as without the change
-    assert error_locs(e.value) == [("checks", 0, "forbidden")]
 
 
 # lxml reads these on an element without children, and refuses them once it compares them with a child. The model
@@ -1694,23 +1556,9 @@ def test_checks_on_a_file_without_security_ops_reject_it(doc: dict[str, Any], wh
 
 
 def test_an_invalid_check_rejects_the_file_beside_droppable_metadata() -> None:
-    doc = security_doc(
-        QUOTE_LABEL, upstream=[{**UPSTREAM, "pr": "12"}], checks=[{"absent": {**ABSENT_BODY, "x": None}}]
-    )
+    doc = security_doc(QUOTE_LABEL, upstream=[{**UPSTREAM, "pr": "12"}], checks=[{"absent": {**ABSENT_BODY, "x": 1}}])
     with pytest.raises(ValidationError, match="x"):
         PatchFile.model_validate(doc)
-
-
-@pytest.mark.parametrize("readable", [[], [ABSENT_CHECK]], ids=["alone", "beside_a_check"])
-def test_a_check_galaxy_cant_read_is_set_aside_beside_droppable_metadata(readable: list[dict[str, Any]]) -> None:
-    doc = security_doc(
-        QUOTE_LABEL, upstream=[UPSTREAM, {**UPSTREAM, "pr": "12"}], checks=[*readable, FUTURE_KEY_ABSENT_CHECK]
-    )
-    patch = PatchFile.model_validate(doc)
-    assert [u.pr for u in patch.upstream] == [UPSTREAM["pr"]]
-    assert patch.dropped == ["upstream[1] dropped (pr: Input should be a valid integer)"]
-    assert patch.unreadable_checks == [future_label(FUTURE_KEY_ABSENT_CHECK)]
-    assert len(patch.checks or []) == len(readable)
 
 
 @pytest.mark.parametrize(
@@ -3231,59 +3079,31 @@ MIXED_WITHOUT_SECURITY_OPS = compat_doc(
 )
 
 
-BOTH_REASONS = [ABSENT_BODY["reason"], PRESENT_BODY["reason"]]
-
-
 @pytest.mark.parametrize(
     "doc,read",
     [
+        pytest.param({**security_doc({**QUOTE_LABEL, "note": "x"}), "checks": CHECKS}, True, id="security_with_ops"),
         pytest.param(
-            {**security_doc({**QUOTE_LABEL, "note": "x"}), "checks": CHECKS}, (BOTH_REASONS, []), id="security_with_ops"
+            {**MIXED_SECURITY_AND_COMPAT, "reproducibility": "unknown", "checks": CHECKS}, True, id="mixed_security_op"
         ),
-        pytest.param(
-            {**MIXED_SECURITY_AND_COMPAT, "reproducibility": "unknown", "checks": CHECKS},
-            (BOTH_REASONS, []),
-            id="mixed_security_op",
-        ),
-        pytest.param({**security_doc(QUOTE_LABEL), "ops": [], "checks": CHECKS}, None, id="security_without_ops"),
-        pytest.param({**security_doc(QUOTE_LABEL), "ops": "x", "checks": CHECKS}, None, id="ops_not_a_list"),
-        pytest.param({**compat_doc(QUOTE_LABEL), "checks": CHECKS}, None, id="compat"),
-        pytest.param({**MIXED_WITHOUT_SECURITY_OPS, "checks": CHECKS}, None, id="mixed_without_security_op"),
-        pytest.param({**security_doc(QUOTE_LABEL), "checks": [*CHECKS, {"absent": {}}]}, None, id="invalid_check"),
-        pytest.param({**security_doc(QUOTE_LABEL), "checks": [*CHECKS, None]}, None, id="null_check"),
-        # a check Galaxy can't read is set aside with its label, as in a file that loads
-        *[
-            pytest.param(
-                {**security_doc(QUOTE_LABEL), "checks": [ABSENT_CHECK, check, PRESENT_CHECK]},
-                (BOTH_REASONS, [future_label(check)]),
-                id=f"{p.id}_check",
-            )
-            for p in FUTURE_CHECKS
-            for check in p.values[:1]
-        ],
-        pytest.param(
-            {**security_doc(QUOTE_LABEL), "checks": [FUTURE_TYPE_CHECK, {"forbidden": {}}]},
-            ([], [future_label(FUTURE_TYPE_CHECK), "check 2"]),
-            id="only_checks_galaxy_cant_read",
-        ),
-        pytest.param(
-            {**security_doc(QUOTE_LABEL), "checks": [FUTURE_TYPE_CHECK, {"absent": {}}]},
-            None,
-            id="invalid_check_beside_one_galaxy_cant_read",
-        ),
-        pytest.param({**compat_doc(QUOTE_LABEL), "checks": [FUTURE_TYPE_CHECK]}, None, id="compat_unreadable"),
-        pytest.param({**security_doc(QUOTE_LABEL), "checks": []}, None, id="empty_checks"),
-        pytest.param(security_doc(QUOTE_LABEL), None, id="no_checks"),
-        pytest.param(["not", "a", "mapping"], None, id="not_a_mapping"),
+        pytest.param({**security_doc(QUOTE_LABEL), "ops": [], "checks": CHECKS}, False, id="security_without_ops"),
+        pytest.param({**security_doc(QUOTE_LABEL), "ops": "x", "checks": CHECKS}, False, id="ops_not_a_list"),
+        pytest.param({**compat_doc(QUOTE_LABEL), "checks": CHECKS}, False, id="compat"),
+        pytest.param({**MIXED_WITHOUT_SECURITY_OPS, "checks": CHECKS}, False, id="mixed_without_security_op"),
+        pytest.param({**security_doc(QUOTE_LABEL), "checks": [*CHECKS, {"absent": {}}]}, False, id="invalid_check"),
+        pytest.param({**security_doc(QUOTE_LABEL), "checks": [*CHECKS, None]}, False, id="null_check"),
+        pytest.param({**security_doc(QUOTE_LABEL), "checks": []}, False, id="empty_checks"),
+        pytest.param(security_doc(QUOTE_LABEL), False, id="no_checks"),
+        pytest.param(["not", "a", "mapping"], False, id="not_a_mapping"),
     ],
 )
-def test_standalone_checks_of_a_file_that_fails_to_load(doc: Any, read: tuple[list[str], list[str]] | None) -> None:
+def test_standalone_checks_of_a_file_that_fails_to_load(doc: Any, read: bool) -> None:
     checks = standalone_checks(doc)
-    if read is None:
-        assert checks is None
+    if read:
+        assert checks is not None
+        assert [c.body.reason for c in checks] == [ABSENT_BODY["reason"], PRESENT_BODY["reason"]]
     else:
-        assert isinstance(checks, StandaloneChecks)
-        assert ([c.body.reason for c in checks.checks], checks.unreadable) == read
+        assert checks is None
 
 
 def test_checks_reuse_the_patterns_compiled_with_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -6250,7 +6070,6 @@ def test_failing_checks_give_an_exposed_state(tmp_path: Path, probe: XmlToolSour
         "shadowed": [],
         "checks": "failed",
         "failed_checks": [PRESENT_REASON],
-        "unreadable_checks": [],
     }
     assert applied == {**exposed, "state": "applied"}
 
@@ -6403,11 +6222,6 @@ def test_a_site_file_that_fixes_the_tool_passes_the_shadowed_checks(
             False,
             id="invalid_check",
         ),
-        pytest.param(
-            security_doc({**QUOTE_LABEL, "note": "x"}, checks=[*PASSING_CHECKS, FUTURE_TYPE_CHECK]),
-            True,
-            id="check_galaxy_cant_read",
-        ),
         pytest.param({**compat_doc(QUOTE_LABEL), "checks": PASSING_CHECKS}, False, id="compat_file_with_checks"),
         pytest.param("kind: [", False, id="not_yaml"),
     ],
@@ -6429,13 +6243,11 @@ def test_checks_of_a_file_that_fails_to_load_still_run(
         return
     (state,) = states
     detail = "the file doesn't load, only its checks ran"
-    unreadable = [future_label(FUTURE_TYPE_CHECK)] if FUTURE_TYPE_CHECK in doc["checks"] else []
-    assert (state.state, state.kind, state.checks, state.failed_checks, state.unreadable_checks) == (
+    assert (state.state, state.kind, state.checks, state.failed_checks) == (
         "exposed",
         "security",
         "failed",
         [ABSENT_REASON],
-        unreadable,
     )
     assert state.detail == ("shadowed by site 2026.11.25; " if shadowed else "") + detail
     raw = (tmp_path / "broken" / "patches" / LOCAL_PROBE).read_bytes()
@@ -6443,143 +6255,6 @@ def test_checks_of_a_file_that_fails_to_load_still_run(
     # on a tool the checks pass on, the broken file shows nothing
     fixed = db.apply_patches(write_tool(tmp_path / "fixed" / "probe.xml", OTHERWISE_FIXED_TOOL))
     assert [s for s in patch_states(fixed) if s.collection.name == "broken"] == []
-
-
-def unreadable_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [r.getMessage() for r in caplog.records if "checks Galaxy can't read" in r.getMessage()]
-
-
-def checks_and_labels_of(tool_source: ToolSource) -> list[tuple[str, str, str | None, list[str], list[str]]]:
-    return [
-        (s.state, s.collection.name, s.checks, s.failed_checks, s.unreadable_checks) for s in patch_states(tool_source)
-    ]
-
-
-@pytest.fixture
-def no_unreadable_warnings_yet(monkeypatch: pytest.MonkeyPatch) -> None:
-    # the warning is once per file in the process: start from none warned
-    monkeypatch.setattr(patch_checks, "_unreadable", set())
-
-
-@pytest.mark.parametrize(
-    "readable,checks,failed",
-    [
-        pytest.param([], "unreadable", [], id="alone"),
-        pytest.param(PASSING_CHECKS, "unreadable", [], id="beside_passing"),
-        pytest.param(CHECKS, "failed", [PRESENT_REASON], id="beside_failing"),
-    ],
-)
-@pytest.mark.parametrize("check,key", FUTURE_CHECKS)
-def test_a_check_galaxy_cant_read_doesnt_stop_the_ops(
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-    no_unreadable_warnings_yet: None,
-    check: Any,
-    key: str,
-    readable: list[Any],
-    checks: str,
-    failed: list[str],
-) -> None:
-    doc = security_doc(QUOTE_LABEL, checks=[*readable, check])
-    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
-    label = future_label(check)
-
-    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
-        loads = [db.apply_patches(write_tool(tmp_path / "tools" / f"probe{i}.xml")) for i in range(2)]
-        # a database reloaded in the same process doesn't warn again
-        loads.append(
-            load_db(write_collection(tmp_path / "c2", {LOCAL_PROBE: doc})).apply_patches(
-                write_tool(tmp_path / "tools" / "probe2.xml")
-            )
-        )
-
-    # the ops apply as they would without the entry
-    without_entry = load_db(
-        write_collection(tmp_path / "w", {LOCAL_PROBE: security_doc(QUOTE_LABEL, checks=readable or None)})
-    )
-    expected = without_entry.apply_patches(write_tool(tmp_path / "tools" / "probe3.xml"))
-    for patched in loads:
-        assert "echo '$label' >>" in command_text(patched.parse_command())
-        assert patched.to_string() == expected.to_string()
-        assert checks_and_labels_of(patched) == [
-            ("applied", "test-patches", checks, failed, [label]),
-            *([("exposed", "test-patches", checks, failed, [label])] if failed else []),
-        ]
-    assert [s.state for s in patch_states(expected)] == [s.state for s in patch_states(loads[0])]
-    # one warning for the file, however many loads, and no error
-    assert unreadable_warnings(caplog) == [
-        f'tool patches: test-patches 2026.11.25 patches/{LOCAL_PROBE} has checks Galaxy can\'t read, not run: "{label}"'
-    ]
-    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
-    as_dict, *_ = patches_as_dicts(loads[0].patch_state) or []
-    assert (as_dict["checks"], as_dict["failed_checks"], as_dict["unreadable_checks"]) == (checks, failed, [label])
-
-
-def test_a_file_that_fails_to_load_with_only_checks_galaxy_cant_read(
-    tmp_path: Path, probe: XmlToolSource, caplog: pytest.LogCaptureFixture, no_unreadable_warnings_yet: None
-) -> None:
-    doc = security_doc({**QUOTE_LABEL, "note": "x"}, checks=[FUTURE_TYPE_CHECK])
-    db = load_db(write_collection(tmp_path / "c", {LOCAL_PROBE: doc}))
-    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
-        for _ in range(2):
-            patched = db.apply_patches(probe)
-            # no check ran, so none failed: the file shows nothing
-            assert patched is probe
-            assert patch_states(patched) == []
-    assert unreadable_warnings(caplog) == [
-        (
-            f"tool patches: test-patches 2026.11.25 patches/{LOCAL_PROBE} has checks Galaxy can't read, not run:"
-            f' "{future_label(FUTURE_TYPE_CHECK)}"'
-        )
-    ]
-
-
-@pytest.mark.parametrize(
-    "readable,expected",
-    [
-        pytest.param(PASSING_CHECKS, [], id="passing"),
-        pytest.param(CHECKS, [("exposed", "public", "failed", [PRESENT_REASON], ["check 2"])], id="failing"),
-    ],
-)
-def test_a_shadowed_file_with_a_check_galaxy_cant_read(
-    tmp_path: Path,
-    probe: XmlToolSource,
-    caplog: pytest.LogCaptureFixture,
-    no_unreadable_warnings_yet: None,
-    readable: list[dict[str, Any]],
-    expected: list[Any],
-) -> None:
-    site = write_collection(tmp_path / "site", {LOCAL_PROBE: security_doc(QUOTE_LABEL)}, name="site")
-    checks = [readable[0], {"forbidden": {}}, *readable[1:]]
-    public = write_collection(
-        tmp_path / "public", {LOCAL_PROBE: security_doc(QUOTE_LABEL, checks=checks)}, name="public"
-    )
-    with caplog.at_level(logging.WARNING, logger="galaxy.tool_util.patches"):
-        patched = load_db(site, public).apply_patches(probe)
-    assert checks_and_labels_of(patched) == [("applied", "site", None, [], []), *expected]
-    assert unreadable_warnings(caplog) == [
-        f'tool patches: public 2026.11.25 patches/{LOCAL_PROBE} has checks Galaxy can\'t read, not run: "check 2"'
-    ]
-
-
-def test_a_shadowed_file_with_only_checks_galaxy_cant_read_shows_them_when_the_supplier_reports_nothing(
-    tmp_path: Path, probe: XmlToolSource, no_unreadable_warnings_yet: None
-) -> None:
-    first = write_collection(tmp_path / "first", {LOCAL_PROBE: "kind: ["}, name="first")
-    second = write_collection(
-        tmp_path / "second", {LOCAL_PROBE: security_doc(QUOTE_LABEL, checks=[FUTURE_KEY_PRESENT_CHECK])}, name="second"
-    )
-    patched = load_db(first, second).apply_patches(probe)
-    assert patched is probe
-    assert checks_and_labels_of(patched) == [
-        ("shadowed", "second", "unreadable", [], [future_label(FUTURE_KEY_PRESENT_CHECK)])
-    ]
-
-
-def test_the_patch_file_schema_doesnt_list_unreadable_checks() -> None:
-    # the labels are what Galaxy read, not part of the file format; a patch state lists them
-    assert "unreadable_checks" not in json.dumps(PatchFile.model_json_schema())
-    assert "unreadable_checks" in PatchState.model_json_schema()["properties"]
 
 
 @pytest.mark.parametrize(
@@ -6677,23 +6352,19 @@ def test_a_shadowed_collection_runs_the_checks_of_its_file_for_this_changeset(
     assert exposed.path == (f"patches/{OVERRIDE_REL}" if from_override else f"patches/{SHED_PROBE}.yml")
 
 
-@pytest.mark.parametrize(
-    "version_file",
-    ["broken", "invalid_yaml", "unreadable", "broken_with_checks", "broken_with_checks_galaxy_cant_read"],
-)
+@pytest.mark.parametrize("version_file", ["broken", "invalid_yaml", "unreadable", "broken_with_checks"])
 def test_a_mismatching_override_stands_when_the_version_file_gives_nothing(tmp_path: Path, version_file: str) -> None:
     tool = shed_repo_tool(tmp_path)
     advisory = {**PARTIAL_FIX_ADVISORY, "expanded_sha256": sha256_text(tool.to_string())}
     override_check = {"present": {"path": "help", "pattern": "never", "reason": "from the override"}}
     override = security_doc(text_op("absent anchor", "x"), checks=[override_check], advisory=advisory)
     version_check = {"present": {"path": "help", "pattern": "never", "reason": "from the version file"}}
-    # fails to load (an unknown op key); an invalid check leaves it no checks of its own, and so do checks Galaxy can't
-    # read, which wouldn't run
-    checks = {
-        "broken_with_checks": [version_check],
-        "broken_with_checks_galaxy_cant_read": [FUTURE_TYPE_CHECK],
-    }.get(version_file, [{"absent": {"path": "help"}}])
-    broken = {**security_doc(QUOTE_LABEL), "ops": [{**QUOTE_LABEL, "note": "x"}], "checks": checks}
+    # fails to load (an unknown op key); an invalid check leaves it no checks of its own
+    broken = {
+        **security_doc(QUOTE_LABEL),
+        "ops": [{**QUOTE_LABEL, "note": "x"}],
+        "checks": [version_check] if version_file == "broken_with_checks" else [{"absent": {"path": "help"}}],
+    }
     version = "kind: [" if version_file == "invalid_yaml" else broken
     root = write_collection(
         tmp_path / "c", {OVERRIDE_REL: override, f"{SHED_PROBE}.yml": version}, name="c", codes=CODES
