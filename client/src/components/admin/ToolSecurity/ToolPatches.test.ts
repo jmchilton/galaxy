@@ -14,7 +14,6 @@ import {
     overviewFor,
     PATCH_FILE,
     patchState,
-    UNREADABLE_CHECKS,
 } from "./testData";
 
 import ToolPatches from "./ToolPatches.vue";
@@ -119,38 +118,6 @@ describe("ToolPatches", () => {
         expect(passing[1]!.text()).toContain("cleaned 1.0");
         await wrapper.find('[data-filter="state"]').setValue("exposed");
         expect(wrapper.findAll("#g-table-tool-patches-tools tbody tr")).toHaveLength(1);
-    });
-
-    it("shows checks this Galaxy can't read as unreadable, with their labels, also beside failing checks", async () => {
-        const tools = [
-            assessment({
-                tool_id: "later_checks",
-                patches: [
-                    { ...patchState("applied"), checks: "unreadable", unreadable_checks: [...UNREADABLE_CHECKS] },
-                ],
-            }),
-            assessment({
-                tool_id: "exposed_tool",
-                patches: [{ ...exposedState(), unreadable_checks: [UNREADABLE_CHECKS[1]!] }],
-            }),
-        ];
-        const { wrapper } = await mountPatches(overviewFor("off"), {}, PATCH_FILE, tools);
-        const rows = wrapper.findAll("#g-table-tool-patches-tools tbody tr");
-        const later = rows.find((row) => row.text().includes("later_checks"))!;
-        expect(later.find('[data-description="tool-patches-checks-unreadable"]').text()).toBe("checks unreadable");
-        expect(later.find('[data-description="tool-patches-checks-passed"]').exists()).toBe(false);
-        expect(later.findAll('[data-description="tool-patches-failed-check"]')).toHaveLength(0);
-        expect(later.findAll('[data-description="tool-patches-unreadable-check"]').map((w) => w.text())).toEqual(
-            UNREADABLE_CHECKS.map((label) => `not run: ${label}`),
-        );
-        const exposed = rows.find((row) => row.text().includes("exposed_tool"))!;
-        expect(exposed.findAll('[data-description="tool-patches-failed-check"]').map((w) => w.text())).toEqual(
-            FAILED_CHECKS,
-        );
-        expect(exposed.find('[data-description="tool-patches-checks-unreadable"]').exists()).toBe(false);
-        expect(exposed.findAll('[data-description="tool-patches-unreadable-check"]').map((w) => w.text())).toEqual([
-            "not run: check 2",
-        ]);
     });
 
     it("lists each failing check's reason, also when two checks share one", async () => {

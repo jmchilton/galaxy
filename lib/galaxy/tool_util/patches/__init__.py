@@ -54,7 +54,6 @@ from .keys import (
 )
 from .model import (
     AdvisoryInfo,
-    ChecksOutcome,
     CodeEntry,
     CollectionRef,
     NULL_ENTRY_MESSAGE,
@@ -84,7 +83,6 @@ __all__ = (
     "check_script_guard",
     "CheckEvaluation",
     "CheckHit",
-    "ChecksOutcome",
     "classify_and_apply",
     "CodeEntry",
     "collection_digest",

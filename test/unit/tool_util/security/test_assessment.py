@@ -199,9 +199,6 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         (_state("mismatch", advisory=REVISION_MISMATCH_ADVISORY, checks="failed", failed_checks=["Reason."]), True),
         (_state("mismatch", advisory=_advisory(True), checks="passed"), True),
         (_state("shadowed", checks="passed"), False),
-        # Checks this Galaxy can't read don't run, so they don't show the tool was fixed some other way.
-        (_state("mismatch", advisory=REVISION_MISMATCH_ADVISORY, checks="unreadable", unreadable_checks=["R."]), True),
-        (_state("applied", checks="unreadable", unreadable_checks=["check 1"]), False),
     ],
     ids=[
         "security_mismatch",
@@ -224,8 +221,6 @@ def test_dispositions_follow_the_threshold(threshold: str, over: set[str], refus
         "mismatch_checks_failed",
         "mismatch_checks_passed_vulnerable_advisory",
         "shadowed",
-        "mismatch_checks_unreadable",
-        "applied_checks_unreadable",
     ],
 )
 def test_outstanding_advisories(state: PatchState, outstanding: bool) -> None:
@@ -367,7 +362,7 @@ def test_tool_assessment_schema_is_versioned() -> None:
     schema = json.dumps(ToolAssessment.model_json_schema(), sort_keys=True)
     assert (ASSESSMENT_FORMAT_VERSION, hashlib.md5(schema.encode()).hexdigest()) == (
         1,
-        "20874f7d2ac8a2ff463cddb6e5b57665",
+        "d18b3a3725e8d223a8e28df8045badb2",
     )
 
 
