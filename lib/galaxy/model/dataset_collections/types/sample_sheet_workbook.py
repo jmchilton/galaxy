@@ -305,6 +305,8 @@ def parse_workbook_for_collection(payload: ParseWorkbookForCollection) -> Parsed
     parse_log: SampleSheetParseLog = []
     parse_log.extend(parse_format_messages(workbook))
     rows = _load_row_data(workbook, payload, [])
+    if not workbook.typed:
+        _normalize_rows(rows, payload)
     _text_columns_to_text(rows, payload)
     return ParsedWorkbook(rows=rows, extra_columns=[], parse_log=parse_log)
 
