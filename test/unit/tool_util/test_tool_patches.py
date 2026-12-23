@@ -914,7 +914,7 @@ def test_a_file_invalid_beside_a_check_galaxy_cant_read_shows_the_errors_as_writ
     doc = security_doc(QUOTE_LABEL, reproducibility=None, checks=[FUTURE_TYPE_CHECK, ABSENT_CHECK])
     with pytest.raises(ValidationError) as e:
         PatchFile.model_validate(doc)
-    # the model's rules don't run past an invalid entry, as without the change
+    # the model's rules don't run past an invalid entry
     assert error_locs(e.value) == [("checks", 0, "forbidden")]
 
 
