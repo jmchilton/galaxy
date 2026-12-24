@@ -155,6 +155,19 @@ def test_parse_skips_columns_with_unrecognized_titles():
     ]
 
 
+def _text_base64(text: str) -> str:
+    return base64.b64encode(text.encode("utf-8")).decode("utf-8")
+
+
+def test_parse_text_workbook_reads_line_shorter_than_header():
+    tsv = "URI\tList Identifier\tGenome\n"
+    tsv += "".join(f"https://example.org/{i}.fastq.gz\tsample{i}\thg38\n" for i in range(40))
+    tsv += "https://example.org/x.fastq.gz\n"
+    parsed = parse(ParseFetchWorkbook(content=_text_base64(tsv)))
+    assert len(parsed.rows) == 41
+    assert parsed.rows[-1] == {"url": "https://example.org/x.fastq.gz", "list_identifiers": None, "dbkey": None}
+
+
 def test_parse_paired_list():
     # workbook has URI 1 and URI 2 columns - make sure they are broken out and have a paired_indicator column
     # for the rule builder.
