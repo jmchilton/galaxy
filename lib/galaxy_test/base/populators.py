@@ -363,23 +363,25 @@ class CwlRun:
         """
 
     def get_output_as_object(self, output_name, download_folder=None):
+        """Read a completed run's output without waiting on the whole history for each element."""
         galaxy_output = self._output_name_to_object(output_name)
 
         def get_metadata(history_content_type, content_id):
             if history_content_type == "raw_value":
                 return {}
             elif history_content_type == "dataset":
-                return self.dataset_populator.get_history_dataset_details(self.history_id, dataset_id=content_id)
+                return self.dataset_populator.get_history_dataset_details(
+                    self.history_id, dataset_id=content_id, wait=False
+                )
             else:
                 assert history_content_type == "dataset_collection"
-                # Don't wait - we've already done that, history might be "new"
                 return self.dataset_populator.get_history_collection_details(
                     self.history_id, content_id=content_id, wait=False
                 )
 
         def get_dataset(dataset_details, filename=None):
             content = self.dataset_populator.get_history_dataset_content(
-                self.history_id, dataset_id=dataset_details["id"], type="content", filename=filename
+                self.history_id, dataset_id=dataset_details["id"], type="content", filename=filename, wait=False
             )
             if filename is None:
                 basename = dataset_details.get("created_from_basename")
@@ -391,7 +393,7 @@ class CwlRun:
 
         def get_extra_files(dataset_details):
             return self.dataset_populator.get_history_dataset_extra_files(
-                self.history_id, dataset_id=dataset_details["id"]
+                self.history_id, dataset_id=dataset_details["id"], wait=False
             )
 
         output = output_to_cwl_json(
