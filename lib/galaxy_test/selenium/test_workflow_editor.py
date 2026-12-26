@@ -1445,7 +1445,7 @@ steps:
 inputs:
   input_collection:
     type: collection
-    collection_type: "list"
+    collection_type: "paired"
 steps:
   - tool_id: multiple_versions
     tool_version: "0.1"
