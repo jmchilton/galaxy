@@ -1596,7 +1596,7 @@ class ShedTestCase(ShedApiTestCase):
 
     def reset_metadata_on_selected_repositories(self, repository_ids):
         for repository_id in repository_ids:
-            self.populator.reset_metadata(repository_id)
+            self.reset_repository_metadata(repository_id)
 
     def reset_metadata_on_installed_repositories(self, repositories):
         assert self._installation_client
