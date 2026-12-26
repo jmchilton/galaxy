@@ -180,6 +180,18 @@ def test_workflow_scatter_multiple_input():
     assert len(galaxy_workflow_dict["steps"]) == 3
 
 
+def test_workflow_scatter_dotproduct_valuefrom():
+    proxy = workflow_proxy(_cwl_tool_path("v1.0/v1.0/scatter-valuefrom-wf4.cwl"))
+    step = next(step for step in proxy.to_dict()["steps"].values() if step["label"] == "step1")
+    inputs = {item["name"]: item for item in step["inputs"]}
+
+    assert inputs["echo_in1"]["scatter_type"] == "dotproduct"
+    assert inputs["echo_in2"]["scatter_type"] == "dotproduct"
+    # first and echo_in1 share a source, but first evaluates valueFrom on the whole array.
+    assert inputs["first"]["scatter_type"] == "disabled"
+    assert inputs["first"]["value_from"] == "$(self[0].instr)"
+
+
 def test_workflow_multiple_input_merge_flattened():
     proxy = workflow_proxy(_cwl_tool_path("v1.0/v1.0/count-lines7-wf.cwl"))
 
