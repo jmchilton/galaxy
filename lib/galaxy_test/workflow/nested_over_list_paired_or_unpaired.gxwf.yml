@@ -2,7 +2,7 @@ class: GalaxyWorkflow
 inputs:
   input1:
     type: collection
-    collection_type: list:list
+    collection_type: list:list:paired_or_unpaired
 outputs:
   wf_output:
     outputSource: tool_step/out1

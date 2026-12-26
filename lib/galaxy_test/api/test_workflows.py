@@ -3738,7 +3738,9 @@ test_data:
                 """
 class: GalaxyWorkflow
 inputs:
-  input_collection: collection
+  input_collection:
+    type: collection
+    collection_type: "list:list:paired"
 steps:
 - tool_id: collection_creates_list_of_pairs
   state:
@@ -7674,7 +7676,9 @@ test_data:
                 """
 class: GalaxyWorkflow
 inputs:
-  text_input1: collection
+  text_input1:
+    type: collection
+    collection_type: "list:paired"
 steps:
   map_over:
     tool_id: random_lines1
@@ -7770,7 +7774,9 @@ test_data:
                 """
 class: GalaxyWorkflow
 inputs:
-  text_input1: collection
+  text_input1:
+    type: collection
+    collection_type: "list:paired"
 steps:
   map_over:
     tool_id: collection_type_source_map_over

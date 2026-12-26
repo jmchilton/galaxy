@@ -120,7 +120,9 @@ class TestWorkflowExtractionSelenium(SeleniumTestCase, ExtractsWorkflows, Workfl
             """
 class: GalaxyWorkflow
 inputs:
-  text_input1: collection
+  text_input1:
+    type: collection
+    collection_type: "list:paired"
 steps:
   - label: noop
     tool_id: cat1

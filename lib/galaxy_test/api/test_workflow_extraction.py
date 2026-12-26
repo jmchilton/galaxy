@@ -549,7 +549,9 @@ class TestWorkflowExtractionApi(_ExtractionHelpersMixin, BaseWorkflowsApiTestCas
             """
 class: GalaxyWorkflow
 inputs:
-  text_input1: collection
+  text_input1:
+    type: collection
+    collection_type: paired
 steps:
   - tool_id: collection_paired_test
     state:
@@ -627,7 +629,9 @@ test_data:
             """
 class: GalaxyWorkflow
 inputs:
-  text_input1: collection
+  text_input1:
+    type: collection
+    collection_type: "list:paired"
 steps:
   - label: noop
     tool_id: cat1
@@ -1118,7 +1122,9 @@ class TestWorkflowExtractionByIdsApi(_ExtractionHelpersMixin, BaseWorkflowsApiTe
             """
 class: GalaxyWorkflow
 inputs:
-  text_input1: collection
+  text_input1:
+    type: collection
+    collection_type: "list:paired"
 steps:
   - label: noop
     tool_id: cat1
