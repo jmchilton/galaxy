@@ -1054,7 +1054,7 @@ workflows:
     view_button: '[id^="g-card-title-link-"]'
     workflow_preview_container: '.workflow-card-preview-modal .workflow-published .published-workflow'
     workflow_preview_information: '.workflow-information'
-    preview_run_button: '.workflow-card-preview-modal a[href*="/workflows/run?id="]'
+    preview_run_button: '.workflow-card-preview-modal [data-description="workflow run"]'
     preview_import_button: '.workflow-card-preview-modal [data-description="workflow import"]'
     view_external_link: "[id^='g-card-action-workflow-view-external-link-']"
     bookmark_link: '[id^="g-card-bookmark-${action}-"]'

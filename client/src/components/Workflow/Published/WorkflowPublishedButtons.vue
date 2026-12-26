@@ -100,6 +100,7 @@ function logInTitle(title: string) {
             :to="`/workflows/run?id=${props.id}`"
             :disabled="userStore.isAnonymous"
             :title="logInTitle('Run Workflow')"
+            data-description="workflow run"
             color="blue">
             <FontAwesomeIcon :icon="faPlay" />
             Run
