@@ -120,6 +120,9 @@ def members_through_links(full_path: str, members: list[tarfile.TarInfo]) -> lis
     unsafe = []
     for member in members:
         parts = [part for part in member.name.split("/") if part not in ("", ".")]
+        if not parts and member.isdir():
+            # The archive's own root, listed by e.g. ``tar -C repo -c .``.
+            continue
         if not parts or parts[0].lower() == ".hg" or ".." in parts:
             unsafe.append(member)
             continue

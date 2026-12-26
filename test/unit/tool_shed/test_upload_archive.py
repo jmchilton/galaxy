@@ -8,6 +8,7 @@ import pytest
 from galaxy.exceptions import InternalServerError
 from galaxy.util.compression_utils import CompressedFile
 from tool_shed.context import ProvidesRepositoriesContext
+from tool_shed.test.base.populators import repo_files
 from tool_shed.util import hg_util
 from tool_shed.util.commit_util import check_archive
 from tool_shed.webapp.model import Repository
@@ -94,6 +95,20 @@ def test_upload_only_changes_files_in_the_archive(
     with pytest.raises(InternalServerError):
         upload(provides_repositories, new_repository, _write_tar(tmp_path / "links.tar", build))
     assert tool_config.read_text() == before
+
+
+@pytest.mark.parametrize("root", [".", "./", ""])
+def test_upload_accepts_archives_listing_their_root(
+    provides_repositories: ProvidesRepositoriesContext, new_repository: Repository, tmp_path: Path, root: str
+):
+    source = next(iter(repo_files("column_maker")))
+    upload(
+        provides_repositories,
+        new_repository,
+        _write_tar(tmp_path / "root.tar", lambda tar: tar.add(source, arcname=root)),
+    )
+    repo_path = Path(new_repository.repo_path(provides_repositories.app))
+    assert (repo_path / "column_maker.xml").read_text() == (source / "column_maker.xml").read_text()
 
 
 def _uploaded_repository(provides_repositories: ProvidesRepositoriesContext, repository: Repository) -> Path:
