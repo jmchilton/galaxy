@@ -282,12 +282,38 @@ def expand_meta_parameters(
             tool.inputs, incoming_template, classifier_from_value
         )
 
-    expanded_incomings = build_combos(single_inputs, matched_multi_inputs, multiplied_multi_inputs, nested=nested)
+    multi_input_loops = order_multi_input_loops(matched_multi_inputs, multiplied_multi_inputs, collections_to_match)
+    expanded_incomings = build_combos(single_inputs, multi_input_loops, nested=nested)
     if collections_to_match.has_collections():
         collection_info = trans.app.dataset_collection_manager.match_collections(collections_to_match)
     else:
         collection_info = None
     return expanded_incomings, collection_info
+
+
+def order_multi_input_loops(
+    matched_multi_inputs: dict[str, Any],
+    multiplied_multi_inputs: dict[str, Any],
+    collections_to_match: "matching.CollectionsToMatch",
+) -> list[dict[str, Any]]:
+    """Order the loops over multi-value inputs, outermost first, to line up with the implicit output collections.
+
+    The nth execution fills the nth element of an implicit collection. ``MatchingCollections.structure`` nests
+    those as unlinked collections, sorted by input name, then the linked collections as the innermost level.
+    Batches of individual datasets have no level of their own there, so they can only be outside of these loops.
+    """
+    collection_inputs = {input_name for input_name, _ in collections_to_match.items()}
+    dataset_loops: list[dict[str, Any]] = []
+    unlinked_loops: list[dict[str, Any]] = []
+    linked_loops: list[dict[str, Any]] = []
+    if matched_multi_inputs:
+        loops = dataset_loops if collection_inputs.isdisjoint(matched_multi_inputs) else linked_loops
+        loops.append(matched_multi_inputs)
+    for input_name, values in multiplied_multi_inputs.items():
+        loops = unlinked_loops if input_name in collection_inputs else dataset_loops
+        loops.append({input_name: values})
+    unlinked_loops.sort(key=lambda loop: next(iter(loop)))
+    return dataset_loops + unlinked_loops + linked_loops
 
 
 def reorder_parameters(tool, incoming, nested_dict, nested):
@@ -423,15 +449,11 @@ def expand_meta_parameters_async(app, tool, incoming: RequestInternalDereference
     single_inputs, matched_multi_inputs, multiplied_multi_inputs = split_inputs_nested(
         tool.inputs, incoming_template, classifier_from_value
     )
-    expanded_incomings = build_combos(single_inputs, matched_multi_inputs, multiplied_multi_inputs, nested=True)
+    multi_input_loops = order_multi_input_loops(matched_multi_inputs, multiplied_multi_inputs, collections_to_match)
+    expanded_incomings = build_combos(single_inputs, multi_input_loops, nested=True)
     # those all have sa model objects from expansion to be used within for additional logic (maybe?)
     # but we want to record just src and IDS in the job state object - so undo that
-    expanded_job_states = build_combos(
-        to_decoded_json(single_inputs),
-        to_decoded_json(matched_multi_inputs),
-        to_decoded_json(multiplied_multi_inputs),
-        nested=True,
-    )
+    expanded_job_states = build_combos(to_decoded_json(single_inputs), to_decoded_json(multi_input_loops), nested=True)
     if collections_to_match.has_collections():
         collection_info = app.dataset_collection_manager.match_collections(collections_to_match)
     else:

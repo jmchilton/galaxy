@@ -8,6 +8,7 @@ with itertools product and permutations. These are open questions.
 """
 
 import copy
+from itertools import product
 from typing import (
     Any,
 )
@@ -39,73 +40,42 @@ def assert_matched_lengths(lengths: dict[str, int]) -> None:
             )
 
 
-def build_combos(single_inputs, matched_multi_inputs, multiplied_multi_inputs, nested):
-    # Build up every combination of inputs to be run together.
-    input_combos = __extend_with_matched_combos(single_inputs, matched_multi_inputs, nested)
-    input_combos = __extend_with_multiplied_combos(input_combos, multiplied_multi_inputs, nested)
-    return input_combos
+def build_combos(single_inputs, multi_input_loops, nested):
+    """Build up every combination of inputs to be run together.
 
+    ``multi_input_loops`` are nested loops, the first one outermost. The inputs of a loop advance together:
 
-def __extend_with_matched_combos(single_inputs, multi_inputs, nested):
-    """
-
-    {a => 1, b => 2} and {c => {3, 4}, d => {5, 6}}
+    {a => 1} and [ {b => {2, 3}}, {c => {4, 5}, d => {6, 7}} ]
 
     Becomes
 
-    [ {a => 1, b => 2, c => 3, d => 5}, {a => 1, b => 2, c => 4, d => 6}, ]
+    [ {a => 1, b => 2, c => 4, d => 6}, {a => 1, b => 2, c => 5, d => 7},
+      {a => 1, b => 3, c => 4, d => 6}, {a => 1, b => 3, c => 5, d => 7} ]
 
     """
-
-    if len(multi_inputs) == 0:
+    if not multi_input_loops:
         return [single_inputs]
 
-    assert_matched_lengths({key: len(values) for key, values in multi_inputs.items()})
-    matched_multi_inputs = []
-
-    first_multi_input_key = next(iter(multi_inputs.keys()))
-    first_multi_value = multi_inputs.get(first_multi_input_key)
-
-    for value in first_multi_value:
-        new_inputs = __copy_and_extend_inputs(single_inputs, first_multi_input_key, value, nested=nested)
-        matched_multi_inputs.append(new_inputs)
-
-    for multi_input_key, multi_input_values in multi_inputs.items():
-        if multi_input_key == first_multi_input_key:
-            continue
-        for index, value in enumerate(multi_input_values):
-            state_set_value(matched_multi_inputs[index], multi_input_key, value, nested)
-
-    return matched_multi_inputs
-
-
-def __extend_with_multiplied_combos(input_combos, multi_inputs, nested):
-    combos = input_combos
-
-    for multi_input_key, multi_input_value in multi_inputs.items():
-        iter_combos = []
-
-        for combo in combos:
-            for input_value in multi_input_value:
-                iter_combo = __copy_and_extend_inputs(combo, multi_input_key, input_value, nested)
-                iter_combos.append(iter_combo)
-
-        combos = iter_combos
-
-    return combos
-
-
-def __copy_and_extend_inputs(inputs, key, value, nested):
-    # can't deepcopy dicts with our models for reason I don't understand,
-    # test_map_over_two_collections_unlinked breaks if I try to combine these two branches of the if
-    new_inputs = state_copy(inputs, nested)
-    state_set_value(new_inputs, key, value, nested)
-    return new_inputs
+    for multi_inputs in multi_input_loops:
+        assert_matched_lengths({key: len(values) for key, values in multi_inputs.items()})
+    loops = [
+        [dict(zip(multi_inputs.keys(), values)) for values in zip(*multi_inputs.values())]
+        for multi_inputs in multi_input_loops
+    ]
+    input_combos = []
+    for iterations in product(*loops):
+        # Only copy single_inputs. The values of multi inputs can be model objects, and copies of those
+        # are detached from the session.
+        input_combo = state_copy(single_inputs, nested)
+        for iteration in iterations:
+            for key, value in iteration.items():
+                state_set_value(input_combo, key, value, nested)
+        input_combos.append(input_combo)
+    return input_combos
 
 
 def state_copy(inputs, nested):
-    # can't deepcopy dicts with our models for reason I don't understand,
-    # test_map_over_two_collections_unlinked breaks if I try to combine these two branches of the if
+    # Values are set inside of nested state, so copying the outer dictionary isn't enough.
     if nested:
         state_dict_copy = copy.deepcopy(inputs)
     else:

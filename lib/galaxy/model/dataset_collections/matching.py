@@ -76,7 +76,10 @@ class MatchingCollections:
 
     @property
     def structure(self):
-        """Yield cross product of all unlinked collections structures to linked collection structure."""
+        """Cross product of all unlinked collection structures with the linked collection structure.
+
+        ``order_multi_input_loops`` runs the jobs of a tool in the order of the leaves of this structure.
+        """
         effective_structure = leaf
         for unlinked_structure in self.unlinked_structures:
             effective_structure = effective_structure.multiply(unlinked_structure)

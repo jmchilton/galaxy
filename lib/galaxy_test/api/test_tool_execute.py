@@ -573,6 +573,51 @@ def test_map_over_collection(
 
 
 @requires_tool_id("cat|cat1")
+def test_map_over_linked_and_unlinked_collections(
+    target_history: TargetHistory, required_tool: RequiredTool, tool_input_format: DescribeToolInputs
+):
+    linked = target_history.with_list([("a1", "a1"), ("a2", "a2"), ("a3", "a3")]).src_dict
+    unlinked = target_history.with_list([("x1", "x1"), ("x2", "x2")]).src_dict
+    inputs = (
+        tool_input_format.when.flat(
+            {
+                "input1": {"batch": True, "values": [linked]},
+                "queries_0|input2": {"batch": True, "linked": False, "values": [unlinked]},
+            }
+        )
+        .when.nested(
+            {
+                "input1": {"batch": True, "values": [linked]},
+                "queries": [{"input2": {"batch": True, "linked": False, "values": [unlinked]}}],
+            }
+        )
+        .when.request(
+            {
+                "input1": {"__class__": "Batch", "values": [linked]},
+                "queries": [{"input2": {"__class__": "Batch", "linked": False, "values": [unlinked]}}],
+            }
+        )
+    )
+    execute = required_tool.execute().with_inputs(inputs)
+    execute.assert_has_n_jobs(6).assert_creates_n_implicit_collections(1)
+    output_collection = execute.assert_creates_implicit_collection(0)
+    output_collection.assert_collection_type_is("list:list")
+    contents = {
+        outer_element["element_identifier"]: {
+            inner_element["element_identifier"]: target_history._dataset_populator.get_history_dataset_content(
+                target_history.id, dataset_id=inner_element["object"]["id"]
+            ).split()
+            for inner_element in outer_element["object"]["elements"]
+        }
+        for outer_element in output_collection.elements
+    }
+    assert contents == {
+        "x1": {"a1": ["a1", "x1"], "a2": ["a2", "x1"], "a3": ["a3", "x1"]},
+        "x2": {"a1": ["a1", "x2"], "a2": ["a2", "x2"], "a3": ["a3", "x2"]},
+    }
+
+
+@requires_tool_id("cat|cat1")
 def test_dce_as_input(
     target_history: TargetHistory, required_tool: RequiredTool, tool_input_format: DescribeToolInputs
 ):
