@@ -3,7 +3,10 @@ from typing import (
     cast,
 )
 
+import pytest
+
 from galaxy import model
+from galaxy.exceptions import MessageException
 from galaxy.managers.context import ProvidesHistoryContext
 from galaxy.model import WorkflowStep
 from galaxy.model.dataset_collections.matching import (
@@ -18,6 +21,7 @@ from galaxy.workflow.run import WorkflowProgress
 
 TYPE_DESCRIPTION_FACTORY = CollectionTypeDescriptionFactory()
 DATASET_INPUT = InputDescription(name="input", label="input", input_type="dataset", multiple=False)
+MULTIPLE_DATASETS_INPUT = InputDescription(name="input", label="input", input_type="dataset", multiple=True)
 
 
 def _collection(collection_type: str, elements: dict[str, Any]) -> model.DatasetCollection:
@@ -133,3 +137,37 @@ def test_when_value_covers_every_deeper_element():
 
 def test_when_value_of_element_that_is_an_empty_list():
     assert _when_values_in_subworkflow(_list(3), [True, True, False], _nested_list(1, 0, 2)) == [True, False, False]
+
+
+def test_when_values_of_nested_list_follow_its_elements():
+    data = _nested_list(2, 3)
+    when_values: list[bool | None] = [True, False, False, True, False]
+    assert _when_values_in_subworkflow(data, when_values, data) == when_values
+
+
+def test_when_value_of_step_consuming_an_inner_list():
+    data = _nested_list(2, 1)
+    assert _when_values_in_subworkflow(data, [True, True, False], data, MULTIPLE_DATASETS_INPUT) == [True, False]
+
+
+def test_differing_when_values_within_a_consumed_list_are_rejected():
+    data = _nested_list(2, 1)
+    with pytest.raises(MessageException, match="Cannot tell whether to run or skip this step"):
+        _when_values_in_subworkflow(data, [True, False, True], data, MULTIPLE_DATASETS_INPUT)
+
+
+@pytest.mark.parametrize("when_value", [None, True, False])
+def test_shared_when_value_applies_to_any_other_list(when_value):
+    """The step's list is not what the subworkflow maps over, so the lengths are unrelated."""
+    assert _when_values_in_subworkflow(_list(2), [when_value] * 2, _list(3)) == [when_value] * 3
+    assert _when_values_in_subworkflow(_list(3), [when_value] * 3, _list(2)) == [when_value] * 2
+
+
+def test_differing_when_values_within_an_inner_list_do_not_match_a_flat_list():
+    with pytest.raises(MessageException, match="Cannot tell whether to run or skip this step"):
+        _when_values_in_subworkflow(_nested_list(2, 2), [True, False, True, True], _list(2))
+
+
+def test_differing_when_values_do_not_match_a_longer_list():
+    with pytest.raises(MessageException, match="Cannot tell whether to run or skip this step"):
+        _when_values_in_subworkflow(_list(2), [True, False], _list(3))

@@ -1,4 +1,11 @@
-from typing import Optional
+from collections import defaultdict
+from collections.abc import Iterator
+from itertools import repeat
+from typing import (
+    Optional,
+    TYPE_CHECKING,
+    TypeAlias,
+)
 
 from galaxy import exceptions
 from galaxy.util import bunch
@@ -8,7 +15,21 @@ from .structure import (
     leaf,
 )
 
+if TYPE_CHECKING:
+    from galaxy.model import DatasetCollectionElement
+    from .structure import Coordinate
+
 CANNOT_MATCH_ERROR_MESSAGE = "Cannot match collection types."
+CANNOT_MATCH_WHEN_VALUES_ERROR_MESSAGE = (
+    "Cannot tell whether to run or skip this step. The 'when' condition of the subworkflow it is in is true for some "
+    "elements of the mapped-over collection and false for others. This step takes a whole inner collection at once or "
+    "maps over another collection, so no single value applies to it."
+)
+
+# The ``when`` value of each execution of a mapped step, in order. A single value applies to every execution.
+WhenValues: TypeAlias = list[bool | None]
+# One execution of a mapped step: the element taken from each input, and its ``when`` value.
+CollectionSlice: TypeAlias = tuple[dict[str, "DatasetCollectionElement"], bool | None]
 
 
 class CollectionsToMatch:
@@ -49,7 +70,7 @@ class MatchingCollections:
         self.collections = {}
         self.subcollection_types = {}
         self.action_tuples = {}
-        self.when_values = None
+        self.when_values: WhenValues | None = None
 
     def __attempt_add_to_linked_match(
         self, input_name, hdca, child_collection, collection_type_description, subcollection_type
@@ -67,9 +88,43 @@ class MatchingCollections:
             self.collections[input_name] = hdca
             self.subcollection_types[input_name] = subcollection_type
 
-    def slice_collections(self):
-        self.linked_structure.when_values = self.when_values
-        return self.linked_structure.walk_collections({k: get_collection(v) for k, v in self.collections.items()})
+    def slice_collections(self) -> Iterator[CollectionSlice]:
+        """Yield the elements of each linked collection, and the ``when`` value, for every execution."""
+        elements = self.linked_structure.walk_collections({k: get_collection(v) for k, v in self.collections.items()})
+        when_values = self.when_values or [None]
+        if len(when_values) == 1:
+            return zip(elements, repeat(when_values[0]))
+        return zip(elements, when_values, strict=True)
+
+    def when_values_from(self, outer: "MatchingCollections") -> WhenValues | None:
+        """Take the ``when`` value of each execution from the subworkflow execution it belongs to.
+
+        ``self`` maps over a step of a subworkflow that is itself mapped over ``outer``. The step's
+        collections start with the levels of the outer ones and can have deeper levels, so the start of
+        an execution's coordinate says which outer execution it belongs to. If the subworkflow is mapped
+        over a list and the step over a list of lists, (1, 0) and (1, 2) belong to outer execution (1,).
+
+        A step can instead map over a collection unrelated to ``outer``. Coordinates don't tell the two apart,
+        so differing values are then matched by position.
+        """
+        if not outer.when_values:
+            return None
+        if len(set(outer.when_values)) == 1:
+            return outer.when_values[:1]
+
+        shared_rank = min(self.structure.rank, outer.structure.rank)
+        outer_values: dict[Coordinate, set[bool | None]] = defaultdict(set)
+        for coordinate, when_value in zip(outer.structure.walk_coordinates(), outer.when_values, strict=True):
+            outer_values[coordinate[:shared_rank]].add(when_value)
+
+        when_values: WhenValues = []
+        for coordinate in self.structure.walk_coordinates():
+            # A step that consumes some of the outer levels has several outer executions, which must agree.
+            candidates = outer_values.get(coordinate[:shared_rank], set())
+            if len(candidates) != 1:
+                raise exceptions.MessageException(CANNOT_MATCH_WHEN_VALUES_ERROR_MESSAGE)
+            when_values.extend(candidates)
+        return when_values
 
     def subcollection_mapping_type(self, input_name):
         return self.subcollection_types[input_name]
@@ -84,7 +139,6 @@ class MatchingCollections:
         if linked_structure is None:
             linked_structure = leaf
         effective_structure = effective_structure.multiply(linked_structure)
-        effective_structure.when_values = self.when_values
         return None if effective_structure.is_leaf else effective_structure
 
     def map_over_action_tuples(self, input_name):

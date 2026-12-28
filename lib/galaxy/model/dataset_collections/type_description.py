@@ -259,7 +259,7 @@ class CollectionTypeDescription:
         return self.collection_type_description_factory.type_registry.get(self.rank_collection_type())
 
     @property
-    def dimension(self):
+    def dimension(self) -> int:
         return len(self.collection_type.split(":")) + 1
 
     def multiply(self, other_collection_type):

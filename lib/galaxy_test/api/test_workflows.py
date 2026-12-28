@@ -5625,6 +5625,65 @@ test_data:
                 assert outer_hdca["job_state_summary"]["all_jobs"] == 0
                 assert outer_hdca["collection_type"] == "list:list:list"
 
+    @skip_without_tool("cat_list")
+    def test_conditional_subworkflow_step_combining_run_and_skipped_elements_fails(self, history_id):
+        """A step can't both run and be skipped, so the invocation says why it failed."""
+        summary = self.workflow_populator.run_workflow(
+            """
+class: GalaxyWorkflow
+inputs:
+  boolean_files:
+    type: collection
+    collection_type: list:list
+steps:
+  read_booleans:
+    tool_id: param_value_from_file
+    in:
+      input1: boolean_files
+    state:
+      param_type: boolean
+  nested_workflow:
+    run:
+      class: GalaxyWorkflow
+      inputs:
+        boolean_file: data
+        should_run: boolean
+      steps:
+        concatenate_inner_list:
+          tool_id: cat_list
+          in:
+            input1: boolean_file
+    in:
+      boolean_file: boolean_files
+      should_run: read_booleans/boolean_param
+    when: $(inputs.should_run)
+""",
+            test_data={
+                "boolean_files": {
+                    "class": "Collection",
+                    "collection_type": "list:list",
+                    "elements": [
+                        {
+                            "identifier": "outer1",
+                            "class": "Collection",
+                            "elements": [
+                                {"identifier": "run", "class": "File", "contents": "true"},
+                                {"identifier": "skip", "class": "File", "contents": "false"},
+                            ],
+                        }
+                    ],
+                }
+            },
+            test_data_format="cwl_style",
+            history_id=history_id,
+            assert_ok=False,
+        )
+        invocation = self.workflow_populator.get_invocation(summary.invocation_id)
+        assert invocation["state"] == "failed"
+        (message,) = invocation["messages"]
+        assert message["reason"] == "unexpected_failure"
+        assert "Cannot tell whether to run or skip this step" in message["details"]
+
     def test_run_workflow_conditional_step_map_over_expression_tool_pick_value(self):
         with self.dataset_populator.test_history() as history_id:
             summary = self._run_workflow(
