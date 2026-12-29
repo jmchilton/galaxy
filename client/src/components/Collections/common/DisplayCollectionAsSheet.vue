@@ -39,13 +39,7 @@ function initializeRowData(rowData: AgRowData[]) {
 
 const { rowData, initialize, sampleSheetStyle } = buildsSampleSheetGrid(initializeRowData);
 
-const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid(resize);
-
-function resize() {
-    if (gridApi.value) {
-        gridApi.value.sizeColumnsToFit();
-    }
-}
+const { AgGridVue, onGridReady, resize, theme } = useAgGrid();
 
 // Generate Column Definitions from Schema
 function generateGridColumnDefs(columnDefinitions: SampleSheetColumnDefinitions): ColDef[] {
