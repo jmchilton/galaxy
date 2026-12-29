@@ -1,11 +1,12 @@
 import { createTestingPinia } from "@pinia/testing";
+import { getFakeRegisteredUser } from "@tests/test-data";
 import { getLocalVue } from "@tests/vitest/helpers";
 import { mount, shallowMount } from "@vue/test-utils";
 import flushPromises from "flush-promises";
 import { createPinia, type Pinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fetchHistoryPage, fetchHistoryPages, type HistoryPageDetails } from "@/api/pages";
+import { createHistoryPage, fetchHistoryPage, fetchHistoryPages, type HistoryPageDetails } from "@/api/pages";
 import { usePageEditorStore } from "@/stores/pageEditorStore";
 import { useUserStore } from "@/stores/userStore";
 
@@ -30,6 +31,7 @@ vi.mock("@/components/Markdown/Markdown.vue", () => ({ default: { render: () => 
 
 vi.mock("@/api/pages", async (importOriginal) => ({
     ...((await importOriginal()) as Record<string, unknown>),
+    createHistoryPage: vi.fn(),
     fetchHistoryPage: vi.fn(),
     fetchHistoryPages: vi.fn(),
 }));
@@ -41,7 +43,7 @@ vi.mock("@/composables/config", () => ({
     })),
 }));
 
-const mockPush = vi.fn();
+const mockPush = vi.fn().mockResolvedValue(undefined);
 vi.mock("vue-router/composables", () => ({
     useRouter: vi.fn(() => ({
         push: mockPush,
@@ -54,7 +56,8 @@ vi.mock("vue-router/composables", () => ({
 }));
 
 const mockPushToFrameOrPage = vi.fn();
-vi.mock("@/composables/windowAwareNavigation", () => ({
+vi.mock("@/composables/windowAwareNavigation", async (importOriginal) => ({
+    ...((await importOriginal()) as Record<string, unknown>),
     useWindowAwareNavigation: vi.fn(() => ({
         pushToFrameOrPage: mockPushToFrameOrPage,
     })),
@@ -243,7 +246,7 @@ describe("HistoryPageView", () => {
         });
     });
 
-    describe("Opening the editor with the real store", () => {
+    describe("With the real store and PageEditorView", () => {
         const STORED_PAGE = {
             id: PAGE_ID,
             history_id: HISTORY_ID,
@@ -254,28 +257,26 @@ describe("HistoryPageView", () => {
         } as HistoryPageDetails;
 
         /** Lets the oldest unanswered page request through. */
-        let answerPage: () => Promise<void>;
+        let answerPage: (page?: HistoryPageDetails) => Promise<void>;
 
         beforeEach(() => {
             pinia = createPinia();
-            const pending: Array<() => void> = [];
+            const pending: Array<(page: HistoryPageDetails) => void> = [];
             vi.mocked(fetchHistoryPages).mockResolvedValue([STORED_PAGE]);
-            vi.mocked(fetchHistoryPage).mockImplementation(
-                () => new Promise((resolve) => pending.push(() => resolve(STORED_PAGE))),
-            );
-            answerPage = async () => {
-                pending.shift()?.();
+            vi.mocked(fetchHistoryPage).mockImplementation(() => new Promise((resolve) => pending.push(resolve)));
+            answerPage = async (page = STORED_PAGE) => {
+                pending.shift()?.(page);
                 await flushPromises();
             };
         });
 
-        async function openPage(displayOnly = false) {
+        async function openPage(propsData: { displayOnly?: boolean; invocationId?: string } = {}) {
             const wrapper = mount(HistoryPageView as object, {
                 localVue,
-                propsData: { historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly },
+                propsData: { historyId: HISTORY_ID, pageId: PAGE_ID, ...propsData },
                 pinia,
             });
-            useUserStore(pinia).currentUser = { id: "user-1", username: "me", email: "me@example.org" } as any;
+            useUserStore(pinia).currentUser = getFakeRegisteredUser({ username: "me" });
             await flushPromises();
             return wrapper;
         }
@@ -298,7 +299,7 @@ describe("HistoryPageView", () => {
         });
 
         it("waits for its own answer when a display-only view left a page in the store", async () => {
-            const viewed = await openPage(true);
+            const viewed = await openPage({ displayOnly: true });
             await answerPage();
             viewed.destroy();
             expect(usePageEditorStore(pinia).hasCurrentPage).toBe(true);
@@ -310,19 +311,43 @@ describe("HistoryPageView", () => {
             expect(editorText(wrapper)).toBe("stored text");
         });
 
-        it("doesn't load the page after a display-only view was left", async () => {
+        it("keeps typed text when the page list of a display-only view left earlier arrives", async () => {
             let answerList = () => {};
-            vi.mocked(fetchHistoryPages).mockImplementation(
+            vi.mocked(fetchHistoryPages).mockImplementationOnce(
                 () => new Promise((resolve) => (answerList = () => resolve([STORED_PAGE]))),
             );
-            const wrapper = await openPage(true);
-            wrapper.destroy();
-            vi.mocked(fetchHistoryPage).mockClear();
+            const viewed = await openPage({ displayOnly: true });
+            viewed.destroy();
+            const wrapper = await openPage();
+            await answerPage();
+            await answerPage();
+            await wrapper.find("textarea").setValue("stored text, typed early");
 
             answerList();
             await flushPromises();
+            await answerPage();
 
-            expect(fetchHistoryPage).not.toHaveBeenCalled();
+            expect(editorText(wrapper)).toBe("stored text, typed early");
+        });
+
+        it("copies someone else's page into its own history after another history's notebook was opened", async () => {
+            vi.mocked(createHistoryPage).mockResolvedValue({ ...STORED_PAGE, id: "copy-1" });
+            const wrapper = await openPage({ invocationId: "invocation-1" });
+            await answerPage({ ...STORED_PAGE, username: "someone-else" });
+
+            // What the history panel's notebook button does; with the window manager on, this view stays open
+            await usePageEditorStore(pinia).resolveCurrentPage("history-2");
+            await wrapper.find("[data-description='page edit button']").trigger("click");
+            await flushPromises();
+
+            expect(createHistoryPage).toHaveBeenCalledTimes(1);
+            expect(createHistoryPage).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    history_id: HISTORY_ID,
+                    invocation_id: "invocation-1",
+                    content: "stored text",
+                }),
+            );
         });
     });
 
