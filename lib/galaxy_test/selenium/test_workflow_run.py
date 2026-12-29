@@ -784,6 +784,25 @@ steps:
 
     @selenium_test
     @managed_history
+    def test_edit_runtime_report(self):
+        """Edit on an invocation's runtime report opens a new report that starts from its text."""
+        invocation_id = self.workflow_populator.run_workflow(
+            WORKFLOW_WITH_CUSTOM_REPORT_1,
+            test_data=WORKFLOW_WITH_CUSTOM_REPORT_1_TEST_DATA,
+            history_id=self.current_history_id(),
+        ).invocation_id
+        self.get(f"workflows/invocations/{invocation_id}/report")
+        self.components.invocations.report_edit_button.wait_for_and_click()
+        self.components.confirm_dialog.ok_button.wait_for_and_click()
+
+        self.components.pages.history.editor.wait_for_visible()
+        content = self.components.pages.history.markdown_editor.wait_for_value()
+        assert "## About This Report" in content
+        assert "history_dataset_display(" in content
+        self.screenshot("workflow_report_edit")
+
+    @selenium_test
+    @managed_history
     def test_execution_with_images_in_report(self):
         """Test that images render correctly in workflow reports, including inline images in tables."""
         history_id = self.workflow_run_and_submit(

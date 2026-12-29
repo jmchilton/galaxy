@@ -285,17 +285,9 @@ class TestHistoryPagesApi(BasePagesApiTestCase):
             self._assert_status_code_is(create_response, 200)
             assert create_response.json()["history_id"] == history_id
 
-    @skip_without_tool("cat")
-    def test_accessible_invocation_create_page(self):
-        # Invocation whose history is published — another user can create a page via invocation_id.
-        test_data = """
-input_1:
-  value: 1.bed
-  type: File
-"""
-        with self.dataset_populator.test_history() as history_id:
-            summary = self.workflow_populator.run_workflow(
-                """
+    def _run_cat_workflow(self, history_id: str):
+        return self.workflow_populator.run_workflow(
+            """
 class: GalaxyWorkflow
 inputs:
   input_1: data
@@ -307,18 +299,59 @@ steps:
     tool_id: cat
     in:
       input1: input_1
+report:
+  markdown: |
+    Run with Galaxy ${galaxy generate_galaxy_version()}
 """,
-                test_data=test_data,
-                history_id=history_id,
-            )
-            invocation_id = summary.invocation_id
+            test_data="""
+input_1:
+  value: 1.bed
+  type: File
+""",
+            history_id=history_id,
+        )
+
+    @skip_without_tool("cat")
+    def test_accessible_invocation_create_page(self):
+        # Invocation whose history is published — another user can create a page via invocation_id.
+        with self.dataset_populator.test_history() as history_id:
+            summary = self._run_cat_workflow(history_id)
             self._put(f"histories/{history_id}/publish", json=True)
             self._put(f"workflows/{summary.workflow_id}/publish", json=True)
             with self._different_user():
-                payload = {"invocation_id": invocation_id, "title": "Shared Invocation Page"}
+                payload = {"invocation_id": summary.invocation_id, "title": "Shared Invocation Page"}
                 create_response = self._post("pages", payload, json=True)
                 self._assert_status_code_is(create_response, 200)
                 assert create_response.json()["history_id"] == history_id
+
+    @skip_without_tool("cat")
+    def test_invocation_page_starts_from_editable_report(self):
+        with self.dataset_populator.test_history() as history_id:
+            invocation_id = self._run_cat_workflow(history_id).invocation_id
+            page = self.dataset_populator.new_history_page(history_id, content=None, invocation_id=invocation_id)
+            details = self.dataset_populator.get_history_page(page["id"])
+            assert "${galaxy generate_galaxy_version()}" in details["content_editor"]
+
+    @skip_without_tool("cat")
+    def test_invocation_page_keeps_submitted_content(self):
+        with self.dataset_populator.test_history() as history_id:
+            invocation_id = self._run_cat_workflow(history_id).invocation_id
+            for content in ["# Conclusions", ""]:
+                page = self.dataset_populator.new_history_page(history_id, content=content, invocation_id=invocation_id)
+                details = self.dataset_populator.get_history_page(page["id"])
+                assert details["content_editor"] == content
+                assert details["source_invocation_id"] == invocation_id
+
+    @skip_without_tool("cat")
+    def test_invocation_page_with_content_requires_accessible_invocation(self):
+        with self.dataset_populator.test_history() as history_id:
+            invocation_id = self._run_cat_workflow(history_id).invocation_id
+            with self._different_user():
+                own_history_id = self.dataset_populator.new_history()
+                response = self.dataset_populator.new_history_page_raw(
+                    own_history_id, content="# Not my invocation", invocation_id=invocation_id
+                )
+                self._assert_status_code_is(response, 403)
 
     # --- A5: Cross-Type Validation ---
 

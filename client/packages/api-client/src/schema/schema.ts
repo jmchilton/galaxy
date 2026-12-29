@@ -9859,10 +9859,9 @@ export interface components {
             annotation?: string | null;
             /**
              * Content
-             * @description Text contents of the last page revision with embedded directives expanded (type dependent on content_format).
-             * @default
+             * @description Text contents of the first page revision (type dependent on content_format). If omitted when invocation_id is given, the page starts from that invocation's report.
              */
-            content: string | null;
+            content?: string | null;
             /**
              * Content format
              * @description Either `markdown` or `html`.

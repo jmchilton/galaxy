@@ -2214,26 +2214,38 @@ class BaseDatasetPopulator(BasePopulator):
         self,
         history_id: str,
         title: Optional[str] = None,
-        content: str = "",
+        content: Optional[str] = "",
         content_format: str = "markdown",
+        invocation_id: Optional[str] = None,
     ) -> Response:
+        """Post a new page; with ``content=None`` one for ``invocation_id`` starts from its report."""
         payload: dict[str, Any] = {
             "history_id": history_id,
-            "content": content,
             "content_format": content_format,
         }
+        if content is not None:
+            payload["content"] = content
         if title:
             payload["title"] = title
+        if invocation_id:
+            payload["invocation_id"] = invocation_id
         return self._post("pages", payload, json=True)
 
     def new_history_page(
         self,
         history_id: str,
         title: Optional[str] = None,
-        content: str = "",
+        content: Optional[str] = "",
         content_format: str = "markdown",
+        invocation_id: Optional[str] = None,
     ) -> dict[str, Any]:
-        response = self.new_history_page_raw(history_id, title=title, content=content, content_format=content_format)
+        response = self.new_history_page_raw(
+            history_id,
+            title=title,
+            content=content,
+            content_format=content_format,
+            invocation_id=invocation_id,
+        )
         api_asserts.assert_status_code_is(response, 200)
         return response.json()
 

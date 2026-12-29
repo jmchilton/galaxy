@@ -4144,7 +4144,11 @@ class CreatePagePayload(PageSummaryBase):
         description="The name of the page. Auto-generated from history name if not provided for history-attached pages.",
     )
     content_format: PageContentFormat = ContentFormatField
-    content: Optional[str] = ContentField
+    content: Optional[str] = Field(
+        default=None,
+        title="Content",
+        description="Text contents of the first page revision (type dependent on content_format). If omitted when invocation_id is given, the page starts from that invocation's report.",
+    )
     annotation: Optional[str] = Field(
         default=None,
         title="Annotation",

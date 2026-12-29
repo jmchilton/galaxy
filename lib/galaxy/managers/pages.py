@@ -275,12 +275,12 @@ class PageManager(sharable.SharableModelManager[model.Page], UsesAnnotations):
             raise exceptions.AuthenticationRequired("You must be logged in to create pages.")
         history_id = getattr(payload, "history_id", None)
 
-        # When creating from an invocation, automatically attach to its history
-        if payload.invocation_id and not history_id:
+        if payload.invocation_id:
             invocation = self.workflow_manager.get_invocation(
                 trans, payload.invocation_id, check_ownership=False, check_accessible=True
             )
-            history_id = invocation.history_id
+            # When creating from an invocation, automatically attach to its history
+            history_id = history_id or invocation.history_id
 
         # Slug validation: required for non-history pages
         if history_id:
@@ -307,11 +307,11 @@ class PageManager(sharable.SharableModelManager[model.Page], UsesAnnotations):
             content_format = payload.content_format
             content = payload.content or ""
 
-        # Populate content from invocation if specified
-        if payload.invocation_id:
-            invocation_id = payload.invocation_id
-            invocation_report = self.workflow_manager.get_invocation_report(trans, invocation_id)
-            content = invocation_report.get("markdown")
+        # Start from the invocation's report unless the request brings its own content
+        if payload.invocation_id and payload.content is None:
+            invocation_report = self.workflow_manager.get_invocation_report(trans, payload.invocation_id)
+            # Not "markdown", which is for display: its embedded directives are already replaced by their values
+            content = invocation_report["invocation_markdown"]
             content_format = "markdown"
 
         content = self.rewrite_content_for_import(trans, content, content_format)
