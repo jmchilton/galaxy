@@ -173,6 +173,8 @@ function handleBack() {
           Error alert is owned by PageEditorView while it is mounted (edit mode).
           Render it here only for list view and display-only mode, otherwise the
           same store.error renders twice.
+          The list alert below follows the same rule: replacing the editor while
+          the list loads would mount it, and fetch the page, a second time.
         -->
         <BAlert
             v-if="store.error && (!pageId || displayOnly)"
@@ -183,7 +185,7 @@ function handleBack() {
             {{ store.error }}
         </BAlert>
 
-        <BAlert v-if="store.isLoadingList" variant="info" show>
+        <BAlert v-if="store.isLoadingList && (!pageId || displayOnly)" variant="info" show>
             <FontAwesomeIcon :icon="faSpinner" spin />
             Loading {{ labels.entityNamePlural.toLowerCase() }}...
         </BAlert>

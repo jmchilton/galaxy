@@ -1,16 +1,36 @@
 import { createTestingPinia } from "@pinia/testing";
 import { getLocalVue } from "@tests/vitest/helpers";
-import { shallowMount } from "@vue/test-utils";
+import { mount, shallowMount } from "@vue/test-utils";
 import flushPromises from "flush-promises";
-import type { Pinia } from "pinia";
+import { createPinia, type Pinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fetchHistoryPage, fetchHistoryPages, type HistoryPageDetails } from "@/api/pages";
 import { usePageEditorStore } from "@/stores/pageEditorStore";
+import { useUserStore } from "@/stores/userStore";
 
 import HistoryPageList from "./HistoryPageList.vue";
 import HistoryPageView from "./HistoryPageView.vue";
 import PageDisplayOnly from "./PageDisplayOnly.vue";
 import PageEditorView from "./PageEditorView.vue";
+
+vi.mock("@/components/Markdown/MarkdownEditor.vue", () => ({
+    default: {
+        props: ["markdownText"],
+        render(this: any, h: any) {
+            return h("textarea", {
+                domProps: { value: this.markdownText },
+                on: { input: (event: any) => this.$emit("update", event.target.value) },
+            });
+        },
+    },
+}));
+
+vi.mock("@/api/pages", async (importOriginal) => ({
+    ...((await importOriginal()) as Record<string, unknown>),
+    fetchHistoryPage: vi.fn(),
+    fetchHistoryPages: vi.fn(),
+}));
 
 vi.mock("@/composables/config", () => ({
     useConfig: vi.fn(() => ({
@@ -27,6 +47,8 @@ vi.mock("vue-router/composables", () => ({
     useRoute: vi.fn(() => ({
         params: {},
     })),
+    onBeforeRouteLeave: vi.fn(),
+    onBeforeRouteUpdate: vi.fn(),
 }));
 
 const mockPushToFrameOrPage = vi.fn();
@@ -216,6 +238,46 @@ describe("HistoryPageView", () => {
 
             expect(wrapper.findComponent(PageEditorView).exists()).toBe(false);
             expect(wrapper.findComponent(PageDisplayOnly).exists()).toBe(true);
+        });
+    });
+
+    describe("Opening the editor with the real store", () => {
+        it("fetches the page once and keeps text typed right after it appears", async () => {
+            const page = {
+                id: PAGE_ID,
+                history_id: HISTORY_ID,
+                title: "NB",
+                content_editor: "stored text",
+                username: "me",
+                deleted: false,
+            } as HistoryPageDetails;
+            const answerPage: Array<() => void> = [];
+            vi.mocked(fetchHistoryPages).mockResolvedValue([page]);
+            vi.mocked(fetchHistoryPage).mockImplementation(
+                () => new Promise((resolve) => answerPage.push(() => resolve(page))),
+            );
+
+            pinia = createPinia();
+            const wrapper = mount(HistoryPageView as object, {
+                localVue,
+                propsData: { historyId: HISTORY_ID, pageId: PAGE_ID },
+                pinia,
+            });
+            useUserStore(pinia).currentUser = { id: "user-1", username: "me", email: "me@example.org" } as any;
+            await flushPromises();
+
+            answerPage.shift()!();
+            await flushPromises();
+            const editorText = () => (wrapper.find("textarea").element as HTMLTextAreaElement).value;
+            expect(editorText()).toBe("stored text");
+
+            await wrapper.find("textarea").setValue("stored text, typed early");
+            answerPage.forEach((answer) => answer());
+            await flushPromises();
+
+            expect(editorText()).toBe("stored text, typed early");
+            expect(usePageEditorStore(pinia).isDirty).toBe(true);
+            expect(fetchHistoryPage).toHaveBeenCalledTimes(1);
         });
     });
 
