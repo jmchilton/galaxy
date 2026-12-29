@@ -163,10 +163,9 @@ async function navigateToCurrentPage() {
     const toast = useToast();
     isResolvingPage.value = true;
     try {
-        const pageId = await pageStore.resolveCurrentPage(props.history.id);
-        const page = pageStore.pages.find((n) => n.id === pageId);
-        const pageTitle = page?.title || PAGE_LABELS.history.entityName;
-        const inlineUrl = `/histories/${props.history.id}/pages/${pageId}`;
+        const page = await pageStore.resolveCurrentPage(props.history.id);
+        const pageTitle = page.title || PAGE_LABELS.history.entityName;
+        const inlineUrl = `/histories/${props.history.id}/pages/${page.id}`;
         pushToFrameOrPage({
             framedUrl: `${inlineUrl}?displayOnly=true`,
             inlineUrl,

@@ -531,7 +531,7 @@ describe("usePageEditorStore", () => {
             store.setCurrentPageId(TEST_HISTORY_ID, TEST_PAGE_ID);
 
             const result = await store.resolveCurrentPage(TEST_HISTORY_ID);
-            expect(result).toBe(TEST_PAGE_ID);
+            expect(result.id).toBe(TEST_PAGE_ID);
         });
 
         it("picks most recent page when no stored ID", async () => {
@@ -553,7 +553,7 @@ describe("usePageEditorStore", () => {
             const store = usePageEditorStore();
 
             const result = await store.resolveCurrentPage(TEST_HISTORY_ID);
-            expect(result).toBe("newer-page");
+            expect(result.id).toBe("newer-page");
             expect(store.getCurrentPageId(TEST_HISTORY_ID)).toBe("newer-page");
         });
 
@@ -573,7 +573,7 @@ describe("usePageEditorStore", () => {
             const store = usePageEditorStore();
 
             const result = await store.resolveCurrentPage(TEST_HISTORY_ID);
-            expect(result).toBe("created-page");
+            expect(result.id).toBe("created-page");
             expect(store.getCurrentPageId(TEST_HISTORY_ID)).toBe("created-page");
         });
 
@@ -591,8 +591,35 @@ describe("usePageEditorStore", () => {
             store.setCurrentPageId(TEST_HISTORY_ID, "deleted-page");
 
             const result = await store.resolveCurrentPage(TEST_HISTORY_ID);
-            expect(result).toBe("fresh-page");
+            expect(result.id).toBe("fresh-page");
             expect(store.getCurrentPageId(TEST_HISTORY_ID)).toBe("fresh-page");
+        });
+
+        it("leaves the open history's list and context alone", async () => {
+            useDefaultHandlers();
+            const store = usePageEditorStore();
+            store.setCurrentContext("open-history");
+
+            await store.resolveCurrentPage(TEST_HISTORY_ID);
+
+            expect(store.historyId).toBe("open-history");
+            expect(store.pages).toEqual([]);
+        });
+
+        it("rejects instead of creating a page when the list can't be loaded", async () => {
+            let created = false;
+            server.use(
+                http.get("/api/pages", ({ response }: any) => {
+                    return response("5XX").json({ err_msg: "Down", err_code: 500 }, { status: 500 });
+                }) as any,
+                http.post("/api/pages", ({ response }: any) => {
+                    created = true;
+                    return response(200).json(TEST_PAGE_DETAILS);
+                }) as any,
+            );
+
+            await expect(usePageEditorStore().resolveCurrentPage(TEST_HISTORY_ID)).rejects.toThrow();
+            expect(created).toBe(false);
         });
     });
 

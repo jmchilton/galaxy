@@ -275,38 +275,27 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         currentChatExchangeIds.value = rest;
     }
 
-    async function resolveCurrentPage(forHistoryId: string): Promise<string> {
-        // Always populate the list so callers can look up titles
-        await loadPages(forHistoryId);
-
+    /**
+     * The page last opened for a history, else its newest, else a new one. Leaves the open page
+     * and list alone: they may belong to another history.
+     */
+    async function resolveCurrentPage(forHistoryId: string): Promise<HistoryPageSummary> {
+        const historyPages = await fetchHistoryPages(forHistoryId);
         const storedId = getCurrentPageId(forHistoryId);
-        if (storedId) {
-            const exists = pages.value.some((n) => n.id === storedId);
-            if (exists) {
-                return storedId;
-            }
-            // stale mapping — clear and re-resolve below
-            clearCurrentPageId(forHistoryId);
-        }
-
-        if (pages.value.length > 0) {
-            const sorted = [...pages.value].sort(
-                (a, b) => new Date(b.update_time).getTime() - new Date(a.update_time).getTime(),
-            );
-            const id = sorted[0]!.id;
-            setCurrentPageId(forHistoryId, id);
-            return id;
-        }
-
-        // No pages exist — create one
-        const created = await createHistoryPage({
-            title: "",
-            history_id: forHistoryId,
-            content: null,
-            content_format: "markdown",
-        });
-        setCurrentPageId(forHistoryId, created.id);
-        return created.id;
+        const [newest] = [...historyPages].sort(
+            (a, b) => new Date(b.update_time).getTime() - new Date(a.update_time).getTime(),
+        );
+        const page =
+            historyPages.find((n) => n.id === storedId) ??
+            newest ??
+            (await createHistoryPage({
+                title: "",
+                history_id: forHistoryId,
+                content: null,
+                content_format: "markdown",
+            }));
+        setCurrentPageId(forHistoryId, page.id);
+        return page;
     }
 
     // --- Revision actions ---
