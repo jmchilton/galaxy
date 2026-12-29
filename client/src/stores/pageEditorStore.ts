@@ -147,7 +147,7 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
             let newContent: string = payload?.content || "";
             const labels = currentContext.value.invocationId ? PAGE_LABELS.invocation : PAGE_LABELS.standalone;
             let newTitle: string = payload?.title || labels.defaultTitle;
-            if (!newContent && currentContext.value.invocationId) {
+            if (payload?.content === undefined && currentContext.value.invocationId) {
                 const data = await fetchInvocationReport(currentContext.value.invocationId);
                 newContent = data.invocation_markdown || "";
                 newTitle = data.title ? `${data.title} ${labels.entityName}` : newTitle;

@@ -389,6 +389,26 @@ describe("usePageEditorStore", () => {
             expect(store.error).toBeTruthy();
             expect(store.isLoadingPage).toBe(false);
         });
+
+        it("keeps an empty copy empty instead of filling in the invocation report", async () => {
+            useDefaultHandlers();
+            let created: any;
+            server.use(
+                http.get("/api/invocations/{invocation_id}/report", ({ response }: any) => {
+                    return response(200).json({ title: "Runtime", invocation_markdown: "runtime report" });
+                }) as any,
+                http.post("/api/pages", async ({ request, response }: any) => {
+                    created = await request.json();
+                    return response(200).json(TEST_PAGE_DETAILS);
+                }) as any,
+            );
+            const store = usePageEditorStore();
+            store.setCurrentContext(TEST_HISTORY_ID, "invocation-1");
+
+            await store.createPage({ title: "Copy of report", content: "" });
+
+            expect(created).toMatchObject({ title: "Copy of report", content: "", invocation_id: "invocation-1" });
+        });
     });
 
     describe("savePage", () => {
