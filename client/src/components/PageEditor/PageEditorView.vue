@@ -162,7 +162,8 @@ async function handleEdit() {
 
     if (editingPageId) {
         if (props.historyId) {
-            pushIgnoringNavCancel(router, `/histories/${props.historyId}/pages/${editingPageId}`);
+            const query = props.invocationId ? `?invocation_id=${props.invocationId}` : "";
+            pushIgnoringNavCancel(router, `/histories/${props.historyId}/pages/${editingPageId}${query}`);
         } else {
             pushIgnoringNavCancel(router, `/pages/editor?id=${editingPageId}`);
         }

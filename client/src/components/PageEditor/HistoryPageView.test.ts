@@ -330,9 +330,12 @@ describe("HistoryPageView", () => {
             expect(editorText(wrapper)).toBe("stored text, typed early");
         });
 
-        it("copies someone else's page into its own history after another history's notebook was opened", async () => {
+        it.each([
+            ["edit", false],
+            ["display-only", true],
+        ])("copies someone else's page into the history and invocation of its %s view", async (_view, displayOnly) => {
             vi.mocked(createHistoryPage).mockResolvedValue({ ...STORED_PAGE, id: "copy-1" });
-            const wrapper = await openPage({ invocationId: "invocation-1" });
+            const wrapper = await openPage({ invocationId: "invocation-1", displayOnly });
             await answerPage({ ...STORED_PAGE, username: "someone-else" });
 
             // What the history panel's notebook button does; with the window manager on, this view stays open
@@ -348,6 +351,7 @@ describe("HistoryPageView", () => {
                     content: "stored text",
                 }),
             );
+            expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/copy-1?invocation_id=invocation-1`);
         });
     });
 

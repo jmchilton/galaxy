@@ -104,6 +104,8 @@ async function createAPage(isCopy = false) {
         return;
     }
 
+    // The history panel's notebook button may have pointed the store at another history
+    store.setCurrentContext(props.historyId, props.invocationId);
     const newPage = await store.createPage({
         title: isCopy
             ? store.currentTitle
