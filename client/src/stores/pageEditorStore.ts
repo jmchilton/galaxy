@@ -98,13 +98,7 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         error.value = null;
         try {
             const data = await fetchHistoryPage(pageId);
-            currentPage.value = data;
-            // Use content_editor (raw) for the editor, not content (expanded for rendering)
-            const editorContent = data.content_editor ?? data.content ?? "";
-            originalContent.value = editorContent;
-            currentContent.value = editorContent;
-            originalTitle.value = data.title || "";
-            currentTitle.value = data.title || "";
+            setPage(data);
             if (historyId.value) {
                 setCurrentPageId(historyId.value, pageId);
             }
@@ -113,6 +107,16 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         } finally {
             isLoadingPage.value = false;
         }
+    }
+
+    function setPage(page: HistoryPageDetails | null) {
+        currentPage.value = page;
+        // Use content_editor (raw) for the editor, not content (expanded for rendering)
+        const editorContent = page?.content_editor ?? page?.content ?? "";
+        originalContent.value = editorContent;
+        currentContent.value = editorContent;
+        originalTitle.value = page?.title || "";
+        currentTitle.value = page?.title || "";
     }
 
     /** Load any page by ID — works in both history and standalone modes. */
@@ -145,12 +149,7 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
                 content_format: "markdown",
                 ...(currentContext.value.invocationId && { invocation_id: currentContext.value.invocationId }),
             });
-            currentPage.value = data;
-            const editorContent = data.content_editor ?? data.content ?? "";
-            originalContent.value = editorContent;
-            currentContent.value = editorContent;
-            originalTitle.value = data.title || "";
-            currentTitle.value = data.title || "";
+            setPage(data);
             await loadPages(historyId.value);
             return data;
         } catch (e: unknown) {
@@ -236,11 +235,7 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
     }
 
     function clearCurrentPage() {
-        currentPage.value = null;
-        originalContent.value = "";
-        currentContent.value = "";
-        originalTitle.value = "";
-        currentTitle.value = "";
+        setPage(null);
         chatError.value = null;
         clearRevisionState();
     }
@@ -397,18 +392,12 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
     function $reset() {
         mode.value = "history";
         pages.value = [];
-        currentPage.value = null;
-        originalContent.value = "";
-        currentContent.value = "";
-        originalTitle.value = "";
-        currentTitle.value = "";
+        clearCurrentPage();
         isLoadingList.value = false;
         isLoadingPage.value = false;
         isSaving.value = false;
         error.value = null;
-        chatError.value = null;
         currentContext.value = { historyId: null };
-        clearRevisionState();
     }
 
     return {
