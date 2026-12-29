@@ -309,6 +309,16 @@ class HasPlaywrightDriver(TimeoutMessageMixin, WaitMethodsMixin, Generic[WaitTyp
         """
         return self.page.title()
 
+    def set_window_size(self, width: int, height: int) -> None:
+        """
+        Resize the page's viewport.
+
+        Args:
+            width: Width in pixels
+            height: Height in pixels
+        """
+        self.page.set_viewport_size({"width": width, "height": height})
+
     def navigate_to(self, url: str) -> None:
         """
         Navigate to a URL.

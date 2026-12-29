@@ -164,6 +164,16 @@ class HasDriver(TimeoutMessageMixin, WaitMethodsMixin, Generic[WaitTypeT]):
         """
         return self.driver.title
 
+    def set_window_size(self, width: int, height: int) -> None:
+        """
+        Resize the browser window.
+
+        Args:
+            width: Width in pixels, including any window border
+            height: Height in pixels, including the browser's own toolbars
+        """
+        self.driver.set_window_size(width, height)
+
     def navigate_to(self, url: str) -> None:
         """
         Navigate to a URL.
