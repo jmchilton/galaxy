@@ -830,12 +830,16 @@ workflow_run:
       selectors:
         _: '.sample-sheet-collection-creator'
         data_import_source_from: '[data-import-source-from="${source}"]'
+        source_cards: '[data-import-source-from]'
         paste_table_textarea: '.paste-data textarea'
+        workbook_cards: '.generate-workbook .card'
+        wizard_back_button: '.wizard-actions .go-back-btn'
         wizard_next_button: '.wizard-actions .go-next-btn'
         wizard_steps: '.wizard .wizard-step'
         wizard_step_content: '.wizard .step-content'
         grid_cell: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"]'
         grid_cell_input: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"] input'
+        sheet_options: '.sheet-option'
         collection_created_message: '[data-description="collection created"]'
         select_picker: '.ag-picker-field-icon'
         select_popup:

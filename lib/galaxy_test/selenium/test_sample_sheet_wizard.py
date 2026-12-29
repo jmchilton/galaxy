@@ -47,7 +47,13 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
         sample_sheet = self.components.workflow_run.input.sample_sheet
 
         self._assert_inside_step(sample_sheet.wizard_steps)
+        self._assert_cards_are_readable(sample_sheet.source_cards)
         self.screenshot("sample_sheet_wizard_narrow_source")
+
+        self._choose_source("workbook")
+        self._assert_cards_are_readable(sample_sheet.workbook_cards)
+        self.screenshot("sample_sheet_wizard_narrow_workbook")
+        sample_sheet.wizard_back_button.wait_for_and_click()
 
         self._choose_source("pasted_table")
         self._assert_inside_step(sample_sheet.paste_table_textarea)
@@ -56,6 +62,12 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
         self._paste_rows()
         self._assert_contents_fit(sample_sheet.grid_cell(row_index=1, column_name="list_identifiers"))
         self.screenshot("sample_sheet_wizard_narrow_table")
+
+        self.scroll_into_view(sample_sheet.sheet_options.wait_for_visible())
+        self._assert_inside_step(sample_sheet.sheet_options)
+        # An option can be inside the step with its menu over the next one.
+        self._assert_contents_fit(sample_sheet.sheet_options)
+        self.screenshot("sample_sheet_wizard_narrow_options")
 
     def _open_wizard(self) -> None:
         self.workflow_run_open_workflow(WORKFLOW_SAMPLE_SHEET_INPUT)
@@ -91,6 +103,12 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
             *target.all(),
         )
         assert not sticking_out, f"{target.description} sticks out of its wizard step: {sticking_out}"
+
+    def _assert_cards_are_readable(self, target: SmartTarget) -> None:
+        self._assert_inside_step(target)
+        for card in target.all():
+            width = self.execute_script("return arguments[0].offsetWidth;", card)
+            assert width >= 160, f"{target.description} is squeezed to {width}px"
 
     def _assert_contents_fit(self, target: SmartTarget) -> None:
         target.wait_for_visible()

@@ -2,7 +2,7 @@
 import { faDownload } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import type { ColDef, ValueSetterParams } from "ag-grid-community";
-import { BCol, BInputGroup, BLink, BRow } from "bootstrap-vue";
+import { BInputGroup, BLink } from "bootstrap-vue";
 import { computed, ref, watch } from "vue";
 
 import type {
@@ -590,8 +590,8 @@ defineExpose({ attemptCreate });
             :default-col-def="defaultColDef"
             :style="sampleSheetStyle"
             @gridReady="onGridReady" />
-        <BRow align-h="center" style="margin-top: 10px">
-            <BCol v-if="showExtension" cols="4">
+        <div class="sheet-options">
+            <div v-if="showExtension" class="sheet-option">
                 <span class="upload-footer-title">Type</span>
                 <UploadSelectExtension
                     class="upload-footer-extension"
@@ -600,8 +600,8 @@ defineExpose({ attemptCreate });
                     :list-extensions="listExtensions"
                     @input="updateExtension">
                 </UploadSelectExtension>
-            </BCol>
-            <BCol v-if="showDbKey" cols="4">
+            </div>
+            <div v-if="showDbKey" class="sheet-option">
                 <span class="upload-footer-title">Reference</span>
                 <UploadSelect
                     class="upload-footer-genome"
@@ -611,8 +611,8 @@ defineExpose({ attemptCreate });
                     what="reference"
                     placeholder="Select Reference"
                     @input="updateDbKey" />
-            </BCol>
-            <BCol cols="4">
+            </div>
+            <div class="sheet-option sheet-name">
                 <BInputGroup prepend="Collection Name" class="mb-2" size="sm">
                     <BFormInput
                         v-model="name"
@@ -620,8 +620,8 @@ defineExpose({ attemptCreate });
                         size="sm"
                         required />
                 </BInputGroup>
-            </BCol>
-        </BRow>
+            </div>
+        </div>
         <div class="text-center below-grid-link">
             <BLink v-if="!fromWorkbookUpload" @click="downloadSeededWorkbook">
                 <FontAwesomeIcon size="xl" :icon="faDownload" />
@@ -632,6 +632,23 @@ defineExpose({ attemptCreate });
 </template>
 
 <style scoped>
+.sheet-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 10px;
+}
+
+.sheet-option {
+    flex: 1 1 170px;
+}
+
+.sheet-name {
+    flex-basis: 230px;
+    max-width: 400px;
+}
+
 .below-grid-link {
     padding: 7px;
 }

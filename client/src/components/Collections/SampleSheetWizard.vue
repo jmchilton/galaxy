@@ -385,8 +385,8 @@ async function download() {
 
 <template>
     <GenericWizard :use="wizard" :is-busy="wizardIsBusy" :submit-button-label="importButtonLabel" @submit="submit">
-        <div v-if="wizard.isCurrent('select-source')">
-            <BCardGroup columns>
+        <div v-if="wizard.isCurrent('select-source')" class="w-100">
+            <BCardGroup columns class="source-cards">
                 <SourceFromRemoteFiles
                     v-if="isSimpleSampleSheet"
                     :selected="sourceFrom === 'remote_files'"
@@ -491,6 +491,14 @@ async function download() {
 
 <style lang="scss" scoped>
 @import "@/components/Collections/wizard/workbook-dropzones.scss";
+
+.source-cards {
+    columns: 3 160px;
+
+    > .card {
+        break-inside: avoid;
+    }
+}
 
 .dropzone {
     padding: 7px !important;
