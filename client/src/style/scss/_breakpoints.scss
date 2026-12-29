@@ -31,3 +31,8 @@ $short-viewport-query: "(max-height: #{$short-viewport-max-height - 0.02px}) and
         @content;
     }
 }
+
+// The activity bar of a compact shell (ActivityBar's `compact` mode): a bottom bar this high, or
+// on a short viewport a rail this wide. The shell keeps its overlay panels clear of it.
+$compact-activity-bar-height: 4rem;
+$compact-activity-width: 4.5rem;

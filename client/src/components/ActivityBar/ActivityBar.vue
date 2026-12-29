@@ -56,6 +56,11 @@ const props = withDefaults(
         hidePanel?: boolean;
         headerIcon?: IconDefinition;
         headerTitle?: string;
+        /**
+         * The layout of a compact shell: a bottom bar that scrolls sideways or, on a short viewport
+         * (a phone held on its side), a rail that scrolls up and down; the side panel covers the shell.
+         */
+        compact?: boolean;
     }>(),
     {
         defaultActivities: undefined,
@@ -73,6 +78,7 @@ const props = withDefaults(
         hidePanel: false,
         headerIcon: undefined,
         headerTitle: undefined,
+        compact: false,
     },
 );
 
@@ -161,6 +167,11 @@ const isDragging = ref(false);
 
 // computed values
 const canDrag = computed(() => isActiveSideBar("settings"));
+
+// The compact bar scrolls as a whole, instead of its first list between the header and the other list.
+const listClass = computed(() =>
+    props.compact ? "nav flex-nowrap" : "nav flex-column flex-nowrap p-1 h-100 vertical-overflow",
+);
 
 /**
  * Checks if the route of an activity is currently being visited and panels are collapsed
@@ -296,16 +307,19 @@ defineExpose({
 </script>
 
 <template>
-    <div class="activity-bar-container d-flex">
+    <div class="activity-bar-container d-flex" :class="{ 'activity-bar-container-compact': props.compact }">
         <!-- while this warning is correct, it is hiding too many other errors -->
         <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
         <div
-            class="activity-bar d-flex flex-column no-highlight"
+            class="activity-bar d-flex no-highlight"
+            :class="props.compact ? 'activity-popper-disabled' : 'flex-column'"
             data-description="activity bar"
             @dragover.prevent="onDragOver"
             @dragenter.prevent="onDragEnter"
             @dragleave.prevent="onDragLeave">
+            <!-- Compact: tapping the active activity closes the side panel, and touch has no hover for tooltips. -->
             <ActivityBarHeader
+                v-if="!props.compact"
                 :icon="props.headerIcon"
                 :title="props.headerTitle"
                 :is-side-bar-open="isSideBarOpen"
@@ -314,8 +328,7 @@ defineExpose({
                 v-model="activities"
                 tag="ul"
                 item-key="id"
-                class="nav flex-column flex-nowrap p-1 h-100 vertical-overflow"
-                :class="{ 'activity-popper-disabled': isDragging }"
+                :class="[listClass, { 'activity-popper-disabled': isDragging }]"
                 :disabled="!canDrag"
                 :force-fallback="true"
                 chosen-class="activity-chosen-class"
@@ -389,8 +402,8 @@ defineExpose({
                     </li>
                 </template>
             </draggable>
-            <ActivityBarSeparator />
-            <BNav v-if="!isAnonymous" vertical class="flex-nowrap p-1">
+            <ActivityBarSeparator v-if="!props.compact" />
+            <BNav v-if="!isAnonymous" :vertical="!props.compact" class="flex-nowrap" :class="{ 'p-1': !props.compact }">
                 <li v-for="activity in props.specialActivities" :key="activity.id">
                     <ActivityItem
                         v-if="activity.panel"
@@ -474,12 +487,17 @@ defineExpose({
                         @click="onActivityClicked(props.exitActivity)" />
                 </li>
             </BNav>
+            <!-- Items of the shell that stay in view at the end of the bar while it scrolls -->
+            <div v-if="$slots.pinned" class="activity-bar-pinned">
+                <slot name="pinned" />
+            </div>
         </div>
         <FlexPanel
             v-if="isSideBarOpen && !hidePanel"
             v-model:reactive-width="sidePanelWidth"
             side="left"
-            :collapsible="false">
+            :collapsible="false"
+            :overlay="props.compact">
             <ToolPanel v-if="isActiveSideBar('tools')" />
             <UploadPanel v-else-if="isActiveSideBar('upload')" />
             <InvocationsPanel v-else-if="isActiveSideBar('invocation')" />
@@ -504,6 +522,7 @@ defineExpose({
 
 <style lang="scss">
 @import "@/style/scss/theme/blue.scss";
+@import "@/style/scss/_breakpoints.scss";
 
 .activity-bar {
     background: $panel-bg-color;
@@ -549,5 +568,86 @@ defineExpose({
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-width: none;
+}
+
+// The `compact` layout. The items are the bar's own ActivityItems, styled here as in the rules above.
+.activity-bar-container-compact {
+    flex: none;
+    min-width: 0;
+    background: $panel-bg-color;
+
+    .activity-bar {
+        .nav {
+            flex: none;
+        }
+
+        .activity-item {
+            width: $compact-activity-width;
+        }
+
+        .nav-title {
+            margin-top: 0.25rem;
+            // the labels of the bar are the navigation here: not below 12px
+            font-size: 0.75rem;
+            line-height: 1.15;
+            text-align: center;
+        }
+
+        .activity-bar-pinned {
+            position: sticky;
+            z-index: 1;
+            display: flex;
+            flex: none;
+            background: $panel-bg-color;
+        }
+
+        @include tall-viewport {
+            flex-direction: row;
+            width: 100%;
+            height: $compact-activity-bar-height;
+            overflow-x: auto;
+            border-right: none;
+            border-top: $border-default;
+
+            .nav {
+                flex-direction: row;
+                padding: 0.25rem;
+            }
+
+            .activity-item {
+                height: calc(#{$compact-activity-bar-height} - 0.5rem);
+                margin: 0 0.125rem;
+                padding: 0.375rem 0.125rem 0;
+            }
+
+            .activity-bar-pinned {
+                right: 0;
+                margin-left: auto;
+                border-left: $border-default;
+            }
+        }
+
+        @include short-viewport {
+            flex-direction: column;
+            width: $compact-activity-width;
+            overflow-y: auto;
+
+            .nav {
+                flex-direction: column;
+                padding: 0;
+            }
+
+            .activity-item {
+                margin: 0;
+                padding: 0.5rem 0.125rem;
+            }
+
+            .activity-bar-pinned {
+                bottom: 0;
+                margin-top: auto;
+                border-top: $border-default;
+            }
+        }
+    }
 }
 </style>

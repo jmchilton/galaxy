@@ -1523,6 +1523,7 @@ initializeWorkflowEditor();
             :hide-panel="reportActive || initialLoading"
             :header-icon="faSitemap"
             header-title="Editor"
+            :compact="isCompact"
             @activityClicked="onActivityClicked">
             <template v-slot:side-panel="{ isActiveSideBar: isActive }">
                 <ToolPanel v-if="isActive('workflow-editor-tools')" workflow @onInsertTool="onInsertTool" />

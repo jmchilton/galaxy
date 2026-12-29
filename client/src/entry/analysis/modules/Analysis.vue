@@ -143,7 +143,20 @@ onUnmounted(() => {
 
 <template>
     <div id="columns" class="d-flex" :class="{ 'compact-shell': isCompact }">
-        <ActivityBar v-if="showPanels" />
+        <ActivityBar v-if="showPanels" :compact="isCompact">
+            <template v-if="isCompact" v-slot:pinned>
+                <button
+                    class="compact-history-toggle"
+                    :class="{ active: isHistoryPanelShown }"
+                    type="button"
+                    data-description="compact history toggle"
+                    :aria-pressed="isHistoryPanelShown"
+                    @click="toggleCompactHistory">
+                    <FontAwesomeIcon fixed-width :icon="faHistory" />
+                    <span>{{ localize("History") }}</span>
+                </button>
+            </template>
+        </ActivityBar>
         <div id="center" class="d-flex flex-column w-100" style="min-width: 0">
             <div
                 class="center-scroller flex-grow-1 overflow-auto"
@@ -161,7 +174,8 @@ onUnmounted(() => {
             ref="historyPanel"
             v-model:reactive-width="historyPanelWidth"
             side="right"
-            :initially-shown="!historyStartsClosed">
+            :initially-shown="!historyStartsClosed"
+            :overlay="isCompact">
             <template v-slot:closed-button="{ open }">
                 <GButton v-if="!isCompact" class="history-expand-button" size="small" @click="open">
                     <FontAwesomeIcon fixed-width :icon="faChevronLeft" />
@@ -178,20 +192,10 @@ onUnmounted(() => {
             v-model:reactive-width="chatPanelWidth"
             panel-id="chat-panel"
             side="right"
+            :overlay="isCompact"
             @close="chatStore.hideChat()">
             <GalaxyAI :exchange-id="activeChatId || undefined" docked />
         </FlexPanel>
-        <button
-            v-if="showPanels && isCompact"
-            class="compact-history-toggle"
-            :class="{ active: isHistoryPanelShown }"
-            type="button"
-            data-description="compact history toggle"
-            :aria-pressed="isHistoryPanelShown"
-            @click="toggleCompactHistory">
-            <FontAwesomeIcon fixed-width :icon="faHistory" />
-            <span>{{ localize("History") }}</span>
-        </button>
         <DragAndDropModal />
     </div>
 </template>
@@ -231,60 +235,40 @@ onUnmounted(() => {
     --center-scroll-padding: 1rem;
 }
 
-// The shell's compact layout is in style/scss/compactShell.scss; this adds the history toggle to it.
-#columns.compact-shell {
-    // The toggle is the last thing of the activity bar, which leaves it room: at the right end of
-    // the bottom bar, or at the bottom of the rail on a short viewport.
-    :deep(.activity-bar-container) {
-        @include tall-viewport {
-            padding-right: var(--compact-activity-width);
-        }
+// The history toggle, pinned at the end of the compact activity bar: at the right end of the bottom
+// bar, or at the bottom of the rail on a short viewport.
+.compact-history-toggle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.625rem 0.125rem 0;
+    border: none;
+    background: $panel-bg-color;
+    color: $brand-primary;
+    font-size: 1rem;
 
-        @include short-viewport {
-            padding-bottom: var(--compact-activity-bar-height);
-        }
+    @include tall-viewport {
+        width: $compact-activity-width;
     }
 
-    .compact-history-toggle {
-        position: absolute;
-        bottom: 0;
-        z-index: 101;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.25rem;
-        width: var(--compact-activity-width);
-        height: var(--compact-activity-bar-height);
-        padding: 0.625rem 0.125rem 0;
-        border: none;
-        border-top: $border-default;
-        background: $panel-bg-color;
+    @include short-viewport {
+        flex: 1;
+        height: $compact-activity-bar-height;
+    }
 
-        @include tall-viewport {
-            right: 0;
-            border-left: $border-default;
-        }
+    span {
+        font-size: 0.75rem;
+        line-height: 1.15;
+    }
 
-        @include short-viewport {
-            left: 0;
-            border-right: $border-default;
-        }
-        color: $brand-primary;
-        font-size: 1rem;
+    &.active {
+        background: $gray-300;
+    }
 
-        span {
-            font-size: 0.75rem;
-            line-height: 1.15;
-        }
-
-        &.active {
-            background: $gray-300;
-        }
-
-        &:focus-visible {
-            outline: 2px solid $brand-primary;
-            outline-offset: -2px;
-        }
+    &:focus-visible {
+        outline: 2px solid $brand-primary;
+        outline-offset: -2px;
     }
 }
 

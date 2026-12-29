@@ -12,7 +12,20 @@ import { eventBus } from "@/utils/eventBus";
 
 import Analysis from "./Analysis.vue";
 
-vi.mock("@/components/ActivityBar/ActivityBar.vue", () => ({ default: { name: "ActivityBar", render: () => null } }));
+// The shell pins its history toggle into the activity bar.
+vi.mock("@/components/ActivityBar/ActivityBar.vue", async () => {
+    const { defineComponent, h } = await import("vue");
+    return {
+        default: defineComponent({
+            name: "ActivityBar",
+            props: { compact: Boolean },
+            setup:
+                (_props, { slots }) =>
+                () =>
+                    h("div", slots.pinned?.()),
+        }),
+    };
+});
 vi.mock("@/components/History/Index.vue", () => ({ default: { name: "HistoryIndex", render: () => null } }));
 vi.mock("@/components/GalaxyAI.vue", () => ({ default: { name: "GalaxyAI", render: () => null } }));
 vi.mock("@/components/GalaxyAI/ChatPanel.vue", () => ({ default: { name: "ChatPanel", render: () => null } }));

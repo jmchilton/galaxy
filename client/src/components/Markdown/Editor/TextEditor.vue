@@ -1,6 +1,11 @@
 <template>
     <div class="markdown-text-editor d-flex h-100 w-100">
-        <FlexPanel v-if="!hideToolbox" ref="markdownFlexPanel" side="left" :initially-shown="!isCompact">
+        <FlexPanel
+            v-if="!hideToolbox"
+            ref="markdownFlexPanel"
+            side="left"
+            :initially-shown="!isCompact"
+            :overlay="isCompact">
             <MarkdownToolBox :steps="steps" @close-panel="onClosePanel" @insert="onInsertFromToolBox" />
         </FlexPanel>
         <textarea
@@ -174,27 +179,10 @@ function onDrop(_evt: DragEvent) {
 
 @include compact-viewport {
     .markdown-text-editor {
+        // the toolbox covers all of the editor, also inside a shell that insets its own overlays
+        --flex-panel-overlay-inset: 0;
         position: relative;
         flex-direction: column;
-
-        :deep(.flex-panel.left) {
-            position: absolute;
-            inset: 0;
-            z-index: 10;
-            width: auto;
-            border-style: none;
-            background: var(--body-bg, white);
-
-            &::after,
-            .drag-handle,
-            .collapse-button {
-                display: none;
-            }
-        }
-
-        :deep(.flex-panel-closed) {
-            display: none;
-        }
     }
 
     .markdown-textarea {

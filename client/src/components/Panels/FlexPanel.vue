@@ -16,6 +16,12 @@ interface Props {
     reactiveWidth?: number;
     /** Whether the panel starts out open */
     initiallyShown?: boolean;
+    /**
+     * Cover the nearest positioned ancestor instead of sitting next to the content, less
+     * `--flex-panel-overlay-inset` (a CSS `inset` value, 0 by default) which that ancestor may set.
+     * The panel can't be resized or collapsed by hand then, and nothing is rendered while it is closed.
+     */
+    overlay?: boolean;
 }
 const props = withDefaults(defineProps<Props>(), {
     collapsible: true,
@@ -25,6 +31,7 @@ const props = withDefaults(defineProps<Props>(), {
     maxWidth: 800,
     reactiveWidth: undefined,
     initiallyShown: true,
+    overlay: false,
 });
 
 const emit = defineEmits<{
@@ -98,9 +105,10 @@ defineExpose({
         :id="panelId ?? side"
         ref="root"
         class="flex-panel"
-        :class="{ ...sideClasses }"
+        :class="{ ...sideClasses, 'flex-panel-overlay': props.overlay }"
         :style="`--width: ${panelWidth}px`">
         <DraggableSeparator
+            v-if="!props.overlay"
             :position="panelWidth"
             :side="props.side"
             :min="props.minWidth"
@@ -110,7 +118,7 @@ defineExpose({
             @dragging="(v: boolean) => (isDragging = v)" />
 
         <button
-            v-if="props.collapsible"
+            v-if="props.collapsible && !props.overlay"
             class="collapse-button open"
             :class="{ ...sideClasses, show: showToggle }"
             title="Close panel"
@@ -130,7 +138,7 @@ defineExpose({
 
         <div v-if="isDragging" class="interaction-overlay" />
     </div>
-    <div v-else class="flex-panel-closed" :class="{ ...sideClasses }">
+    <div v-else-if="!props.overlay" class="flex-panel-closed" :class="{ ...sideClasses }">
         <slot
             name="closed-button"
             :open="
@@ -195,6 +203,18 @@ $border-width: 6px;
 
         &::after {
             left: -1px;
+        }
+    }
+
+    &.flex-panel-overlay {
+        position: absolute;
+        inset: var(--flex-panel-overlay-inset, 0);
+        width: auto;
+        border-style: none;
+        background: $body-bg;
+
+        &::after {
+            content: none;
         }
     }
 }

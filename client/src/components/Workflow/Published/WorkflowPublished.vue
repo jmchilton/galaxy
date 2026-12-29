@@ -122,7 +122,7 @@ defineExpose({
 
 <template>
     <div id="columns" class="workflow-published" :class="{ 'compact-shell': isCompact && showActivityBar }">
-        <ActivityBar v-if="showActivityBar" />
+        <ActivityBar v-if="showActivityBar" :compact="isCompact" />
 
         <div id="center" class="container-root" :class="{ 'p-3': !props.quickView }">
             <div v-if="loading">

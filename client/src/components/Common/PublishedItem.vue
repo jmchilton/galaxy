@@ -35,7 +35,7 @@ watch(isNarrowTouch, (narrow) => {
 
 <template>
     <div id="columns" class="d-flex" :class="{ 'compact-shell': isCompact }">
-        <ActivityBar />
+        <ActivityBar :compact="isCompact" />
 
         <div id="center" class="my-3 px-3 w-100 overflow-auto d-flex flex-column">
             <slot />
