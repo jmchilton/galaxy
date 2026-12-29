@@ -62,6 +62,22 @@ function useDefaultHandlers() {
     );
 }
 
+/**
+ * Lets a test choose when, and in which order, requests are answered: a handler awaits
+ * `request(key).answered` before it responds, and the test calls `request(key).answer()`.
+ */
+function holdRequests() {
+    const held: Record<string, { answered: Promise<void>; answer: () => void }> = {};
+    return function request(key: string) {
+        if (!held[key]) {
+            let answer = () => {};
+            const answered = new Promise<void>((resolve) => (answer = resolve));
+            held[key] = { answered, answer };
+        }
+        return held[key]!;
+    };
+}
+
 describe("usePageEditorStore", () => {
     beforeEach(() => {
         setActivePinia(createPinia());
@@ -190,6 +206,49 @@ describe("usePageEditorStore", () => {
         });
     });
 
+    describe("loadPages for one history, then another", () => {
+        function loadBoth({ failing }: { failing?: string } = {}) {
+            const request = holdRequests();
+            server.use(
+                http.get("/api/pages", async ({ query, response }: any) => {
+                    const historyId = query.get("history_id");
+                    await request(historyId).answered;
+                    if (historyId === failing) {
+                        return response("5XX").json({ err_msg: "Down", err_code: 500 }, { status: 500 });
+                    }
+                    return response(200).json([{ ...TEST_PAGE_SUMMARY, history_id: historyId }]);
+                }) as any,
+            );
+            const store = usePageEditorStore();
+            return { request, store, first: store.loadPages("history-1"), second: store.loadPages("history-2") };
+        }
+
+        it("ignores the first history's answer when it arrives last", async () => {
+            const { request, store, first, second } = loadBoth();
+
+            request("history-2").answer();
+            await second;
+            request("history-1").answer();
+            await first;
+
+            expect(store.pages.map((page) => page.history_id)).toEqual(["history-2"]);
+        });
+
+        it("ignores the first history's failure and keeps loading", async () => {
+            const { request, store, first, second } = loadBoth({ failing: "history-1" });
+
+            request("history-1").answer();
+            await first;
+            expect(store.error).toBeNull();
+            expect(store.isLoadingList).toBe(true);
+
+            request("history-2").answer();
+            await second;
+            expect(store.pages.map((page) => page.history_id)).toEqual(["history-2"]);
+            expect(store.isLoadingList).toBe(false);
+        });
+    });
+
     describe("loadPageById", () => {
         it("returns early if no historyId", async () => {
             const store = usePageEditorStore();
@@ -247,6 +306,88 @@ describe("usePageEditorStore", () => {
 
             expect(store.error).toBeTruthy();
             expect(store.isLoadingPage).toBe(false);
+        });
+
+        describe("when another request replaces it", () => {
+            const OTHER_PAGE_ID = "other789pageid";
+
+            function holdPageRequests({ failing }: { failing?: string } = {}) {
+                const request = holdRequests();
+                server.use(
+                    http.get("/api/pages/{id}", async ({ params, response }: any) => {
+                        await request(params.id).answered;
+                        if (params.id === failing) {
+                            return response("4XX").json({ err_msg: "Page not found", err_code: 404 }, { status: 404 });
+                        }
+                        return response(200).json({ ...TEST_PAGE_DETAILS, id: params.id });
+                    }) as any,
+                );
+                const store = usePageEditorStore();
+                store.setCurrentContext(TEST_HISTORY_ID);
+                return { request, store };
+            }
+
+            it("ignores the older answer when it arrives last", async () => {
+                const { request, store } = holdPageRequests();
+                const older = store.loadPageById(TEST_PAGE_ID);
+                const newer = store.loadPageById(OTHER_PAGE_ID);
+
+                request(OTHER_PAGE_ID).answer();
+                await newer;
+                store.updateContent("typed text");
+                request(TEST_PAGE_ID).answer();
+                await older;
+
+                expect(store.currentPage?.id).toBe(OTHER_PAGE_ID);
+                expect(store.currentContent).toBe("typed text");
+                expect(store.getCurrentPageId(TEST_HISTORY_ID)).toBe(OTHER_PAGE_ID);
+            });
+
+            it("ignores the older answer when it arrives first and keeps loading", async () => {
+                const { request, store } = holdPageRequests();
+                const older = store.loadPageById(TEST_PAGE_ID);
+                const newer = store.loadPageById(OTHER_PAGE_ID);
+
+                request(TEST_PAGE_ID).answer();
+                await older;
+                expect(store.currentPage).toBeNull();
+                expect(store.isLoadingPage).toBe(true);
+
+                request(OTHER_PAGE_ID).answer();
+                await newer;
+                expect(store.currentPage?.id).toBe(OTHER_PAGE_ID);
+                expect(store.isLoadingPage).toBe(false);
+            });
+
+            it("ignores the older request's failure", async () => {
+                const { request, store } = holdPageRequests({ failing: TEST_PAGE_ID });
+                const older = store.loadPageById(TEST_PAGE_ID);
+                const newer = store.loadPageById(OTHER_PAGE_ID);
+
+                request(OTHER_PAGE_ID).answer();
+                await newer;
+                request(TEST_PAGE_ID).answer();
+                await older;
+
+                expect(store.error).toBeNull();
+                expect(store.currentPage?.id).toBe(OTHER_PAGE_ID);
+            });
+
+            it.each(["clearCurrentPage", "$reset"] as const)(
+                "ignores an answer that arrives after %s",
+                async (leave) => {
+                    const { request, store } = holdPageRequests();
+                    const load = store.loadPageById(TEST_PAGE_ID);
+
+                    store[leave]();
+                    expect(store.isLoadingPage).toBe(false);
+                    request(TEST_PAGE_ID).answer();
+                    await load;
+
+                    expect(store.currentPage).toBeNull();
+                    expect(store.currentContent).toBe("");
+                },
+            );
         });
     });
 
@@ -310,6 +451,31 @@ describe("usePageEditorStore", () => {
     });
 
     describe("savePage", () => {
+        it("keeps text typed during the save as unsaved", async () => {
+            const request = holdRequests();
+            useDefaultHandlers();
+            server.use(
+                http.put("/api/pages/{id}", async ({ response }: any) => {
+                    await request("save").answered;
+                    return response(200).json(TEST_PAGE_DETAILS);
+                }) as any,
+            );
+            const store = usePageEditorStore();
+            store.setCurrentContext(TEST_HISTORY_ID);
+            await store.loadPageById(TEST_PAGE_ID);
+            store.updateContent("sent");
+            const save = store.savePage();
+
+            store.updateContent("sent, and more");
+            request("save").answer();
+            await save;
+
+            expect(store.currentContent).toBe("sent, and more");
+            expect(store.isDirty).toBe(true);
+            store.discardChanges();
+            expect(store.currentContent).toBe("sent");
+        });
+
         it("does nothing if not dirty", async () => {
             const modifiedDetails = { ...TEST_PAGE_DETAILS, update_time: "2099-01-01T00:00:00Z" };
             server.use(
@@ -454,6 +620,83 @@ describe("usePageEditorStore", () => {
 
             expect(store.isDirty).toBe(false);
             expect(store.currentContent).toBe("");
+            expect(store.error).toBeNull();
+        });
+    });
+
+    describe("when another page is opened before the answer arrives", () => {
+        const OTHER_PAGE_ID = "other789pageid";
+        const REVISION = {
+            id: TEST_REVISION_ID,
+            page_id: TEST_PAGE_ID,
+            edit_source: "user",
+            create_time: "2025-06-15T12:45:00Z",
+            update_time: "2025-06-15T12:45:00Z",
+        };
+
+        type Store = ReturnType<typeof usePageEditorStore>;
+        const save = (store: Store) => store.savePage();
+        const restore = (store: Store) => store.restoreRevision(TEST_REVISION_ID);
+        const listRevisions = (store: Store) => store.loadRevisions();
+        const openRevision = (store: Store) => store.loadRevision(TEST_REVISION_ID);
+
+        /** Starts `act` on one page, then types in another before `act` gets its answer. */
+        async function switchPagesDuring(act: (store: Store) => Promise<void>, { failing = false } = {}) {
+            const request = holdRequests();
+            function answerLate(body: unknown) {
+                return async ({ response }: any) => {
+                    await request("late").answered;
+                    return failing
+                        ? response("4XX").json({ err_msg: "Too late", err_code: 400 }, { status: 400 })
+                        : response(200).json(body);
+                };
+            }
+            server.use(
+                http.get("/api/pages/{id}", ({ params, response }: any) =>
+                    response(200).json({ ...TEST_PAGE_DETAILS, id: params.id }),
+                ) as any,
+                http.put("/api/pages/{id}", answerLate(TEST_PAGE_DETAILS)) as any,
+                http.get("/api/pages/{id}/revisions", answerLate([REVISION])) as any,
+                http.get("/api/pages/{id}/revisions/{revision_id}", answerLate(REVISION)) as any,
+                http.post("/api/pages/{id}/revisions/{revision_id}/revert", answerLate(REVISION)) as any,
+            );
+            const store = usePageEditorStore();
+            store.setCurrentContext(TEST_HISTORY_ID);
+            await store.loadPageById(TEST_PAGE_ID);
+            store.updateContent("edited");
+            const action = act(store);
+
+            store.clearCurrentPage();
+            await store.loadPageById(OTHER_PAGE_ID);
+            store.updateContent("typed in the other page");
+            request("late").answer();
+            await action;
+            return store;
+        }
+
+        it.each([
+            ["savePage", save],
+            ["restoreRevision", restore],
+            ["loadRevisions", listRevisions],
+            ["loadRevision", openRevision],
+        ])("%s leaves that page, its typed text and its revisions alone", async (_action, act) => {
+            const store = await switchPagesDuring(act);
+
+            expect(store.currentPage?.id).toBe(OTHER_PAGE_ID);
+            expect(store.currentContent).toBe("typed in the other page");
+            expect(store.isDirty).toBe(true);
+            expect(store.revisions).toEqual([]);
+            expect(store.selectedRevision).toBeNull();
+        });
+
+        // Not savePage: the user has to hear about text that wasn't saved
+        it.each([
+            ["restoreRevision", restore],
+            ["loadRevisions", listRevisions],
+            ["loadRevision", openRevision],
+        ])("%s doesn't show its failure on that page", async (_action, act) => {
+            const store = await switchPagesDuring(act, { failing: true });
+
             expect(store.error).toBeNull();
         });
     });

@@ -85,33 +85,61 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
 
     async function loadPages(newHistoryId: string, invocationId?: string) {
         setCurrentContext(newHistoryId, invocationId);
+        const context = currentContext.value;
+        // Every load and view sets a new context, so an answer for an earlier one is ignored
+        const stillCurrent = () => context === currentContext.value;
         isLoadingList.value = true;
         error.value = null;
         try {
-            pages.value = await fetchHistoryPages(newHistoryId, invocationId);
+            const data = await fetchHistoryPages(newHistoryId, invocationId);
+            if (stillCurrent()) {
+                pages.value = data;
+            }
         } catch (e: unknown) {
-            error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadList;
+            if (stillCurrent()) {
+                error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadList;
+            }
         } finally {
-            isLoadingList.value = false;
+            if (stillCurrent()) {
+                isLoadingList.value = false;
+            }
         }
     }
 
+    // Bumped whenever the open page is loaded or cleared
+    let pageLoadGeneration = 0;
+
+    /** Tells whether the page open now is still the one, so that late answers for another can be ignored. */
+    function trackOpenPage() {
+        const generation = pageLoadGeneration;
+        return () => generation === pageLoadGeneration;
+    }
+
     async function loadPageById(pageId: string) {
-        if (["history", "invocation"].includes(mode.value) && !historyId.value) {
+        const forHistoryId = historyId.value;
+        if (["history", "invocation"].includes(mode.value) && !forHistoryId) {
             return;
         }
+        pageLoadGeneration++;
+        const stillOpen = trackOpenPage();
         isLoadingPage.value = true;
         error.value = null;
         try {
             const data = await fetchHistoryPage(pageId);
-            setPage(data);
-            if (historyId.value) {
-                setCurrentPageId(historyId.value, pageId);
+            if (stillOpen()) {
+                setPage(data);
+                if (forHistoryId) {
+                    setCurrentPageId(forHistoryId, pageId);
+                }
             }
         } catch (e: unknown) {
-            error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadPage;
+            if (stillOpen()) {
+                error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadPage;
+            }
         } finally {
-            isLoadingPage.value = false;
+            if (stillOpen()) {
+                isLoadingPage.value = false;
+            }
         }
     }
 
@@ -176,24 +204,30 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         isSaving.value = true;
         error.value = null;
         try {
+            const { id } = currentPage.value;
+            const stillOpen = trackOpenPage();
+            const content = currentContent.value;
+            const title = currentTitle.value;
             const payload: UpdateHistoryPagePayload = {
-                content: currentContent.value,
+                content,
                 content_format: "markdown",
-                title: currentTitle.value || undefined,
+                title: title || undefined,
                 edit_source: editSource,
             };
-            const data = await updateHistoryPage(currentPage.value.id, payload);
-            currentPage.value = data;
-            // Use current values (what the user typed) as the baseline, not data values
-            // which may be transformed by rewrite_content_for_export for rendering.
-            originalContent.value = currentContent.value;
-            originalTitle.value = currentTitle.value;
+            const data = await updateHistoryPage(id, payload);
+            if (stillOpen()) {
+                currentPage.value = data;
+                // The baseline is what was sent: the answer may be transformed for rendering by
+                // rewrite_content_for_export, and the user may have typed more in the meantime.
+                originalContent.value = content;
+                originalTitle.value = title;
+            }
             // Sync the pages list so handleSelect reads the updated title
             const idx = pages.value.findIndex((n) => n.id === data.id);
             if (idx !== -1) {
                 pages.value[idx] = {
                     ...pages.value[idx]!,
-                    title: currentTitle.value,
+                    title,
                     update_time: data.update_time,
                 };
             }
@@ -214,11 +248,7 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
             await deleteHistoryPage(deletedId);
             clearCurrentPageId(historyId.value);
             clearCurrentChatExchangeId(deletedId);
-            currentPage.value = null;
-            originalContent.value = "";
-            currentContent.value = "";
-            originalTitle.value = "";
-            currentTitle.value = "";
+            clearCurrentPage();
             await loadPages(historyId.value);
         } catch (e: unknown) {
             error.value = errorMessageAsString(e) || ERROR_MESSAGES.deletePage;
@@ -240,6 +270,8 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
     }
 
     function clearCurrentPage() {
+        pageLoadGeneration++;
+        isLoadingPage.value = false;
         setPage(null);
         chatError.value = null;
         clearRevisionState();
@@ -304,11 +336,17 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         if (!currentPage.value) {
             return;
         }
+        const stillOpen = trackOpenPage();
         isLoadingRevisions.value = true;
         try {
-            revisions.value = await fetchPageRevisions(currentPage.value.id, { sortDesc: true });
+            const data = await fetchPageRevisions(currentPage.value.id, { sortDesc: true });
+            if (stillOpen()) {
+                revisions.value = data;
+            }
         } catch (e: unknown) {
-            error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadRevisions;
+            if (stillOpen()) {
+                error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadRevisions;
+            }
         } finally {
             isLoadingRevisions.value = false;
         }
@@ -318,20 +356,30 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         if (!currentPage.value) {
             return;
         }
+        const { id } = currentPage.value;
+        const stillOpen = trackOpenPage();
         isLoadingRevision.value = true;
         try {
-            selectedRevision.value = await fetchPageRevision(currentPage.value.id, revisionId);
+            const revision = await fetchPageRevision(id, revisionId);
+            if (!stillOpen()) {
+                return;
+            }
+            selectedRevision.value = revision;
             // Fetch predecessor revision content
             const idx = revisions.value.findIndex((r) => r.id === revisionId);
             if (idx >= 0 && idx + 1 < revisions.value.length) {
                 const predecessorId = revisions.value[idx + 1]!.id;
-                const predecessor = await fetchPageRevision(currentPage.value.id, predecessorId);
-                previousRevisionContent.value = predecessor.content || "";
+                const predecessor = await fetchPageRevision(id, predecessorId);
+                if (stillOpen()) {
+                    previousRevisionContent.value = predecessor.content || "";
+                }
             } else {
                 previousRevisionContent.value = null;
             }
         } catch (e: unknown) {
-            error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadRevision;
+            if (stillOpen()) {
+                error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadRevision;
+            }
         } finally {
             isLoadingRevision.value = false;
         }
@@ -341,16 +389,26 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         if (!currentPage.value) {
             return;
         }
+        const { id } = currentPage.value;
+        const stillOpen = trackOpenPage();
         isReverting.value = true;
         try {
-            await revertPageRevision(currentPage.value.id, revisionId);
+            await revertPageRevision(id, revisionId);
+            if (!stillOpen()) {
+                return;
+            }
             // Revert returns the new revision; reload the full page to get updated details
-            await loadPageById(currentPage.value.id);
+            await loadPageById(id);
+            if (currentPage.value?.id !== id) {
+                return;
+            }
             selectedRevision.value = null;
             showRevisions.value = false;
             await loadRevisions();
         } catch (e: unknown) {
-            error.value = errorMessageAsString(e) || ERROR_MESSAGES.restoreRevision;
+            if (stillOpen()) {
+                error.value = errorMessageAsString(e) || ERROR_MESSAGES.restoreRevision;
+            }
         } finally {
             isReverting.value = false;
         }
@@ -388,7 +446,6 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         pages.value = [];
         clearCurrentPage();
         isLoadingList.value = false;
-        isLoadingPage.value = false;
         isSaving.value = false;
         error.value = null;
         currentContext.value = { historyId: null };
