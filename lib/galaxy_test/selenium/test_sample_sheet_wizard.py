@@ -1,0 +1,81 @@
+from galaxy.selenium.smart_components import SmartTarget
+from .framework import (
+    managed_history,
+    RunsWorkflows,
+    selenium_test,
+    SeleniumTestCase,
+)
+
+WORKFLOW_SAMPLE_SHEET_INPUT = """
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: sample_sheet
+    column_definitions:
+    - {name: Condition, type: string, optional: false}
+    - {name: Replicate, type: int, optional: true}
+steps:
+  as_table:
+    tool_id: __SAMPLE_SHEET_TO_TABULAR__
+    in:
+      input: input1
+"""
+
+
+class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
+    ensure_registered = True
+
+    @selenium_test
+    @managed_history
+    def test_pasted_sheet_layout(self):
+        self._open_wizard()
+        sample_sheet = self.components.workflow_run.input.sample_sheet
+
+        self._go_to_paste_step()
+        self._assert_inside_step(sample_sheet.paste_table_textarea)
+
+        self._paste_rows()
+        self._assert_contents_fit(sample_sheet.grid_cell(row_index=1, column_name="list_identifiers"))
+
+    def _open_wizard(self) -> None:
+        self.workflow_run_open_workflow(WORKFLOW_SAMPLE_SHEET_INPUT)
+        workflow_run = self.components.workflow_run
+        workflow_run.input._(label="input1").upload.wait_for_and_click()
+        workflow_run.input.sample_sheet.data_import_source_from(source="pasted_table").wait_for_visible()
+
+    def _go_to_paste_step(self) -> None:
+        sample_sheet = self.components.workflow_run.input.sample_sheet
+        sample_sheet.data_import_source_from(source="pasted_table").wait_for_and_click()
+        sample_sheet.wizard_next_button.wait_for_and_click()
+        sample_sheet.paste_table_textarea.wait_for_visible()
+
+    def _paste_rows(self) -> None:
+        sample_sheet = self.components.workflow_run.input.sample_sheet
+        base_url = self.dataset_populator.base64_url_for_bytes(b"hello world")
+        # Not tab separated: Selenium presses the Tab key for a tab and leaves the text area.
+        rows = [f"{base_url}/{name}.fastq.gz {name}" for name in ["SRR5680995", "SRR5680996"]]
+        sample_sheet.paste_table_textarea.wait_for_and_send_keys("\n".join(rows))
+        sample_sheet.wizard_next_button.wait_for_and_click()
+        sample_sheet.grid_cell(row_index=1, column_name="list_identifiers").wait_for_visible()
+
+    def _assert_inside_step(self, target: SmartTarget) -> None:
+        step = self.components.workflow_run.input.sample_sheet.wizard_step_content.wait_for_visible()
+        target.wait_for_visible()
+        sticking_out = self.execute_script(
+            """
+            const [step, ...elements] = Array.from(arguments, (element) => element.getBoundingClientRect());
+            return elements
+                .filter(({ left, right }) => left < step.left || right > step.right)
+                .map(({ left, right }) => `${left} to ${right}, step ${step.left} to ${step.right}`);
+            """,
+            step,
+            *target.all(),
+        )
+        assert not sticking_out, f"{target} sticks out of its wizard step: {sticking_out}"
+
+    def _assert_contents_fit(self, target: SmartTarget) -> None:
+        target.wait_for_visible()
+        for element in target.all():
+            too_wide = self.execute_script("return arguments[0].scrollWidth > arguments[0].clientWidth;", element)
+            assert not too_wide, f"{target} is too narrow for its contents: {element.text}"
