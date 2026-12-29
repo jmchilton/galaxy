@@ -850,6 +850,12 @@ class TestCookieManagement:
 class TestUtilityMethods:
     """Tests for utility methods."""
 
+    def test_set_window_size(self, has_driver_instance: HasDriverProtocol, base_url: str) -> None:
+        """Test the page is laid out at the requested width."""
+        has_driver_instance.navigate_to(f"{base_url}/basic.html")
+        has_driver_instance.set_window_size(800, 900)
+        assert has_driver_instance.execute_script("return window.innerWidth;") == 800
+
     def test_navigate_to(self, has_driver_instance: HasDriverProtocol, base_url: str, request) -> None:
         """Test navigating to a URL and changing pages."""
         # Navigate to first page

@@ -87,6 +87,10 @@ class HasDriverProxy(ABC, Generic[WaitTypeT]):
         """Create a wait object with the specified timeout."""
         return self._driver_impl.wait(timeout, wait_type=wait_type, **kwds)
 
+    def set_window_size(self, width: int, height: int) -> None:
+        """Resize the browser window, for layouts that depend on its size."""
+        self._driver_impl.set_window_size(width, height)
+
     # Navigation
 
     @property

@@ -93,6 +93,11 @@ class HasDriverProtocol(Protocol, Generic[WaitTypeT]):
         """Create a wait object with the specified timeout."""
         ...
 
+    @abstractmethod
+    def set_window_size(self, width: int, height: int) -> None:
+        """Resize the browser window, for layouts that depend on its size."""
+        ...
+
     # Navigation
     @property
     @abstractmethod
