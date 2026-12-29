@@ -8,7 +8,7 @@ import type { components, CreateNewCollectionPayload, HDASummary, HistoryItemSum
 import { splitIntoPairedAndUnpaired } from "@/components/Collections/pairing";
 import { useConfirmDialog } from "@/composables/confirmDialog";
 import { Toast } from "@/composables/toast";
-import { useAgGrid } from "@/composables/useAgGrid";
+import { READABLE_COLUMN_MIN_WIDTH, useAgGrid } from "@/composables/useAgGrid";
 import { usePairingDatasetTargetsStore } from "@/stores/collectionBuilderItemsStore";
 import localize from "@/utils/localization";
 
@@ -104,6 +104,7 @@ const defaultColDef = ref<ColDef>({
     sortable: false,
     filter: false,
     resizable: true,
+    minWidth: READABLE_COLUMN_MIN_WIDTH,
 });
 
 type StatusType = "ok" | "duplicate" | "requires_pairing";
@@ -173,6 +174,7 @@ const columnDefs = computed(() => {
         editable: false,
         cellRenderer: "CellDiscardComponent",
         width: 65,
+        minWidth: 65,
     };
     const status: ColDef = {
         headerName: "Status",
@@ -180,6 +182,7 @@ const columnDefs = computed(() => {
         editable: false,
         cellRenderer: "CellStatusComponent",
         width: 65,
+        minWidth: 65,
     };
     return [datasets, ...identifierColumns, discard, status];
 });

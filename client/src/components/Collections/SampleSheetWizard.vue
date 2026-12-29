@@ -408,7 +408,7 @@ async function download() {
                 <SourceFromCollection :selected="sourceFrom === 'collection'" @select="setSourceForm" />
             </BCardGroup>
         </div>
-        <div v-else-if="wizard.isCurrent('paste-data')">
+        <div v-else-if="wizard.isCurrent('paste-data')" class="w-100">
             <PasteData @onChange="setPasteTable" />
         </div>
         <div v-else-if="wizard.isCurrent('select-remote-files-folder')">

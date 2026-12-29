@@ -10,7 +10,7 @@ import {
     toAgGridColumnDefinition,
 } from "@/components/Collections/sheet/useSampleSheetGrid";
 import { useDetailedCollection } from "@/composables/datasetCollections";
-import { useAgGrid } from "@/composables/useAgGrid";
+import { READABLE_COLUMN_MIN_WIDTH, useAgGrid } from "@/composables/useAgGrid";
 
 import LoadingSpan from "@/components/LoadingSpan.vue";
 
@@ -83,6 +83,7 @@ const defaultColDef = ref<ColDef>({
     sortable: false,
     filter: true,
     resizable: true,
+    minWidth: READABLE_COLUMN_MIN_WIDTH,
 });
 </script>
 

@@ -53,11 +53,8 @@ const handleDrop = (event: DragEvent) => {
 @import "@/style/scss/theme/blue.scss";
 
 .paste-data {
-    min-width: 576px;
     display: flex;
     flex-flow: row wrap;
-    margin-right: -15px;
-    margin-left: -15px;
 }
 
 .paste-data textarea {
