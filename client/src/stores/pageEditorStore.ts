@@ -24,6 +24,12 @@ import { errorMessageAsString } from "@/utils/simple-error";
 
 export type PageEditorMode = "history" | "standalone" | "invocation";
 
+/** What a page is attached to. */
+export interface PageContext {
+    historyId: string;
+    invocationId?: string;
+}
+
 export const usePageEditorStore = defineStore("pageEditor", () => {
     const mode = ref<PageEditorMode>("history");
     const pages = ref<HistoryPageSummary[]>([]);

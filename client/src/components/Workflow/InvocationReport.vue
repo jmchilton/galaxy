@@ -12,6 +12,8 @@ import { useToast } from "@/composables/toast";
 import { usePageEditorStore } from "@/stores/pageEditorStore.js";
 import { errorMessageAsString } from "@/utils/simple-error.js";
 
+import { pageEditUrl } from "../PageEditor/pageUrls";
+
 import GButton from "../BaseComponents/GButton.vue";
 import HelpText from "../Help/HelpText.vue";
 import Markdown from "@/components/Markdown/Markdown.vue";
@@ -75,10 +77,8 @@ async function onEdit() {
             pageEditorStore.setCurrentContext(props.historyId, props.invocationId);
             const page = await pageEditorStore.createPage();
             if (page) {
-                const editUrl =
-                    `/histories/${props.historyId}/pages/${page.id}` +
-                    (props.invocationId ? `?invocation_id=${props.invocationId}` : "");
-                router.push(editUrl);
+                const context = { historyId: props.historyId, invocationId: props.invocationId };
+                router.push(pageEditUrl(context, page.id));
             } else {
                 pageEditorStore.clearCurrentPage();
             }

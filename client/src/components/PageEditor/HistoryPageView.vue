@@ -13,6 +13,8 @@ import { usePageEditorStore } from "@/stores/pageEditorStore";
 import { useUserStore } from "@/stores/userStore.js";
 import { errorMessageAsString } from "@/utils/simple-error.js";
 
+import { pageEditUrl } from "./pageUrls";
+
 import HistoryPageList from "./HistoryPageList.vue";
 import PageDisplayOnly from "./PageDisplayOnly.vue";
 import PageEditorView from "./PageEditorView.vue";
@@ -32,6 +34,7 @@ const { pushToFrameOrPage } = useWindowAwareNavigation();
 const userStore = useUserStore();
 const store = usePageEditorStore();
 const labels = computed(() => (props.invocationId ? PAGE_LABELS.invocation : PAGE_LABELS.history));
+const context = computed(() => ({ historyId: props.historyId, invocationId: props.invocationId }));
 
 const markdownConfig = computed(() => {
     if (!store.currentPage) {
@@ -149,11 +152,7 @@ async function handleEdit(editingPageId: string, ownerUsername: string) {
     }
 
     if (routedId) {
-        let editUrl = `/histories/${props.historyId}/pages/${routedId}`;
-        if (props.invocationId) {
-            editUrl += `?invocation_id=${props.invocationId}`;
-        }
-        router.push(editUrl);
+        router.push(pageEditUrl(context.value, routedId));
     }
 }
 
