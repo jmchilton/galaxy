@@ -243,20 +243,6 @@ describe("PageEditorView", () => {
 
             expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/${PAGE_ID}`);
         });
-
-        it("still clears editor state (not $reset) on unmount in displayOnly mode", async () => {
-            // HistoryPageView.vue's v-else-if chain only ever renders one of
-            // PageEditorView (edit) or PageDisplayOnly (view) at a time, so its unmount
-            // (e.g. navigating away from a preview) must clear state same as edit mode does.
-            setupLoadedPage(HISTORY_ID);
-            const store = usePageEditorStore();
-            const wrapper = mountComponent({ pageId: PAGE_ID, historyId: HISTORY_ID, displayOnly: true });
-            await flushPromises();
-
-            wrapper.destroy();
-            expect(store.$reset).not.toHaveBeenCalled();
-            expect(store.clearCurrentPage).toHaveBeenCalled();
-        });
     });
 
     describe("Revision UI", () => {
@@ -405,6 +391,7 @@ describe("PageEditorView", () => {
             const store = usePageEditorStore();
             const wrapper = mountComponent({ pageId: PAGE_ID, historyId: HISTORY_ID });
             await flushPromises();
+            vi.mocked(store.clearCurrentPage).mockClear(); // also called when opening
 
             wrapper.destroy();
             expect(store.clearCurrentPage).toHaveBeenCalled();

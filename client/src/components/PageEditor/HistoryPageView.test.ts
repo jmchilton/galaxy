@@ -1,17 +1,41 @@
 import { createTestingPinia } from "@pinia/testing";
+import { getFakeRegisteredUser } from "@tests/test-data";
 import { getLocalVue } from "@tests/vitest/helpers";
-import { shallowMount } from "@vue/test-utils";
+import { mount, shallowMount } from "@vue/test-utils";
 import flushPromises from "flush-promises";
-import type { Pinia } from "pinia";
+import { createPinia, type Pinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fetchHistoryPage, fetchHistoryPages, type HistoryPageDetails } from "@/api/pages";
 import { Toast } from "@/composables/toast";
 import { usePageEditorStore } from "@/stores/pageEditorStore";
+import { useUserStore } from "@/stores/userStore";
 
 import HistoryPageList from "./HistoryPageList.vue";
 import HistoryPageView from "./HistoryPageView.vue";
-import PageDisplayOnly from "./PageDisplayOnly.vue";
 import PageEditorView from "./PageEditorView.vue";
+
+const { editorMounted } = vi.hoisted(() => ({ editorMounted: vi.fn() }));
+vi.mock("@/components/Markdown/MarkdownEditor.vue", () => ({
+    default: {
+        props: ["markdownText"],
+        mounted: editorMounted,
+        render(this: any, h: any) {
+            return h("textarea", {
+                domProps: { value: this.markdownText },
+                on: { input: (event: any) => this.$emit("update", event.target.value) },
+            });
+        },
+    },
+}));
+
+vi.mock("@/components/Markdown/Markdown.vue", () => ({ default: { render: () => null } }));
+
+vi.mock("@/api/pages", async (importOriginal) => ({
+    ...((await importOriginal()) as Record<string, unknown>),
+    fetchHistoryPage: vi.fn(),
+    fetchHistoryPages: vi.fn(),
+}));
 
 vi.mock("@/composables/config", () => ({
     useConfig: vi.fn(() => ({
@@ -20,7 +44,7 @@ vi.mock("@/composables/config", () => ({
     })),
 }));
 
-const mockPush = vi.fn();
+const mockPush = vi.fn().mockResolvedValue(undefined);
 vi.mock("vue-router/composables", () => ({
     useRouter: vi.fn(() => ({
         push: mockPush,
@@ -28,10 +52,13 @@ vi.mock("vue-router/composables", () => ({
     useRoute: vi.fn(() => ({
         params: {},
     })),
+    onBeforeRouteLeave: vi.fn(),
+    onBeforeRouteUpdate: vi.fn(),
 }));
 
 const mockPushToFrameOrPage = vi.fn();
-vi.mock("@/composables/windowAwareNavigation", () => ({
+vi.mock("@/composables/windowAwareNavigation", async (importOriginal) => ({
+    ...((await importOriginal()) as Record<string, unknown>),
     useWindowAwareNavigation: vi.fn(() => ({
         pushToFrameOrPage: mockPushToFrameOrPage,
     })),
@@ -124,29 +151,19 @@ describe("HistoryPageView", () => {
             expect(errorAlert.text()).toContain("Something went wrong");
         });
 
-        it("keeps PageEditorView mounted when error appears in edit mode", async () => {
-            const store = usePageEditorStore();
-            store.isLoadingList = false;
-            store.error = "Save failed";
-            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID });
-            await flushPromises();
+        it.each([false, true])(
+            "leaves the alert to PageEditorView for a single page (displayOnly: %s)",
+            async (displayOnly) => {
+                const store = usePageEditorStore();
+                store.isLoadingList = false;
+                store.error = "Save failed";
+                const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly });
+                await flushPromises();
 
-            // Outer error alert is suppressed in edit mode — ownership belongs to PageEditorView
-            // (otherwise the same store.error renders twice). The editor must stay mounted.
-            expect(wrapper.find(SELECTORS.ERROR_ALERT).exists()).toBe(false);
-            expect(wrapper.findComponent(PageEditorView).exists()).toBe(true);
-        });
-
-        it("shows error alert in display-only mode (editor not mounted)", async () => {
-            const store = usePageEditorStore();
-            store.isLoadingList = false;
-            store.error = "Load failed";
-            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly: true });
-            await flushPromises();
-
-            expect(wrapper.find(SELECTORS.ERROR_ALERT).exists()).toBe(true);
-            expect(wrapper.findComponent(PageEditorView).exists()).toBe(false);
-        });
+                expect(wrapper.find(SELECTORS.ERROR_ALERT).exists()).toBe(false);
+                expect(wrapper.findComponent(PageEditorView).exists()).toBe(true);
+            },
+        );
     });
 
     describe("List view (no pageId)", () => {
@@ -171,113 +188,79 @@ describe("HistoryPageView", () => {
         });
     });
 
-    describe("Edit mode delegation", () => {
-        it("renders PageEditorView when pageId set and not displayOnly", async () => {
-            setupListViewStore();
-            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID });
-            await flushPromises();
+    describe("With the real store and PageEditorView", () => {
+        const STORED_PAGE = {
+            id: PAGE_ID,
+            history_id: HISTORY_ID,
+            title: "NB",
+            content_editor: "stored text",
+            username: "me",
+            deleted: false,
+        } as HistoryPageDetails;
 
-            expect(wrapper.findComponent(PageEditorView).exists()).toBe(true);
+        /** Lets the oldest unanswered page request through. */
+        let answerPage: (page?: HistoryPageDetails) => Promise<void>;
+
+        beforeEach(() => {
+            pinia = createPinia();
+            const pending: Array<(page: HistoryPageDetails) => void> = [];
+            vi.mocked(fetchHistoryPages).mockResolvedValue([STORED_PAGE]);
+            vi.mocked(fetchHistoryPage).mockImplementation(() => new Promise((resolve) => pending.push(resolve)));
+            answerPage = async (page = STORED_PAGE) => {
+                pending.shift()?.(page);
+                await flushPromises();
+            };
         });
 
-        it("passes pageId and historyId to PageEditorView", async () => {
-            setupListViewStore();
-            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID });
+        async function openPage(propsData: { displayOnly?: boolean; invocationId?: string } = {}) {
+            const wrapper = mount(HistoryPageView as object, {
+                localVue,
+                propsData: { historyId: HISTORY_ID, pageId: PAGE_ID, ...propsData },
+                pinia,
+            });
+            useUserStore(pinia).currentUser = getFakeRegisteredUser({ username: "me" });
             await flushPromises();
-
-            const editor = wrapper.findComponent(PageEditorView);
-            expect(editor.props("pageId")).toBe(PAGE_ID);
-            expect(editor.props("historyId")).toBe(HISTORY_ID);
-        });
-
-        it("does not render PageEditorView in displayOnly mode", async () => {
-            const store = usePageEditorStore();
-            store.isLoadingList = false;
-            store.error = null;
-            store.currentPage = {
-                id: PAGE_ID,
-                history_id: HISTORY_ID,
-                title: "NB",
-                content: "# Hello",
-                update_time: "2024-01-01T00:00:00",
-            } as any;
-            store.currentContent = "# Hello";
-            store.currentTitle = "NB";
-            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly: true });
-            await flushPromises();
-
-            expect(wrapper.findComponent(PageEditorView).exists()).toBe(false);
-            expect(wrapper.findComponent(PageDisplayOnly).exists()).toBe(true);
-        });
-    });
-
-    describe("DisplayOnly mode", () => {
-        function setupLoadedPage() {
-            const store = usePageEditorStore();
-            store.isLoadingList = false;
-            store.isLoadingPage = false;
-            store.error = null;
-            store.currentPage = {
-                id: PAGE_ID,
-                history_id: HISTORY_ID,
-                title: "My Page",
-                content: "# Hello",
-                update_time: "2024-01-01T00:00:00",
-            } as any;
-            store.currentContent = "# Hello";
-            store.currentTitle = "My Page";
-            // hasCurrentPage is a computed (readonly) — stub it so the display toolbar renders
-            vi.spyOn(store, "hasCurrentPage", "get").mockReturnValue(true);
-            return store;
+            return wrapper;
         }
 
-        it("renders Markdown when displayOnly is true", async () => {
-            setupLoadedPage();
-            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly: true });
-            await flushPromises();
+        function editorText(wrapper: Awaited<ReturnType<typeof openPage>>) {
+            return (wrapper.find("textarea").element as HTMLTextAreaElement).value;
+        }
 
-            expect(wrapper.findComponent(PageDisplayOnly).exists()).toBe(true);
+        it("fetches the page once and keeps text typed right after it appears", async () => {
+            const wrapper = await openPage();
+            await answerPage();
+            expect(editorText(wrapper)).toBe("stored text");
+
+            await wrapper.find("textarea").setValue("stored text, typed early");
+            await answerPage();
+
+            expect(editorText(wrapper)).toBe("stored text, typed early");
+            expect(usePageEditorStore(pinia).isDirty).toBe(true);
+            expect(fetchHistoryPage).toHaveBeenCalledTimes(1);
         });
 
-        it("passes correct markdownConfig to PageDisplayOnly", async () => {
-            setupLoadedPage();
-            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly: true });
+        it("mounts the editor once, with its own answer, when switching over from the display-only view", async () => {
+            // Keyed like the app's router-view: the new view renders before the old one is destroyed
+            const routerView = {
+                props: ["displayOnly"],
+                render(this: any, h: any) {
+                    const props = { historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly: this.displayOnly };
+                    return h(HistoryPageView, { key: String(this.displayOnly), props });
+                },
+            };
+            const wrapper = mount(routerView as object, { localVue, propsData: { displayOnly: true }, pinia });
+            useUserStore(pinia).currentUser = getFakeRegisteredUser({ username: "me" });
             await flushPromises();
+            await answerPage();
 
-            const md = wrapper.findComponent(PageDisplayOnly);
-            const config = md.props("markdownConfig");
-            expect(config.id).toBe(PAGE_ID);
-            expect(config.title).toBe("My Page");
-            expect(config.content).toBe("# Hello");
-        });
-
-        it("Edit button navigates to edit mode (no displayOnly)", async () => {
-            setupLoadedPage();
-            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly: true });
+            await wrapper.setProps({ displayOnly: false });
             await flushPromises();
+            expect(editorMounted).not.toHaveBeenCalled();
 
-            wrapper.findComponent(PageDisplayOnly).vm.$emit("edit");
-
-            expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/${PAGE_ID}`);
-        });
-
-        it("list view renders normally regardless of displayOnly", async () => {
-            setupListViewStore();
-            const wrapper = mountComponent({ historyId: HISTORY_ID, displayOnly: true });
-            await flushPromises();
-
-            expect(wrapper.findComponent(HistoryPageList).exists()).toBe(true);
-        });
-
-        it("does not clear editor state on unmount in displayOnly mode", async () => {
-            setupLoadedPage();
-            const store = usePageEditorStore();
-            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly: true });
-            await flushPromises();
-
-            wrapper.destroy();
-            expect(store.$reset).not.toHaveBeenCalled();
-            expect(store.clearCurrentPage).not.toHaveBeenCalled();
+            await answerPage({ ...STORED_PAGE, content_editor: "newer text" });
+            expect(editorText(wrapper)).toBe("newer text");
+            expect(editorMounted).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -309,7 +292,7 @@ describe("HistoryPageView", () => {
             list.vm.$emit("create");
             await flushPromises();
 
-            expect(store.createPage).toHaveBeenCalledWith({ title: undefined, content: undefined });
+            expect(store.createPage).toHaveBeenCalledWith();
             expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/new-page`);
         });
 
@@ -377,29 +360,12 @@ describe("HistoryPageView", () => {
             expect(store.loadPages).toHaveBeenCalledWith(HISTORY_ID, undefined);
         });
 
-        it("does not call store.loadPageById on mount when no pageId", async () => {
+        it.each([false, true])("does not load the list for a single page (displayOnly: %s)", async (displayOnly) => {
             const store = usePageEditorStore();
-            mountComponent({ historyId: HISTORY_ID });
+            mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly });
             await flushPromises();
 
-            expect(store.loadPageById).not.toHaveBeenCalled();
-        });
-
-        it("calls store.loadPageById on mount when pageId and displayOnly", async () => {
-            const store = usePageEditorStore();
-            mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly: true });
-            await flushPromises();
-
-            expect(store.loadPageById).toHaveBeenCalledWith(PAGE_ID);
-        });
-
-        it("does not call store.loadPageById on mount when pageId but not displayOnly", async () => {
-            const store = usePageEditorStore();
-            mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID });
-            await flushPromises();
-
-            // Edit mode delegates loading to PageEditorView
-            expect(store.loadPageById).not.toHaveBeenCalled();
+            expect(store.loadPages).not.toHaveBeenCalled();
         });
 
         it("calls store.$reset on unmount", async () => {

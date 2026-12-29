@@ -2,7 +2,7 @@
 import { faCopy, faSpinner, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { BAlert } from "bootstrap-vue";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router/composables";
 
 import { PAGE_LABELS } from "@/components/Page/constants";
@@ -11,6 +11,8 @@ import { pushIgnoringNavCancel, useWindowAwareNavigation } from "@/composables/w
 import { useHistoryStore } from "@/stores/historyStore";
 import { type PageEditorMode, usePageEditorStore } from "@/stores/pageEditorStore";
 import { useUserStore } from "@/stores/userStore.js";
+
+import { pageEditUrl } from "./pageUrls";
 
 import GButton from "../BaseComponents/GButton.vue";
 import GModal from "../BaseComponents/GModal.vue";
@@ -74,26 +76,17 @@ const showPermissions = ref(false);
 
 const saveChangesModal = ref<{ guardNavigation: (navigate: () => void) => void } | null>(null);
 
+// Before the first render, so that a page left in the store isn't shown for a moment
+store.clearCurrentPage();
 onMounted(async () => {
     store.mode = editorMode.value;
-    if (props.historyId) {
-        store.setCurrentContext(props.historyId);
-    }
+    store.setCurrentContext(props.historyId ?? null, props.invocationId);
     await store.loadPage(props.pageId);
 });
 
 onUnmounted(() => {
     store.clearCurrentPage();
 });
-
-watch(
-    () => props.pageId,
-    async (newId) => {
-        if (newId) {
-            await store.loadPage(newId);
-        }
-    },
-);
 
 function handleBack() {
     if (props.invocationId) {
@@ -124,6 +117,13 @@ function handlePreview() {
     saveChangesModal.value?.guardNavigation(() => pushToFrameOrPage({ framedUrl, inlineUrl, title }));
 }
 
+function openEditor(pageId: string) {
+    const url = props.historyId
+        ? pageEditUrl({ historyId: props.historyId, invocationId: props.invocationId }, pageId)
+        : `/pages/editor?id=${pageId}`;
+    pushIgnoringNavCancel(router, url);
+}
+
 async function handleEdit() {
     let editingPageId: string | undefined = props.pageId;
 
@@ -151,11 +151,7 @@ async function handleEdit() {
     }
 
     if (editingPageId) {
-        if (props.historyId) {
-            pushIgnoringNavCancel(router, `/histories/${props.historyId}/pages/${editingPageId}`);
-        } else {
-            pushIgnoringNavCancel(router, `/pages/editor?id=${editingPageId}`);
-        }
+        openEditor(editingPageId);
     }
 }
 
@@ -174,7 +170,9 @@ function handleRevisionRestore(revisionId: string) {
 </script>
 
 <template>
-    <div class="page-editor-view d-flex flex-column h-100" data-description="page editor view">
+    <div
+        class="page-editor-view d-flex flex-column h-100"
+        :data-description="displayOnly ? 'page display view' : 'page editor view'">
         <SaveChangesModal
             ref="saveChangesModal"
             :has-changes="store.isDirty"
