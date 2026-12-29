@@ -221,6 +221,29 @@ describe("PageEditorView", () => {
             expect(wrapper.findComponent(PageDisplayToolbar).exists()).toBe(false);
         });
 
+        it("renders the expanded content, not the editor's raw text", async () => {
+            const store = setupLoadedPage(HISTORY_ID);
+            store.currentContent = "# Raw";
+            const wrapper = mountComponent({ pageId: PAGE_ID, historyId: HISTORY_ID, displayOnly: true });
+            await flushPromises();
+
+            expect(wrapper.findComponent(PageDisplayOnly).props("markdownConfig")).toMatchObject({
+                id: PAGE_ID,
+                title: "My Page",
+                content: "# Hello",
+            });
+        });
+
+        it("Edit opens an owned page in the editor", async () => {
+            setupLoadedPage(HISTORY_ID);
+            const wrapper = mountComponent({ pageId: PAGE_ID, historyId: HISTORY_ID, displayOnly: true });
+            await flushPromises();
+
+            wrapper.findComponent(PageDisplayOnly).vm.$emit("edit");
+
+            expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/${PAGE_ID}`);
+        });
+
         it("still clears editor state (not $reset) on unmount in displayOnly mode", async () => {
             // HistoryPageView.vue's v-else-if chain only ever renders one of
             // PageEditorView (edit) or PageDisplayOnly (view) at a time, so its unmount
