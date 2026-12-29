@@ -925,43 +925,11 @@ onMounted(async () => {
 // On a phone the header would leave the cards a sliver of the screen, so the whole list scrolls.
 @include compact-viewport {
     .history-list-overlay {
-        flex: none;
-        height: auto !important;
-        overflow: visible;
+        @include scroll-with-page;
     }
 
     .history-list-footer {
-        position: sticky;
-        // over the padding of the list, which scrolls
-        bottom: -0.25rem;
-        z-index: 2;
-        flex-wrap: wrap;
-        gap: 0.25rem;
-        padding: 0.25rem 0;
-        background: $body-bg;
-
-        .history-list-footer-bulk-actions {
-            position: static !important;
-            flex-wrap: wrap;
-        }
-    }
-
-    // A phone held on its side is too short for a pinned footer: the pages follow the cards, and
-    // the footer only stays in reach while it holds the actions on a selection.
-    @include short-viewport {
-        .history-list-footer:not(:has(.history-list-footer-bulk-actions)) {
-            position: static;
-        }
-
-        // The screen is wide enough for those actions next to the pages.
-        .history-list-footer {
-            flex-wrap: nowrap;
-
-            .history-list-footer-bulk-actions {
-                flex: none;
-                width: auto !important;
-            }
-        }
+        @include compact-sticky-list-footer(".history-list-footer-bulk-actions", $body-bg);
     }
 }
 </style>

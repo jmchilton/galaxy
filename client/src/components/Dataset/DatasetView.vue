@@ -339,13 +339,9 @@ const isFirstLoad = computed(() => isLoading.value && loadedDatasetId.value !== 
     }
 
     // Tabs that are a document scroll with the page, header included.
-    .dataset-view-document {
-        height: auto !important;
-
-        .tab-content-panel {
-            height: auto;
-            overflow: visible;
-        }
+    .dataset-view-document,
+    .dataset-view-document .tab-content-panel {
+        @include scroll-with-page;
     }
 
     // A preview scrolls by itself and needs the room: the details are a tab away.

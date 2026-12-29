@@ -648,23 +648,14 @@ const {
 
     .history-panel-operations {
         position: sticky;
+        // over the padding of the center panel when the history is shown there, see Analysis.vue
         top: calc(-1 * var(--center-scroll-padding, 0px));
         z-index: 10;
     }
 
-    .history-panel-items {
-        flex: none !important;
-        overflow: visible !important;
-
-        > div {
-            height: auto !important;
-        }
-
-        :deep(.listing-layout) {
-            position: static;
-            height: auto;
-            overflow: visible;
-        }
+    .history-panel-items,
+    .history-panel-items > div {
+        @include scroll-with-page;
     }
 }
 </style>

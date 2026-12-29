@@ -151,10 +151,21 @@ watch(
 </template>
 
 <style scoped lang="scss">
+@import "@/style/scss/_breakpoints.scss";
+
 .listing-layout {
     position: absolute;
     width: 100%;
     height: 100%;
     overflow-y: scroll;
+}
+
+// On a phone the panel around the listing scrolls as one, details included, and the listing grows
+// with its rows; scroller() finds that panel.
+@include compact-viewport {
+    .listing-layout {
+        position: static;
+        @include scroll-with-page;
+    }
 }
 </style>

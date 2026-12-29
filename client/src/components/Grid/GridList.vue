@@ -680,10 +680,13 @@ watch(operationMessage, () => {
     // scroll with the rows, and the footer only stays in reach while it holds the operations on a
     // selection.
     @include short-viewport {
-        .grid-header,
-        .grid-footer:not(:has(.grid-batch-operation)) {
+        .grid-header {
             position: static;
         }
+    }
+
+    .grid-footer {
+        @include short-viewport-unpinned-footer(".grid-batch-operation");
     }
 
     .grid-table {

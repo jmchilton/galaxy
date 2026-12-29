@@ -778,8 +778,11 @@ onBeforeMount(() => {
 // On a phone the header and annotation leave the form a sliver of the screen, so the whole
 // page scrolls. Only the title bar, which holds the run button, stays in view.
 @include compact-viewport {
-    .workflow-run-form-simple {
-        height: auto !important;
+    .workflow-run-form-simple,
+    .workflow-run-form-scroll,
+    .workflow-run-form-columns,
+    .workflow-run-form-parameters {
+        @include scroll-with-page;
     }
 
     // Sticky positioning is bounded by the parent box: drop the wrappers' boxes, so that
@@ -809,20 +812,13 @@ onBeforeMount(() => {
         margin-bottom: 0.5rem;
     }
 
-    .workflow-run-form-scroll {
-        height: auto !important;
-        overflow: visible !important;
-    }
-
     // Graph or help go above the parameters instead of beside them.
     .workflow-run-form-columns {
         flex-direction: column-reverse;
-        height: auto !important;
     }
 
     .workflow-run-form-parameters {
         width: 100% !important;
-        overflow: visible !important;
 
         > .sticky-top {
             position: static;

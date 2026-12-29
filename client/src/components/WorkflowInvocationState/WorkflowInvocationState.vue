@@ -586,8 +586,7 @@ async function onCancel() {
 
     // Below the header and tabs a phone has a sliver left, so the page scrolls instead.
     @include compact-viewport {
-        flex: none;
-        overflow: visible !important;
+        @include scroll-with-page;
     }
 }
 

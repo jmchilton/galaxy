@@ -477,9 +477,7 @@ onMounted(() => load());
 
     @include compact-viewport {
         .cards-list {
-            flex: none;
-            height: auto;
-            overflow: visible;
+            @include scroll-with-page;
         }
     }
 }

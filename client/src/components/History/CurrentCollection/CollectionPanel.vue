@@ -244,13 +244,7 @@ watch(rootCollectionStates, refreshCollectionElements);
     }
 
     .collection-panel-items {
-        flex: none !important;
-
-        :deep(.listing-layout) {
-            position: static;
-            height: auto;
-            overflow: visible;
-        }
+        @include scroll-with-page;
     }
 }
 </style>

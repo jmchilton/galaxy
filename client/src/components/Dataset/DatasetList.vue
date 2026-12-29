@@ -489,13 +489,9 @@ onMounted(() => {
 
 // On a phone the list scrolls with the page instead of in a window under the heading and search.
 @include compact-viewport {
-    .dataset-list-container {
-        height: auto !important;
-
-        .dataset-list-content {
-            flex: none;
-            overflow: visible !important;
-        }
+    .dataset-list-container,
+    .dataset-list-content {
+        @include scroll-with-page;
     }
 }
 

@@ -144,14 +144,10 @@ export default {
 
 // On a phone the heading scrolls away with the history, which scrolls with the page.
 @include compact-viewport {
-    .history-view {
-        height: auto !important;
-
-        :deep(.history-layout),
-        :deep(.dataset-collection-panel) {
-            height: auto !important;
-            overflow: visible;
-        }
+    .history-view,
+    .history-view :deep(.history-layout),
+    .history-view :deep(.dataset-collection-panel) {
+        @include scroll-with-page;
     }
 }
 </style>

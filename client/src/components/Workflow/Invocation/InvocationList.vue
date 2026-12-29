@@ -857,12 +857,9 @@ watch([currentPage, filterText, sortBy, sortDesc], ([page], [oldPage]) => {
     // A phone held on its side is too short for a header and a pager pinned around the rows: they
     // scroll with the rows.
     @include short-viewport {
-        #invocations-grid {
-            height: auto !important;
-        }
-
+        #invocations-grid,
         .invocation-list-content {
-            overflow: visible !important;
+            @include scroll-with-page;
         }
     }
 

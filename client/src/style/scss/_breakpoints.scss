@@ -36,3 +36,54 @@ $short-viewport-query: "(max-height: #{$short-viewport-max-height - 0.02px}) and
 // on a short viewport a rail this wide. The shell keeps its overlay panels clear of it.
 $compact-activity-bar-height: 4rem;
 $compact-activity-width: 4.5rem;
+
+// On a compact viewport a fixed-height box that scrolls its content under a pinned heading leaves
+// that content a sliver of the screen, so the page scrolls as a whole instead. Include this in each
+// box between the element that scrolls and the content: the box grows with its content instead of
+// filling its parent or scrolling. The !important beats Bootstrap's h-100, flex-grow-1 and
+// overflow-auto utilities.
+@mixin scroll-with-page {
+    flex: none !important;
+    height: auto !important;
+    overflow: visible !important;
+}
+
+// A phone held on its side is too short for a footer pinned under a list: the footer follows the
+// rows, and only stays in reach while it holds $actions, the actions on a selection.
+@mixin short-viewport-unpinned-footer($actions) {
+    @include short-viewport {
+        &:not(:has(#{$actions})) {
+            position: static;
+        }
+    }
+}
+
+// The footer of a list that scrolls with the page, with the pages and $actions, the actions on a
+// selection. It stays in reach at the bottom of the list, over the 0.25rem (p-1) padding of the
+// element that scrolls, which keeps it at that element's edge.
+@mixin compact-sticky-list-footer($actions, $background) {
+    position: sticky;
+    bottom: -0.25rem;
+    z-index: 2;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.25rem 0;
+    background: $background;
+
+    #{$actions} {
+        position: static !important;
+        flex-wrap: wrap;
+    }
+
+    @include short-viewport-unpinned-footer($actions);
+
+    // The screen is wide enough for the actions next to the pages.
+    @include short-viewport {
+        flex-wrap: nowrap;
+
+        #{$actions} {
+            flex: none;
+            width: auto !important;
+        }
+    }
+}
