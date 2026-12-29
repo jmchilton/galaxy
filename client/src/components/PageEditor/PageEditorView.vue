@@ -77,9 +77,9 @@ const saveChangesModal = ref<{ guardNavigation: (navigate: () => void) => void }
 onMounted(async () => {
     store.mode = editorMode.value;
     if (props.historyId) {
-        store.setCurrentContext(props.historyId);
+        store.setCurrentContext(props.historyId, props.invocationId);
     }
-    await store.loadPage(props.pageId);
+    await openPage(props.pageId);
 });
 
 onUnmounted(() => {
@@ -90,10 +90,16 @@ watch(
     () => props.pageId,
     async (newId) => {
         if (newId) {
-            await store.loadPage(newId);
+            await openPage(newId);
         }
     },
 );
+
+/** Load a page, hiding any page already in the store: edits to that one would be lost or saved to the wrong page. */
+async function openPage(pageId: string) {
+    store.clearCurrentPage();
+    await store.loadPage(pageId);
+}
 
 function handleBack() {
     if (props.invocationId) {
@@ -142,6 +148,10 @@ async function handleEdit() {
             return;
         }
 
+        if (props.historyId) {
+            // The history panel's notebook button may have pointed the store at another history
+            store.setCurrentContext(props.historyId, props.invocationId);
+        }
         const copiedPage = await store.createPage({
             title: store.currentTitle ? `Copy of "${store.currentTitle}"` : labels.value.defaultTitle,
             content: store.currentContent,

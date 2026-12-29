@@ -26,6 +26,8 @@ vi.mock("@/components/Markdown/MarkdownEditor.vue", () => ({
     },
 }));
 
+vi.mock("@/components/Markdown/Markdown.vue", () => ({ default: { render: () => null } }));
+
 vi.mock("@/api/pages", async (importOriginal) => ({
     ...((await importOriginal()) as Record<string, unknown>),
     fetchHistoryPage: vi.fn(),
@@ -242,42 +244,85 @@ describe("HistoryPageView", () => {
     });
 
     describe("Opening the editor with the real store", () => {
-        it("fetches the page once and keeps text typed right after it appears", async () => {
-            const page = {
-                id: PAGE_ID,
-                history_id: HISTORY_ID,
-                title: "NB",
-                content_editor: "stored text",
-                username: "me",
-                deleted: false,
-            } as HistoryPageDetails;
-            const answerPage: Array<() => void> = [];
-            vi.mocked(fetchHistoryPages).mockResolvedValue([page]);
-            vi.mocked(fetchHistoryPage).mockImplementation(
-                () => new Promise((resolve) => answerPage.push(() => resolve(page))),
-            );
+        const STORED_PAGE = {
+            id: PAGE_ID,
+            history_id: HISTORY_ID,
+            title: "NB",
+            content_editor: "stored text",
+            username: "me",
+            deleted: false,
+        } as HistoryPageDetails;
 
+        /** Lets the oldest unanswered page request through. */
+        let answerPage: () => Promise<void>;
+
+        beforeEach(() => {
             pinia = createPinia();
+            const pending: Array<() => void> = [];
+            vi.mocked(fetchHistoryPages).mockResolvedValue([STORED_PAGE]);
+            vi.mocked(fetchHistoryPage).mockImplementation(
+                () => new Promise((resolve) => pending.push(() => resolve(STORED_PAGE))),
+            );
+            answerPage = async () => {
+                pending.shift()?.();
+                await flushPromises();
+            };
+        });
+
+        async function openPage(displayOnly = false) {
             const wrapper = mount(HistoryPageView as object, {
                 localVue,
-                propsData: { historyId: HISTORY_ID, pageId: PAGE_ID },
+                propsData: { historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly },
                 pinia,
             });
             useUserStore(pinia).currentUser = { id: "user-1", username: "me", email: "me@example.org" } as any;
             await flushPromises();
+            return wrapper;
+        }
 
-            answerPage.shift()!();
-            await flushPromises();
-            const editorText = () => (wrapper.find("textarea").element as HTMLTextAreaElement).value;
-            expect(editorText()).toBe("stored text");
+        function editorText(wrapper: Awaited<ReturnType<typeof openPage>>) {
+            return (wrapper.find("textarea").element as HTMLTextAreaElement).value;
+        }
+
+        it("fetches the page once and keeps text typed right after it appears", async () => {
+            const wrapper = await openPage();
+            await answerPage();
+            expect(editorText(wrapper)).toBe("stored text");
 
             await wrapper.find("textarea").setValue("stored text, typed early");
-            answerPage.forEach((answer) => answer());
-            await flushPromises();
+            await answerPage();
 
-            expect(editorText()).toBe("stored text, typed early");
+            expect(editorText(wrapper)).toBe("stored text, typed early");
             expect(usePageEditorStore(pinia).isDirty).toBe(true);
             expect(fetchHistoryPage).toHaveBeenCalledTimes(1);
+        });
+
+        it("waits for its own answer when a display-only view left a page in the store", async () => {
+            const viewed = await openPage(true);
+            await answerPage();
+            viewed.destroy();
+            expect(usePageEditorStore(pinia).hasCurrentPage).toBe(true);
+
+            const wrapper = await openPage();
+            expect(wrapper.find("textarea").exists()).toBe(false);
+
+            await answerPage();
+            expect(editorText(wrapper)).toBe("stored text");
+        });
+
+        it("doesn't load the page after a display-only view was left", async () => {
+            let answerList = () => {};
+            vi.mocked(fetchHistoryPages).mockImplementation(
+                () => new Promise((resolve) => (answerList = () => resolve([STORED_PAGE]))),
+            );
+            const wrapper = await openPage(true);
+            wrapper.destroy();
+            vi.mocked(fetchHistoryPage).mockClear();
+
+            answerList();
+            await flushPromises();
+
+            expect(fetchHistoryPage).not.toHaveBeenCalled();
         });
     });
 

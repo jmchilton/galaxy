@@ -47,12 +47,16 @@ const markdownConfig = computed(() => {
     };
 });
 
-onMounted(async () => {
-    await store.loadPages(props.historyId, props.invocationId);
+/** Requests start together: a page load that waited for the list could start after this view was left. */
+async function loadListAndPage() {
+    const loads = [store.loadPages(props.historyId, props.invocationId)];
     if (props.pageId && props.displayOnly) {
-        await store.loadPageById(props.pageId);
+        loads.push(store.loadPageById(props.pageId));
     }
-});
+    await Promise.all(loads);
+}
+
+onMounted(loadListAndPage);
 
 onUnmounted(() => {
     if (!props.displayOnly) {
@@ -62,12 +66,9 @@ onUnmounted(() => {
 
 watch(
     () => [props.historyId, props.invocationId],
-    async ([newHistoryId, newInvocationId]) => {
+    async ([newHistoryId]) => {
         if (newHistoryId) {
-            await store.loadPages(newHistoryId, newInvocationId);
-            if (props.pageId && props.displayOnly) {
-                await store.loadPageById(props.pageId);
-            }
+            await loadListAndPage();
         }
     },
 );
