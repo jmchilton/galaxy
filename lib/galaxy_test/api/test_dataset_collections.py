@@ -864,7 +864,7 @@ class TestDatasetCollectionsApi(ApiTestCase):
                 "allow_failed_collections": True,
             }
             self.dataset_populator.fetch(payload, assert_ok=False, wait=True)
-            hdca = self.dataset_populator.get_history_collection_details(history_id, hid=1, assert_ok=False)
+            hdca = assert_one_collection_created_in_history(self.dataset_populator, history_id, assert_ok=False)
             states = {element["element_identifier"]: element["object"]["state"] for element in hdca["elements"]}
             assert states == {"good": "ok", "bad": "error"}, states
 
@@ -880,7 +880,7 @@ class TestDatasetCollectionsApi(ApiTestCase):
                 "targets": [{"destination": {"type": "hdca"}, "elements": elements, "collection_type": "list"}],
             }
             self.dataset_populator.fetch(payload)
-            hdca = self.dataset_populator.get_history_collection_details(history_id, hid=1, assert_ok=False)
+            hdca = assert_one_collection_created_in_history(self.dataset_populator, history_id, assert_ok=False)
             states = {element["element_identifier"]: element["object"]["state"] for element in hdca["elements"]}
             assert states == {"deferred": "deferred", "fetched": "ok"}, states
 
@@ -1349,10 +1349,12 @@ def upload_flat_sample_sheet(dataset_populator: DatasetPopulator):
         assert hdca["column_definitions"] is not None
 
 
-def assert_one_collection_created_in_history(dataset_populator: DatasetPopulator, history_id: str):
+def assert_one_collection_created_in_history(
+    dataset_populator: DatasetPopulator, history_id: str, assert_ok: bool = True
+):
     contents = dataset_populator.get_history_contents_of_type(history_id, "dataset_collections")
     assert len(contents) == 1
     hdca = contents[0]
     assert hdca["history_content_type"] == "dataset_collection"
     hdca_id = hdca["id"]
-    return dataset_populator.get_history_collection_details(history_id, content_id=hdca_id)
+    return dataset_populator.get_history_collection_details(history_id, content_id=hdca_id, assert_ok=assert_ok)
