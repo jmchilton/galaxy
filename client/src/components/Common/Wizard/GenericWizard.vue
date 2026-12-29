@@ -75,89 +75,41 @@ const props = withDefaults(defineProps<Props>(), {
 
 const { renderMarkdown } = useMarkdown({ openLinksInNewPage: true });
 
-function dynamicIsLast() {
-    if (props.use.isLast.value) {
-        return true;
-    }
-
-    let nextStepIndex = props.use.index.value + 1;
-    let nextStepName = props.use.stepNames.value.at(nextStepIndex);
-
-    while (nextStepName && props.use.steps.value[nextStepName]?.isSkippable()) {
-        nextStepIndex++;
-        nextStepName = props.use.stepNames.value.at(nextStepIndex);
-    }
-
-    return !nextStepName;
-}
-
 const emit = defineEmits(["submit"]);
+
+/** The steps that apply, in order. */
+const visibleSteps = computed(() => {
+    const steps: [string, WizardStep][] = Object.entries(props.use.steps.value);
+    return steps.map(([id, step]) => ({ id, step })).filter(({ step }) => !step.isSkippable());
+});
+
+const stepsGridColumnsTemplate = computed(() =>
+    [...visibleSteps.value.slice(1).map(() => "auto"), "max-content"].join(" "),
+);
+
+const nextStep = computed(() => visibleSteps.value.find(({ id }) => props.use.isBefore(id)));
+
+const previousStep = computed(() => visibleSteps.value.filter(({ id }) => props.use.isAfter(id)).at(-1));
 
 function goNext() {
     if (props.use.current.value.isValid()) {
-        if (dynamicIsLast()) {
+        if (nextStep.value) {
+            props.use.goTo(nextStep.value.id);
+        } else {
             emit("submit");
-        }
-
-        let nextStepIndex = props.use.index.value + 1;
-        let nextStepName = props.use.stepNames.value.at(nextStepIndex);
-
-        while (nextStepName && props.use.steps.value[nextStepName]?.isSkippable()) {
-            nextStepIndex++;
-            nextStepName = props.use.stepNames.value.at(nextStepIndex);
-        }
-
-        if (nextStepName) {
-            props.use.goTo(nextStepName);
         }
     }
 }
 
 function goBack() {
-    let previousStepIndex = props.use.index.value - 1;
-    let previousStepName = props.use.stepNames.value.at(previousStepIndex);
-
-    while (previousStepName && props.use.steps.value[previousStepName]?.isSkippable()) {
-        previousStepIndex--;
-        previousStepName = props.use.stepNames.value.at(previousStepIndex);
-    }
-
-    if (previousStepName) {
-        props.use.goTo(previousStepName);
+    if (previousStep.value) {
+        props.use.goTo(previousStep.value.id);
     }
 }
 
-function determineDisplayStepIndex(index: number): number {
-    const steps = Array.from(Object.values(props.use.steps.value));
-    return steps.slice(0, index).filter((step) => !(step as WizardStep).isSkippable()).length + 1;
+function allStepsBeforeAreValid(position: number): boolean {
+    return visibleSteps.value.slice(0, position).every(({ step }) => step.isValid());
 }
-
-function allStepsBeforeAreValid(index: number): boolean {
-    const steps = Array.from(Object.values(props.use.steps.value));
-    return steps.slice(0, index).every((step) => (step as WizardStep).isValid() || (step as WizardStep).isSkippable());
-}
-
-function isStepDone(currentIndex: number): boolean {
-    return currentIndex < props.use.index.value;
-}
-
-/**
- * This is a workaround to make the grid columns template dynamic based on the number of visible steps.
- */
-const stepsGridColumnsTemplate = computed(() => {
-    const numVisibleSteps = Array.from(Object.values(props.use.steps.value)).filter(
-        (step) => !(step as WizardStep).isSkippable(),
-    ).length;
-    return (
-        Array(numVisibleSteps - 1)
-            .fill("auto")
-            .join(" ") + " max-content"
-    );
-});
-
-const steps = computed<[string, WizardStep][]>(() => {
-    return Object.entries(props.use.steps.value);
-});
 
 const bodyStyle = computed(() => {
     const width = props.use.current.value.width;
@@ -184,19 +136,15 @@ const bodyStyle = computed(() => {
         <BCardBody v-if="props.use?.steps?.value" class="wizard">
             <BCard>
                 <BCardBody class="wizard-steps">
-                    <div
-                        v-for="([id, step], i) in steps"
-                        :key="id"
-                        class="wizard-step"
-                        :class="step.isSkippable() ? 'skipped ' : ''">
+                    <div v-for="({ id, step }, position) in visibleSteps" :key="id" class="wizard-step">
                         <button
                             class="step-number"
-                            :class="{ active: props.use.isCurrent(id), done: isStepDone(i) }"
-                            :disabled="(!allStepsBeforeAreValid(i) && props.use.isBefore(id)) || isBusy"
+                            :class="{ active: props.use.isCurrent(id), done: props.use.isAfter(id) }"
+                            :disabled="(!allStepsBeforeAreValid(position) && props.use.isBefore(id)) || isBusy"
                             @click="props.use.goTo(id)">
-                            <FontAwesomeIcon v-if="isStepDone(i)" :icon="faCheck" />
-                            <FontAwesomeIcon v-else-if="dynamicIsLast() && isBusy" :icon="faSpinner" spin />
-                            <span v-else>{{ determineDisplayStepIndex(i) }}</span>
+                            <FontAwesomeIcon v-if="props.use.isAfter(id)" :icon="faCheck" />
+                            <FontAwesomeIcon v-else-if="!nextStep && isBusy" :icon="faSpinner" spin />
+                            <span v-else>{{ position + 1 }}</span>
                         </button>
                         <div class="step-label" v-text="step.label" />
                         <div class="step-line" :class="{ fill: props.use.isAfter(id) }"></div>
@@ -226,9 +174,9 @@ const bodyStyle = computed(() => {
                 <button
                     class="go-next-btn"
                     :disabled="!props.use.current.value.isValid() || isBusy"
-                    :class="dynamicIsLast() ? 'btn-primary' : ''"
+                    :class="!nextStep ? 'btn-primary' : ''"
                     @click="goNext">
-                    {{ dynamicIsLast() ? submitButtonLabel : "Next" }}
+                    {{ !nextStep ? submitButtonLabel : "Next" }}
                 </button>
             </div>
         </BCardBody>
@@ -299,10 +247,6 @@ const bodyStyle = computed(() => {
                 transform-origin: left;
                 transition: width 0.2s;
             }
-        }
-
-        &.skipped {
-            display: none;
         }
 
         &:last-child {

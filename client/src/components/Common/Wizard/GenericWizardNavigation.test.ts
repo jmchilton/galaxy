@@ -33,11 +33,11 @@ function mountWizard(options: { skipped?: string[]; invalid?: string[] } = {}) {
         skipped,
         shownSteps: () =>
             wrapper
-                .findAll(".wizard-step:not(.skipped)")
+                .findAll(".wizard-step")
                 .wrappers.map((w) => `${w.find(".step-number").text()} ${w.find(".step-label").text()}`),
         stepButton: (id: string) =>
             wrapper
-                .findAll(".wizard-step:not(.skipped)")
+                .findAll(".wizard-step")
                 .wrappers.find((w) => w.text().includes(`Step ${id}`))!
                 .find("button"),
         instructions: () => wrapper.find(".step-instructions").text(),
