@@ -83,10 +83,6 @@ const visibleSteps = computed(() => {
     return steps.map(([id, step]) => ({ id, step })).filter(({ step }) => !step.isSkippable());
 });
 
-const stepsGridColumnsTemplate = computed(() =>
-    [...visibleSteps.value.slice(1).map(() => "auto"), "max-content"].join(" "),
-);
-
 const nextStep = computed(() => visibleSteps.value.find(({ id }) => props.use.isBefore(id)));
 
 const previousStep = computed(() => visibleSteps.value.filter(({ id }) => props.use.isAfter(id)).at(-1));
@@ -192,12 +188,13 @@ const bodyStyle = computed(() => {
     .wizard-steps {
         padding: 0;
         margin: 0;
-        display: grid;
-        grid-auto-flow: column;
-        grid-template-columns: v-bind(stepsGridColumnsTemplate);
+        display: flex;
+        flex-wrap: wrap;
+        row-gap: 0.5rem;
     }
 
     .wizard-step {
+        flex: 1 1 auto;
         padding: 0;
         margin: 0;
         display: grid;
@@ -243,14 +240,14 @@ const bodyStyle = computed(() => {
             background-color: $brand-primary;
 
             &.fill {
-                width: 100%;
+                width: calc(100% - 5px);
                 transform-origin: left;
                 transition: width 0.2s;
             }
         }
 
         &:last-child {
-            justify-self: end;
+            flex: 0 0 auto;
         }
     }
 

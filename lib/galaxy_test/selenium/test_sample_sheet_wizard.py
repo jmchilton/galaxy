@@ -46,6 +46,9 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
         self._open_wizard()
         sample_sheet = self.components.workflow_run.input.sample_sheet
 
+        self._assert_inside_step(sample_sheet.wizard_steps)
+        self.screenshot("sample_sheet_wizard_narrow_source")
+
         self._choose_source("pasted_table")
         self._assert_inside_step(sample_sheet.paste_table_textarea)
         self.screenshot("sample_sheet_wizard_narrow_paste_box")

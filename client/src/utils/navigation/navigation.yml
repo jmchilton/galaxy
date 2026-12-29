@@ -832,6 +832,7 @@ workflow_run:
         data_import_source_from: '[data-import-source-from="${source}"]'
         paste_table_textarea: '.paste-data textarea'
         wizard_next_button: '.wizard-actions .go-next-btn'
+        wizard_steps: '.wizard .wizard-step'
         wizard_step_content: '.wizard .step-content'
         grid_cell: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"]'
         grid_cell_input: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"] input'
