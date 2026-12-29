@@ -90,14 +90,26 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         }
     }
 
+    // Identifies the newest page load; answers to any other load are dropped.
+    let latestPageLoad = 0;
+
+    /** Drop the answer of any page load still in flight, so it can't replace newer state. */
+    function supersedePageLoads() {
+        return ++latestPageLoad;
+    }
+
     async function loadPageById(pageId: string) {
         if (["history", "invocation"].includes(mode.value) && !historyId.value) {
             return;
         }
+        const pageLoad = supersedePageLoads();
         isLoadingPage.value = true;
         error.value = null;
         try {
             const data = await fetchHistoryPage(pageId);
+            if (pageLoad !== latestPageLoad) {
+                return;
+            }
             currentPage.value = data;
             // Use content_editor (raw) for the editor, not content (expanded for rendering)
             const editorContent = data.content_editor ?? data.content ?? "";
@@ -109,9 +121,13 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
                 setCurrentPageId(historyId.value, pageId);
             }
         } catch (e: unknown) {
-            error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadPage;
+            if (pageLoad === latestPageLoad) {
+                error.value = errorMessageAsString(e) || ERROR_MESSAGES.loadPage;
+            }
         } finally {
-            isLoadingPage.value = false;
+            if (pageLoad === latestPageLoad) {
+                isLoadingPage.value = false;
+            }
         }
     }
 
@@ -145,6 +161,7 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
                 content_format: "markdown",
                 ...(currentContext.value.invocationId && { invocation_id: currentContext.value.invocationId }),
             });
+            supersedePageLoads();
             currentPage.value = data;
             const editorContent = data.content_editor ?? data.content ?? "";
             originalContent.value = editorContent;
@@ -236,6 +253,8 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
     }
 
     function clearCurrentPage() {
+        supersedePageLoads();
+        isLoadingPage.value = false;
         currentPage.value = null;
         originalContent.value = "";
         currentContent.value = "";
@@ -403,6 +422,7 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         originalTitle.value = "";
         currentTitle.value = "";
         isLoadingList.value = false;
+        supersedePageLoads();
         isLoadingPage.value = false;
         isSaving.value = false;
         error.value = null;

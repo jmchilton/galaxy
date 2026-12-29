@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useServerMock } from "@/api/client/__mocks__";
 import type { HistoryPageDetails, HistoryPageSummary } from "@/api/pages";
@@ -247,6 +247,96 @@ describe("usePageEditorStore", () => {
 
             expect(store.error).toBeTruthy();
             expect(store.isLoadingPage).toBe(false);
+        });
+
+        describe("when another request replaces it", () => {
+            const OTHER_PAGE_ID = "other789pageid";
+
+            /** Hold every page request; calling `answer[pageId]` lets that page's response through. */
+            function holdPageRequests() {
+                const answer: Record<string, () => void> = {};
+                server.use(
+                    http.get("/api/pages/{id}", async ({ params, response }: any) => {
+                        await new Promise<void>((resolve) => (answer[params.id] = resolve));
+                        return response(200).json({ ...TEST_PAGE_DETAILS, id: params.id });
+                    }) as any,
+                );
+                return answer;
+            }
+
+            async function startLoad(answer: Record<string, () => void>, pageId: string) {
+                const load = usePageEditorStore().loadPageById(pageId);
+                await vi.waitFor(() => expect(answer[pageId]).toBeDefined());
+                return { load };
+            }
+
+            it("ignores the older answer when it arrives last", async () => {
+                const answer = holdPageRequests();
+                const store = usePageEditorStore();
+                store.setCurrentContext(TEST_HISTORY_ID);
+                const older = await startLoad(answer, TEST_PAGE_ID);
+                const newer = await startLoad(answer, OTHER_PAGE_ID);
+
+                answer[OTHER_PAGE_ID]!();
+                await newer.load;
+                store.updateContent("typed text");
+                answer[TEST_PAGE_ID]!();
+                await older.load;
+
+                expect(store.currentPage?.id).toBe(OTHER_PAGE_ID);
+                expect(store.currentContent).toBe("typed text");
+                expect(store.getCurrentPageId(TEST_HISTORY_ID)).toBe(OTHER_PAGE_ID);
+            });
+
+            it("ignores the older answer when it arrives first and keeps loading", async () => {
+                const answer = holdPageRequests();
+                const store = usePageEditorStore();
+                store.setCurrentContext(TEST_HISTORY_ID);
+                const older = await startLoad(answer, TEST_PAGE_ID);
+                const newer = await startLoad(answer, OTHER_PAGE_ID);
+
+                answer[TEST_PAGE_ID]!();
+                await older.load;
+                expect(store.currentPage).toBeNull();
+                expect(store.isLoadingPage).toBe(true);
+
+                answer[OTHER_PAGE_ID]!();
+                await newer.load;
+                expect(store.currentPage?.id).toBe(OTHER_PAGE_ID);
+                expect(store.isLoadingPage).toBe(false);
+            });
+
+            it.each(["clearCurrentPage", "$reset"] as const)(
+                "ignores an answer that arrives after %s",
+                async (leave) => {
+                    const answer = holdPageRequests();
+                    const store = usePageEditorStore();
+                    store.setCurrentContext(TEST_HISTORY_ID);
+                    const { load } = await startLoad(answer, TEST_PAGE_ID);
+
+                    store[leave]();
+                    expect(store.isLoadingPage).toBe(false);
+                    answer[TEST_PAGE_ID]!();
+                    await load;
+
+                    expect(store.currentPage).toBeNull();
+                    expect(store.currentContent).toBe("");
+                },
+            );
+
+            it("ignores an answer that arrives after a new page was created", async () => {
+                useDefaultHandlers();
+                const answer = holdPageRequests();
+                const store = usePageEditorStore();
+                store.setCurrentContext(TEST_HISTORY_ID);
+                const { load } = await startLoad(answer, OTHER_PAGE_ID);
+
+                await store.createPage();
+                answer[OTHER_PAGE_ID]!();
+                await load;
+
+                expect(store.currentPage?.id).toBe(TEST_PAGE_ID);
+            });
         });
     });
 
