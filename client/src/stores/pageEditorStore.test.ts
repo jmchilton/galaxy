@@ -253,11 +253,14 @@ describe("usePageEditorStore", () => {
             const OTHER_PAGE_ID = "other789pageid";
 
             /** Hold every page request; calling `answer[pageId]` lets that page's response through. */
-            function holdPageRequests() {
+            function holdPageRequests({ failing }: { failing?: string } = {}) {
                 const answer: Record<string, () => void> = {};
                 server.use(
                     http.get("/api/pages/{id}", async ({ params, response }: any) => {
                         await new Promise<void>((resolve) => (answer[params.id] = resolve));
+                        if (params.id === failing) {
+                            return response("4XX").json({ err_msg: "Page not found", err_code: 404 }, { status: 404 });
+                        }
                         return response(200).json({ ...TEST_PAGE_DETAILS, id: params.id });
                     }) as any,
                 );
@@ -304,6 +307,22 @@ describe("usePageEditorStore", () => {
                 await newer.load;
                 expect(store.currentPage?.id).toBe(OTHER_PAGE_ID);
                 expect(store.isLoadingPage).toBe(false);
+            });
+
+            it("ignores the older request's failure", async () => {
+                const answer = holdPageRequests({ failing: TEST_PAGE_ID });
+                const store = usePageEditorStore();
+                store.setCurrentContext(TEST_HISTORY_ID);
+                const older = await startLoad(answer, TEST_PAGE_ID);
+                const newer = await startLoad(answer, OTHER_PAGE_ID);
+
+                answer[OTHER_PAGE_ID]!();
+                await newer.load;
+                answer[TEST_PAGE_ID]!();
+                await older.load;
+
+                expect(store.error).toBeNull();
+                expect(store.currentPage?.id).toBe(OTHER_PAGE_ID);
             });
 
             it.each(["clearCurrentPage", "$reset"] as const)(
