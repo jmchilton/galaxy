@@ -69,58 +69,22 @@ const showCenter = ref(false);
 const { showPanels } = usePanels();
 
 const historyPanel = ref(null);
-
-// On a compact viewport the side panels cover the center panel instead of sitting next to it.
-const { isCompact, activityStore } = useCompactShell(closeCompactPanels);
 const isHistoryPanelShown = computed(() => historyPanel.value?.show ?? false);
 
-function closeDockedChat() {
-    if (isRightPanelOpen.value) {
-        chatStore.hideChat();
-    }
-}
-
-function uncoverCenter() {
-    if (activityStore.isSideBarOpen) {
-        activityStore.closeSideBar();
-    }
-    onShow(false);
-}
-
-function closeCompactPanels(fromPath) {
-    onShow(false);
-    // Docking the center chat leaves its route to show the docked chat: that one stays.
-    if (!fromPath?.startsWith("/galaxyai")) {
-        closeDockedChat();
-    }
-}
+// On a compact viewport the side panels and the docked chat cover the center panel, one at a time.
+const { isCompact, activityStore, uncoverCenter } = useCompactShell([
+    { shows: () => isHistoryPanelShown.value, close: () => onShow(false) },
+    {
+        shows: () => isRightPanelOpen.value,
+        close: () => chatStore.hideChat(),
+        // Docking the center chat leaves its route to show the docked chat: that one stays.
+        keep: (fromPath) => Boolean(fromPath?.startsWith("/galaxyai")),
+    },
+]);
 
 function toggleCompactHistory() {
-    const open = !isHistoryPanelShown.value;
-    if (open) {
-        if (activityStore.isSideBarOpen) {
-            activityStore.closeSideBar();
-        }
-        closeDockedChat();
-    }
-    onShow(open);
+    onShow(!isHistoryPanelShown.value);
 }
-
-// Only one panel covers the center panel at a time.
-watch(
-    () => activityStore.isSideBarOpen,
-    (open) => {
-        if (open && isCompact.value) {
-            onShow(false);
-            closeDockedChat();
-        }
-    },
-);
-watch(isRightPanelOpen, (open) => {
-    if (open && isCompact.value) {
-        uncoverCenter();
-    }
-});
 
 // The chat docked at the bottom is part of the center panel. It stays open under a panel that covers
 // it, which keeps what was typed there. Toggling it then uncovers it: closing what nobody sees would

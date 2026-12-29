@@ -11,7 +11,7 @@ import {
     faWrench,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
-import { until, useMediaQuery, whenever } from "@vueuse/core";
+import { until, whenever } from "@vueuse/core";
 import { logicAnd, logicNot, logicOr } from "@vueuse/math";
 import { BFormTextarea } from "bootstrap-vue";
 import type { ZoomTransform } from "d3-zoom";
@@ -60,10 +60,10 @@ import { cloneRaw } from "@/utils/toRawDeep";
 import { textify } from "@/utils/utils";
 
 import { getWorkflowFull } from "../workflows.services";
+import { useCompactStepEditing } from "./composables/useCompactStepEditing";
 import { type BoundingBoxBounds, useWorkflowBoundingBox } from "./composables/workflowBoundingBox";
 import { getWorkflowInputs, type WorkflowInput } from "./modules/inputs";
 import { fromSteps } from "./modules/labels";
-import { STEP_FORM_SHEET } from "./modules/stepFormSheet";
 import { useLintData } from "./modules/useLinting";
 
 import ReadmeEditor from "./ReadmeEditor.vue";
@@ -155,20 +155,6 @@ const workflowGraph = ref<InstanceType<typeof WorkflowGraph> | null>(null);
 
 // Activity bar and sidebar state
 const activityBar = ref<InstanceType<typeof ActivityBar> | null>(null);
-
-// On a compact viewport the side panel and the step form each cover the canvas, one at a time.
-const {
-    isCompact,
-    activityStore: editorActivityStore,
-    closeOverlayPanels,
-} = useCompactShell(undefined, "workflow-editor");
-
-/** Uncovers the canvas when it has something new to show. */
-function showCanvas() {
-    if (isCompact.value) {
-        closeOverlayPanels();
-    }
-}
 function isActiveSideBar(activityBarId: string) {
     return Boolean(activityBar.value?.isActiveSideBar(activityBarId));
 }
@@ -390,88 +376,24 @@ const activeStep = computed(() => {
     }
     return null;
 });
-watch(
-    () => editorActivityStore.isSideBarOpen,
-    (open) => {
-        if (open && isCompact.value && !reportActive.value) {
-            stateStore.activeNodeId = null;
-        }
-    },
+
+// On a compact viewport the side panel and the selected step, with its form or the bar of its
+// actions, each cover the canvas, one at a time. The selection stays when the canvas is uncovered.
+const { isCompact, uncoverCenter: showCanvas } = useCompactShell(
+    [
+        {
+            shows: () => activeNodeId.value,
+            close: () => {
+                if (!reportActive.value) {
+                    activeNodeId.value = null;
+                }
+            },
+            keep: () => true,
+        },
+    ],
+    "workflow-editor",
 );
-// On a compact viewport a tap on a step selects it, and its form opens from the bar of the selected
-// step: the form covers part of the canvas, and a tap can as well be meant for a connection.
-const stepFormOpen = ref(false);
-watch(activeNodeId, (nodeId) => {
-    stepFormOpen.value = false;
-    if (nodeId !== null) {
-        showCanvas();
-    }
-});
 
-const showStepForm = computed(() => Boolean(activeStep.value) && (!isCompact.value || stepFormOpen.value));
-const showStepActionBar = computed(
-    () => isCompact.value && Boolean(activeStep.value) && !stepFormOpen.value && !readmeActive.value,
-);
-const isLandscape = useMediaQuery("(orientation: landscape)");
-
-async function openStepForm() {
-    const step = activeStep.value;
-    if (!step) {
-        return;
-    }
-    stepFormOpen.value = true;
-    // the bar gives its room back to the canvas before the form is placed on it
-    await nextTick();
-    revealBesideStepForm(step);
-}
-
-function closeStepForm() {
-    if (isCompact.value) {
-        // back to the selected step
-        stepFormOpen.value = false;
-    } else {
-        activeNodeId.value = null;
-    }
-}
-
-/** Moves the canvas so that the step is in the part of it that its form leaves uncovered. */
-function revealBesideStepForm(step: Step) {
-    const canvasElement = workflowGraph.value?.$el;
-    const size = stateStore.stepPosition[step.id];
-    if (!(canvasElement instanceof HTMLElement) || !size || !step.position) {
-        return;
-    }
-    const margin = 12;
-    const free = isLandscape.value
-        ? {
-              width: canvasElement.clientWidth * (1 - STEP_FORM_SHEET.landscapeWidth),
-              height: canvasElement.clientHeight,
-          }
-        : {
-              width: canvasElement.clientWidth,
-              height: canvasElement.clientHeight * (1 - STEP_FORM_SHEET.portraitHeight),
-          };
-    const { x, y, k } = transform.value;
-    const shown = {
-        left: x + step.position.left * k,
-        top: y + step.position.top * k,
-        width: size.width * k,
-        height: size.height * k,
-    };
-    // centered where it fits, and from its top left corner where it does not
-    const target = {
-        left: Math.max(margin, (free.width - shown.width) / 2),
-        top: Math.max(margin, (free.height - shown.height) / 2),
-    };
-    const isInView =
-        shown.left >= margin &&
-        shown.top >= margin &&
-        shown.left + shown.width <= free.width - margin &&
-        shown.top + shown.height <= free.height - margin;
-    if (!isInView) {
-        workflowGraph.value?.panBy({ x: (target.left - shown.left) / k, y: (target.top - shown.top) / k });
-    }
-}
 const hasInvalidConnections = computed(() => Object.keys(connectionStore.invalidConnections).length > 0);
 const hasDuplicateOutputs = computed(() => duplicateLabels.value.size > 0);
 
@@ -614,6 +536,16 @@ function onToolClick(toolId: number) {
 
 // For keeping track of the workflow graph transform and bounds, so we can adjust for coordinate shifts
 const transform = ref<ZoomTransform>({ x: 0, y: 0, k: 1 } as ZoomTransform);
+
+const { showStepForm, showStepActionBar, openStepForm, closeStepForm } = useCompactStepEditing({
+    isCompact,
+    activeNodeId,
+    activeStep,
+    readmeActive,
+    transform,
+    stepSize: (stepId) => stateStore.stepPosition[stepId],
+    canvas: workflowGraph,
+});
 const graphOffset = ref({
     left: 0,
     top: 0,

@@ -154,6 +154,12 @@ describe("Analysis", () => {
         eventBus.emit("router-push");
         await flushPromises();
         expect(activityStore.isSideBarOpen).toBe(true);
+
+        // another activity's panel in its place opens along with the push as well
+        activityStore.toggleSideBar("interactivetools");
+        eventBus.emit("router-push");
+        await flushPromises();
+        expect(activityStore.toggledSideBar).toBe("interactivetools");
     });
 
     it("counts the docked chat as a panel on a compact viewport", async () => {
