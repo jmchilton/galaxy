@@ -108,6 +108,15 @@ describe("HistoryPageView", () => {
             const loadingAlert = alerts.wrappers.find((w) => w.text().includes("Loading galaxy notebooks"));
             expect(loadingAlert).toBeTruthy();
         });
+
+        it("shows loading alert in display-only mode while the list loads", async () => {
+            const store = usePageEditorStore();
+            store.isLoadingList = true;
+            const wrapper = mountComponent({ historyId: HISTORY_ID, pageId: PAGE_ID, displayOnly: true });
+            await flushPromises();
+
+            expect(wrapper.find(SELECTORS.INFO_ALERT).text()).toContain("Loading galaxy notebooks");
+        });
     });
 
     describe("Error state", () => {
