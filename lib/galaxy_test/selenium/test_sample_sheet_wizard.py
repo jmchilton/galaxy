@@ -38,6 +38,22 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
         self._paste_rows()
         self._assert_contents_fit(sample_sheet.grid_cell(row_index=1, column_name="list_identifiers"))
 
+    @selenium_test
+    @managed_history
+    def test_pasted_sheet_layout_narrow_window(self):
+        # Half a laptop screen: still the desktop layout, with the history panel open.
+        self.set_window_size(800, 900)
+        self._open_wizard()
+        sample_sheet = self.components.workflow_run.input.sample_sheet
+
+        self._go_to_paste_step()
+        self._assert_inside_step(sample_sheet.paste_table_textarea)
+        self.screenshot("sample_sheet_wizard_narrow_paste_box")
+
+        self._paste_rows()
+        self._assert_contents_fit(sample_sheet.grid_cell(row_index=1, column_name="list_identifiers"))
+        self.screenshot("sample_sheet_wizard_narrow_table")
+
     def _open_wizard(self) -> None:
         self.workflow_run_open_workflow(WORKFLOW_SAMPLE_SHEET_INPUT)
         workflow_run = self.components.workflow_run

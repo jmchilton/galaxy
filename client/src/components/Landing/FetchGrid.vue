@@ -5,7 +5,7 @@ import { computed, ref, watch } from "vue";
 import type { AnyFetchTarget, HdcaUploadTarget } from "@/api/tools";
 import type { ParsedFetchWorkbookColumnType } from "@/components/Collections/wizard/types";
 import type { CardAction } from "@/components/Common/GCard.types";
-import { useAgGrid } from "@/composables/useAgGrid";
+import { READABLE_COLUMN_MIN_WIDTH, useAgGrid } from "@/composables/useAgGrid";
 
 import { type DerivedColumn, type FetchTable, fetchTargetToTable, type RowsType, tableToRequest } from "./fetchModels";
 import { enforceColumnUniqueness, useGridHelpers } from "./gridHelpers";
@@ -137,6 +137,7 @@ const defaultColDef = ref<ColDef>({
     sortable: true,
     filter: true,
     resizable: true,
+    minWidth: READABLE_COLUMN_MIN_WIDTH,
 });
 
 function asTarget(): AnyFetchTarget {

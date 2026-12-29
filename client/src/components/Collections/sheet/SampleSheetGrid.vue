@@ -33,7 +33,7 @@ import {
 import type { InitialElements, ParsedFetchWorkbookColumn } from "@/components/Collections/wizard/types";
 import { Toast } from "@/composables/toast";
 import { useUploadConfigurations } from "@/composables/uploadConfigurations";
-import { useAgGrid } from "@/composables/useAgGrid";
+import { READABLE_COLUMN_MIN_WIDTH, useAgGrid } from "@/composables/useAgGrid";
 import localize from "@/utils/localization";
 
 import { type AgRowData, buildsSampleSheetGrid, toAgGridColumnDefinition } from "./useSampleSheetGrid";
@@ -317,6 +317,7 @@ const defaultColDef = ref<ColDef>({
     sortable: true,
     filter: true,
     resizable: true,
+    minWidth: READABLE_COLUMN_MIN_WIDTH,
 });
 
 const emit = defineEmits<{
