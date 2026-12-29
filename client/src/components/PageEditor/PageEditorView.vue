@@ -125,33 +125,41 @@ function openEditor(pageId: string) {
 }
 
 async function handleEdit() {
-    let editingPageId: string | undefined = props.pageId;
-
-    if (!isOwnedPage.value) {
-        const entity = labels.value.entityName;
-
-        const confirmed = await confirm(
-            `You are not the owner of this ${entity}. To edit it, a copy with its contents, owned by you, will be created. Do you want to proceed?`,
-            {
-                title: `Copy this ${entity}?`,
-                okText: `Copy ${entity}`,
-                okIcon: faCopy,
-            },
-        );
-        if (!confirmed) {
-            return;
-        }
-
-        const copiedPage = await store.createPage({
-            title: store.currentTitle ? `Copy of "${store.currentTitle}"` : labels.value.defaultTitle,
-            content: store.currentContent,
-        });
-
-        editingPageId = copiedPage?.id;
+    if (isOwnedPage.value) {
+        openEditor(props.pageId);
+        return;
     }
 
-    if (editingPageId) {
-        openEditor(editingPageId);
+    const entity = labels.value.entityName;
+    const historyId = props.historyId ?? store.currentPage?.history_id;
+    if (!historyId) {
+        store.error = `You are not the owner of this ${entity}, and it can't be copied because it isn't attached to a history.`;
+        return;
+    }
+
+    const confirmed = await confirm(
+        `You are not the owner of this ${entity}. To edit it, a copy with its contents, owned by you, will be created. Do you want to proceed?`,
+        {
+            title: `Copy this ${entity}?`,
+            okText: `Copy ${entity}`,
+            okIcon: faCopy,
+        },
+    );
+    if (!confirmed) {
+        return;
+    }
+
+    try {
+        const copy = await store.createPage(
+            { historyId, invocationId: props.invocationId },
+            {
+                title: store.currentTitle ? `Copy of "${store.currentTitle}"` : labels.value.defaultTitle,
+                content: store.currentContent,
+            },
+        );
+        openEditor(copy.id);
+    } catch {
+        // createPage put the reason in store.error, which is shown above the page
     }
 }
 

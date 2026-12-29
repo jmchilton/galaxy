@@ -6,7 +6,7 @@ import flushPromises from "flush-promises";
 import { createPinia, type Pinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fetchHistoryPage, fetchHistoryPages, type HistoryPageDetails } from "@/api/pages";
+import { createHistoryPage, fetchHistoryPage, fetchHistoryPages, type HistoryPageDetails } from "@/api/pages";
 import { Toast } from "@/composables/toast";
 import { usePageEditorStore } from "@/stores/pageEditorStore";
 import { useUserStore } from "@/stores/userStore";
@@ -33,6 +33,7 @@ vi.mock("@/components/Markdown/Markdown.vue", () => ({ default: { render: () => 
 
 vi.mock("@/api/pages", async (importOriginal) => ({
     ...((await importOriginal()) as Record<string, unknown>),
+    createHistoryPage: vi.fn(),
     fetchHistoryPage: vi.fn(),
     fetchHistoryPages: vi.fn(),
 }));
@@ -262,6 +263,30 @@ describe("HistoryPageView", () => {
             expect(editorText(wrapper)).toBe("newer text");
             expect(editorMounted).toHaveBeenCalledTimes(1);
         });
+
+        it.each([
+            ["edit", false],
+            ["display-only", true],
+        ])("copies someone else's page into the history and invocation of its %s view", async (_view, displayOnly) => {
+            vi.mocked(createHistoryPage).mockResolvedValue({ ...STORED_PAGE, id: "copy-1" });
+            const wrapper = await openPage({ invocationId: "invocation-1", displayOnly });
+            await answerPage({ ...STORED_PAGE, username: "someone-else" });
+
+            // What the history panel's notebook button does; with the window manager on, this view stays open
+            await usePageEditorStore(pinia).resolveCurrentPage("history-2");
+            await wrapper.find("[data-description='page edit button']").trigger("click");
+            await flushPromises();
+
+            expect(createHistoryPage).toHaveBeenCalledTimes(1);
+            expect(createHistoryPage).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    history_id: HISTORY_ID,
+                    invocation_id: "invocation-1",
+                    content: "stored text",
+                }),
+            );
+            expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/copy-1?invocation_id=invocation-1`);
+        });
     });
 
     describe("Navigation/Events", () => {
@@ -292,7 +317,7 @@ describe("HistoryPageView", () => {
             list.vm.$emit("create");
             await flushPromises();
 
-            expect(store.createPage).toHaveBeenCalledWith();
+            expect(store.createPage).toHaveBeenCalledWith({ historyId: HISTORY_ID, invocationId: undefined });
             expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/new-page`);
         });
 

@@ -130,39 +130,38 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
         return loadPageById(pageId);
     }
 
-    async function createPage(payload?: Partial<CreateHistoryPagePayload>): Promise<HistoryPageDetails | null> {
-        if (!historyId.value) {
-            return null;
-        }
-        isLoadingPage.value = true;
+    /**
+     * Create a page without opening it; the editor loads it from its own URL.
+     * Without `content`, a page for an invocation starts from that invocation's report.
+     */
+    async function createPage(
+        { historyId, invocationId }: PageContext,
+        { title, content }: { title?: string; content?: string } = {},
+    ): Promise<HistoryPageDetails> {
         error.value = null;
         try {
-            // if content is not provided, and we're in invocation context, attempt to prefill with invocation report content
-            let newContent: string = payload?.content || "";
-            const labels = currentContext.value.invocationId ? PAGE_LABELS.invocation : PAGE_LABELS.standalone;
-            let newTitle: string = payload?.title || labels.defaultTitle;
-            if (!newContent && currentContext.value.invocationId) {
-                const data = await fetchInvocationReport(currentContext.value.invocationId);
-                newContent = data.invocation_markdown || "";
-                newTitle = data.title ? `${data.title} ${labels.entityName}` : newTitle;
-            }
-
-            // now create the page with the determined title and content
-            const data = await createHistoryPage({
-                title: newTitle,
-                history_id: historyId.value,
-                content: newContent,
+            const labels = invocationId ? PAGE_LABELS.invocation : PAGE_LABELS.standalone;
+            const payload: CreateHistoryPagePayload = {
+                title: title || labels.defaultTitle,
+                history_id: historyId,
                 content_format: "markdown",
-                ...(currentContext.value.invocationId && { invocation_id: currentContext.value.invocationId }),
-            });
-            setPage(data);
-            await loadPages(historyId.value);
-            return data;
+            };
+            if (invocationId) {
+                payload.invocation_id = invocationId;
+            }
+            if (content !== undefined) {
+                payload.content = content;
+            } else if (invocationId) {
+                // The server fills in the report's text, but doesn't title the page after it
+                const report = await fetchInvocationReport(invocationId);
+                if (report.title) {
+                    payload.title = `${report.title} ${labels.entityName}`;
+                }
+            }
+            return await createHistoryPage(payload);
         } catch (e: unknown) {
             error.value = errorMessageAsString(e) || ERROR_MESSAGES.createPage;
             throw e;
-        } finally {
-            isLoadingPage.value = false;
         }
     }
 

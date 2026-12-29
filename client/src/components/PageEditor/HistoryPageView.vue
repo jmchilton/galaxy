@@ -77,10 +77,8 @@ async function handleCreate() {
     }
 
     try {
-        const createdPage = await store.createPage();
-        if (createdPage) {
-            handleEdit(createdPage.id);
-        }
+        const createdPage = await store.createPage(context.value);
+        handleEdit(createdPage.id);
     } catch (error) {
         Toast.error(errorMessageAsString(error), `Failed to create ${entityName.toLowerCase()}`);
     }

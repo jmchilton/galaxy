@@ -251,39 +251,18 @@ describe("usePageEditorStore", () => {
     });
 
     describe("createPage", () => {
-        it("returns null if no historyId", async () => {
-            const store = usePageEditorStore();
-
-            const result = await store.createPage();
-
-            expect(result).toBeNull();
-        });
-
-        it("creates page, sets as current, refreshes list", async () => {
+        it("creates the page without touching the open page or context", async () => {
             useDefaultHandlers();
             const store = usePageEditorStore();
-            store.setCurrentContext(TEST_HISTORY_ID);
+            store.setCurrentContext("open-history");
+            store.updateContent("open text");
 
-            const result = await store.createPage({ title: "New Page" });
+            const result = await store.createPage({ historyId: TEST_HISTORY_ID }, { title: "New Page" });
 
             expect(result).toEqual(TEST_PAGE_DETAILS);
-            expect(store.currentPage).toEqual(TEST_PAGE_DETAILS);
-            expect(store.currentContent).toBe(TEST_PAGE_DETAILS.content);
-            expect(store.currentTitle).toBe(TEST_PAGE_DETAILS.title);
-            expect(store.isDirty).toBe(false);
-            expect(store.pages).toEqual([TEST_PAGE_SUMMARY]);
-        });
-
-        it("sets isLoadingPage during creation", async () => {
-            useDefaultHandlers();
-            const store = usePageEditorStore();
-            store.setCurrentContext(TEST_HISTORY_ID);
-
-            const promise = store.createPage();
-            expect(store.isLoadingPage).toBe(true);
-
-            await promise;
-            expect(store.isLoadingPage).toBe(false);
+            expect(store.currentPage).toBeNull();
+            expect(store.currentContent).toBe("open text");
+            expect(store.historyId).toBe("open-history");
         });
 
         it("sets error and rethrows on failure", async () => {
@@ -293,11 +272,40 @@ describe("usePageEditorStore", () => {
                 }) as any,
             );
             const store = usePageEditorStore();
-            store.setCurrentContext(TEST_HISTORY_ID);
 
-            await expect(store.createPage()).rejects.toThrow();
+            await expect(store.createPage({ historyId: TEST_HISTORY_ID })).rejects.toThrow();
             expect(store.error).toBeTruthy();
             expect(store.isLoadingPage).toBe(false);
+        });
+
+        describe("for an invocation", () => {
+            const context = { historyId: TEST_HISTORY_ID, invocationId: "invocation-1" };
+            let created: any;
+
+            beforeEach(() => {
+                server.use(
+                    http.get("/api/invocations/{invocation_id}/report", ({ response }: any) => {
+                        return response(200).json({ title: "Runtime", invocation_markdown: "runtime report" });
+                    }) as any,
+                    http.post("/api/pages", async ({ request, response }: any) => {
+                        created = await request.json();
+                        return response(200).json(TEST_PAGE_DETAILS);
+                    }) as any,
+                );
+            });
+
+            it("titles the page after the report and leaves the content to the server", async () => {
+                await usePageEditorStore().createPage(context);
+
+                expect(created).toMatchObject({ title: "Runtime Invocation Report", invocation_id: "invocation-1" });
+                expect(created).not.toHaveProperty("content");
+            });
+
+            it("sends the content of a copy, even an empty one", async () => {
+                await usePageEditorStore().createPage(context, { title: "Copy of report", content: "" });
+
+                expect(created).toMatchObject({ title: "Copy of report", content: "", invocation_id: "invocation-1" });
+            });
         });
     });
 

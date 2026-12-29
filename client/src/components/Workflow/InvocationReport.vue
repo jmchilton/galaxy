@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { faEdit, faFileContract } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
-import { storeToRefs } from "pinia";
 import { computed, provide, ref } from "vue";
 import { useRouter } from "vue-router/composables";
 
@@ -34,7 +33,6 @@ const Toast = useToast();
 const router = useRouter();
 
 const pageEditorStore = usePageEditorStore();
-const { isLoadingPage } = storeToRefs(pageEditorStore);
 
 const markdownConfig = ref({});
 const isCreatingReport = ref(false);
@@ -44,7 +42,7 @@ const exportUrl = computed(() => `/api/invocations/${props.invocationId}/report.
 const editButtonConfig = computed(() => ({
     tooltip: "Click to create an editable report from this invocation's Runtime Report",
     label: "Edit",
-    disabled: isLoadingPage.value,
+    disabled: isCreatingReport.value,
 }));
 
 fetchReport();
@@ -74,14 +72,9 @@ async function onEdit() {
                 return;
             }
 
-            pageEditorStore.setCurrentContext(props.historyId, props.invocationId);
-            const page = await pageEditorStore.createPage();
-            if (page) {
-                const context = { historyId: props.historyId, invocationId: props.invocationId };
-                router.push(pageEditUrl(context, page.id));
-            } else {
-                pageEditorStore.clearCurrentPage();
-            }
+            const context = { historyId: props.historyId, invocationId: props.invocationId };
+            const page = await pageEditorStore.createPage(context);
+            router.push(pageEditUrl(context, page.id));
         } catch (error) {
             Toast.error(errorMessageAsString(error), "Failed to create a Galaxy Notebook");
         } finally {

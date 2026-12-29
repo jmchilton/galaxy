@@ -243,6 +243,19 @@ describe("PageEditorView", () => {
 
             expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/${PAGE_ID}`);
         });
+
+        it("Edit explains that someone else's page without a history can't be copied", async () => {
+            const store = setupLoadedPage();
+            store.currentPage = { ...store.currentPage!, username: "someone-else" };
+            const wrapper = mountComponent({ pageId: PAGE_ID, displayOnly: true });
+            await flushPromises();
+
+            wrapper.findComponent(PageDisplayOnly).vm.$emit("edit");
+            await flushPromises();
+
+            expect(wrapper.find("balert-stub[variant='danger']").text()).toContain("isn't attached to a history");
+            expect(store.createPage).not.toHaveBeenCalled();
+        });
     });
 
     describe("Revision UI", () => {
