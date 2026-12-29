@@ -19,13 +19,7 @@ interface Props {
 
 const props = defineProps<Props>();
 
-const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid(resize);
-
-function resize() {
-    if (gridApi.value) {
-        gridApi.value.sizeColumnsToFit();
-    }
-}
+const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid();
 
 const style = computed(() => {
     return { width: "100%" };

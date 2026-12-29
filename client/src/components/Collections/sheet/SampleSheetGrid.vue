@@ -122,13 +122,7 @@ function initializeRowData(rowData: AgRowData[]) {
 
 const { rowData, initialize, sampleSheetStyle } = buildsSampleSheetGrid(initializeRowData);
 
-const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid(resize);
-
-function resize() {
-    if (gridApi.value) {
-        gridApi.value.sizeColumnsToFit();
-    }
-}
+const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid();
 
 watch(
     () => {

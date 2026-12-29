@@ -4,18 +4,22 @@ import "ag-grid-community/styles/ag-theme-alpine.min.css";
 import type { ColumnApi, GridApi, GridReadyEvent } from "ag-grid-community";
 import { defineAsyncComponent, nextTick, ref } from "vue";
 
-export function useAgGrid(forceGridSize: () => void) {
+/** `forceGridSize` defaults to fitting the columns to the grid's width. */
+export function useAgGrid(forceGridSize?: () => void) {
     const gridApi = ref<GridApi | null>(null);
     const columnApi = ref<ColumnApi | null>(null);
     const theme = "ag-theme-alpine";
+
+    const resize = forceGridSize ?? (() => gridApi.value?.sizeColumnsToFit());
+
     function resizeOnNextTick() {
-        nextTick(forceGridSize);
+        nextTick(resize);
     }
 
     function onGridReady(params: GridReadyEvent) {
         gridApi.value = params.api;
         columnApi.value = params.columnApi;
-        forceGridSize();
+        resize();
     }
 
     const AgGridVue = defineAsyncComponent(async () => {
@@ -23,5 +27,5 @@ export function useAgGrid(forceGridSize: () => void) {
         return AgGridVue;
     });
 
-    return { AgGridVue, gridApi, columnApi, resizeOnNextTick, onGridReady, theme };
+    return { AgGridVue, gridApi, columnApi, resize, resizeOnNextTick, onGridReady, theme };
 }
