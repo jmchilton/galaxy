@@ -702,8 +702,7 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
     def _run_multiple_version_test_tool(self, version):
         self.home()
         self.tool_open("multiple_versions")
-        self.components.tool_form.tool_version_button.wait_for_and_click()
-        self.select_dropdown_item(f"Switch to {version}")
+        self.tool_form_select_version(version)
         self.tool_form_execute()
 
 

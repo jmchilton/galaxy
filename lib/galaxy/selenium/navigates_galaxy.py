@@ -2877,6 +2877,11 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         """Set the open tool form's "Attempt to re-use jobs with identical parameters?" switch."""
         self.tool_form_set_switch("use_cached_job", value)
 
+    def tool_form_select_version(self, version: str):
+        """Switch the open tool form to ``version`` from its versions menu."""
+        self.components.tool_form.tool_version_button.wait_for_and_click()
+        assert self.select_dropdown_item(f"Switch to {version}"), f"The tool has no version {version} to switch to"
+
     def tool_form_select_data(self, parameter: str, value: str, multiple: bool = False):
         select_field = self.components.tool_form.parameter_data_select(parameter=parameter)
         self.select_set_value(select_field, value, multiple=multiple)
