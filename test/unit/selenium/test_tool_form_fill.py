@@ -93,3 +93,9 @@ def test_fill_collection_by_hid_uses_collection_mode(fixture_page, monkeypatch):
     page.tool_form_fill(data={"input1": 3})
     assert page.find_element_by_selector("#collection").get_attribute("class") == "g-pressed"
     assert page.components.tool_form.parameter_data_selected(parameter="input1").wait_for_text() == "3: older.txt"
+
+
+def test_fill_refuses_a_list_for_a_field_without_multiple_datasets_mode(fixture_page):
+    page = fixture_page("data_hid.html")
+    with pytest.raises(ValueError, match="input1 takes one dataset"):
+        page.tool_form_fill(data={"input1": [3, 62]})

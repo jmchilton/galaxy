@@ -13,6 +13,7 @@ from abc import abstractmethod
 from collections.abc import (
     Callable,
     Iterator,
+    Mapping,
 )
 from dataclasses import (
     dataclass,
@@ -87,7 +88,10 @@ from .tool_form import (
     tool_form_parameters_from_build,
     ToolFormParameter,
 )
-from .tool_form_filler import ToolFormFiller
+from .tool_form_filler import (
+    DataSelection,
+    ToolFormFiller,
+)
 from .web_element_protocol import WebElementProtocol
 
 P = ParamSpec("P")
@@ -2841,13 +2845,16 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
             build = self.api_get(f"tools/{quote(tool_id, safe='')}/build?{urlencode(query)}")
         return tool_form_parameters_from_build(build["inputs"])
 
-    def tool_form_fill(self, values: dict[str, Any] | None = None, data: dict[str, int | str] | None = None) -> None:
+    def tool_form_fill(
+        self, values: dict[str, Any] | None = None, data: Mapping[str, DataSelection] | None = None
+    ) -> None:
         """Fill the open tool form by parameter path, such as ``cond|param`` or ``repeat_0|param``.
 
         ``values`` sets non-data parameters, detecting each one's widget. ``data`` selects a dataset or
         collection per parameter, by integer hid, digit-only string hid, or option label such as
-        ``"3: reads.fq"``. Adds the repeat instances the paths need, expands sections, and retries
-        parameters a conditional reveals late.
+        ``"3: reads.fq"``; a list selects several datasets in the field's Multiple datasets mode, and
+        is an error for a field without one. Adds the repeat instances the paths need, expands
+        sections, and retries parameters a conditional reveals late.
         ``values`` paths the form never shows, such as inactive conditional cases, are skipped.
         """
         ToolFormFiller(self).fill(values, data)

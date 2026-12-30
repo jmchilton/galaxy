@@ -1,6 +1,9 @@
 """Fill an open tool form by parameter path, under Selenium or Playwright."""
 
-from collections.abc import Callable
+from collections.abc import (
+    Callable,
+    Mapping,
+)
 from functools import cached_property
 from typing import (
     Any,
@@ -20,6 +23,10 @@ from .web_element_protocol import WebElementProtocol
 if TYPE_CHECKING:
     from .navigates_galaxy import NavigatesGalaxy
     from .smart_components import SmartTarget
+
+
+DataSelection = int | str | list[int | str]
+"""What to pick for a data parameter: an hid, an option label such as ``"3: reads.fq"``, or a list of either."""
 
 
 def _exception_indicates_parameter_not_shown(e: Exception) -> bool:
@@ -46,7 +53,7 @@ class ToolFormFiller:
         self._navigator = navigator
         self._tool_form = navigator.components.tool_form
 
-    def fill(self, values: dict[str, Any] | None = None, data: dict[str, int | str] | None = None) -> None:
+    def fill(self, values: dict[str, Any] | None = None, data: Mapping[str, DataSelection] | None = None) -> None:
         """See ``NavigatesGalaxy.tool_form_fill``."""
         values = values or {}
         data = data or {}
@@ -81,22 +88,31 @@ class ToolFormFiller:
             self._prepare_parameter(key)
             self._fill_data(key, selection)
 
-    def _fill_data(self, path: str, selection: int | str) -> None:
+    def _fill_data(self, path: str, selection: DataSelection) -> None:
         """Put the data field in the mode ``selection`` needs, then replace what it has selected."""
-        hid = _as_hid(selection)
-        if hid is not None and hid in self._collection_hids:
-            self.enter_collection_mode(path)
-        # Read after the mode switch, which can swap the select for another.
+        if isinstance(selection, list):
+            items = selection
+            self._enter_data_mode(path, self._tool_form.parameter_data_input_multiple)
+        else:
+            items = [selection]
+            hid = _as_hid(selection)
+            if hid is not None and hid in self._collection_hids:
+                self.enter_collection_mode(path)
+        # Read after the mode switch, which swaps the single select for a multiple one or back.
         multiple = not self._tool_form.parameter_form_selection(parameter=path).is_absent
         if multiple:
             self._clear_multiselect_tags(path)
-        self._select_data(path, selection, multiple)
+        elif isinstance(selection, list):
+            raise ValueError(f"{path} takes one dataset or collection, not {selection}")
+        for item in items:
+            self._select_data(path, item, multiple)
 
     def _select_data(self, path: str, value: int | str, multiple: bool) -> None:
         """Pick ``value``, an hid or an option label; a ``multiple`` select keeps what it already has."""
         hid = _as_hid(value)
         if hid is None:
             self._navigator.tool_set_value(path, value, expected_type="data", multiple=multiple)
+            self._assert_selected(path, str(value))
         else:
             self._select_data_by_hid(path, hid, multiple)
 
