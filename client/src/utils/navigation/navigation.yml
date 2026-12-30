@@ -602,6 +602,9 @@ tool_panel:
     tool_box: '[data-description="panel toolbox"]'
     tool_link: 'a.tool-link[data-tool-id="${tool_id}"][href$$="&version=latest"]'
     outer_tool_link: '.toolTitle a.tool-link[data-tool-id="${tool_id}"][href$$="&version=latest"]'
+    favorited_tool_button: '.tool-favorite-button[data-tool-id="${tool_id}"][data-favorite="true"]'
+    # The aria-label matches servers without the data-description.
+    show_favorites: '#toolbox-panel :is([data-description="show favorites"], [aria-label="Show favorite tools"])'
     favorites_list: '[data-description="favorites-top-level-list"]'
     favorite_items: '[data-description="favorites-top-level-list"] > .favorite-top-level-item'
     favorite_item: '[data-favorite-type="${object_type}"][data-favorite-id="${object_id}"]'
@@ -1081,6 +1084,8 @@ tool_form:
   selectors:
     tool_version: '[data-description="galaxy tool version"]'
     credentials_manage: '[data-description="manage tool credentials"]'
+    favorite_button: '.tool-card-buttons #favorite-tool'
+    favorite_button_in_state: '.tool-card-buttons #favorite-tool[data-favorite="${favorite}"]'
     options: '.tool-dropdown'
     execute: 'button#execute'
     parameter_div: 'div.ui-form-element[id="form-element-${parameter}"]'

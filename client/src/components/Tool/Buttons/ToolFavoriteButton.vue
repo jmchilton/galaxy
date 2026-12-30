@@ -16,7 +16,7 @@ const props = withDefaults(defineProps<Props>(), {
     color: "blue",
 });
 
-const { favoriteToolAction: btn } = useToolsListCardActions(props.id);
+const { favoriteToolAction: btn, isFavorite } = useToolsListCardActions(props.id);
 </script>
 
 <template>
@@ -25,6 +25,7 @@ const { favoriteToolAction: btn } = useToolsListCardActions(props.id);
         :color="props.color"
         :disabled="btn.disabled"
         :disabled-title="btn.title"
+        :data-favorite="isFavorite ? 'true' : 'false'"
         tooltip
         size="small"
         :transparent="!props.detailed"
