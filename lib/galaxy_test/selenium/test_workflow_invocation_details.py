@@ -86,6 +86,27 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
         assert datatype == "txt"
 
     @selenium_test
+    def test_report_tab(self):
+        history_id = self.dataset_populator.new_history()
+        run = self.workflow_populator.run_workflow(
+            WORKFLOW_WITH_OUTPUT_COLLECTION, history_id=history_id, assert_ok=True, wait=True
+        )
+        self.invocation_open_latest()
+        assert run.invocation_id in self.current_url, self.current_url
+        invocations = self.components.invocations
+        invocations.invocation_tab(label="Report").wait_for_and_click()
+        invocations.report_component.wait_for_visible()
+
+        @retry_assertion_during_transitions
+        def assert_report_rendered():
+            report = invocations.report.wait_for_visible().text
+            assert "Workflow Inputs" in report and "text_input" in report, report
+            assert "split_up" in report, report
+
+        assert_report_rendered()
+        self.screenshot("invocation_report_tab")
+
+    @selenium_test
     @managed_history  # failed job messes with some history wait code we probably shouldn't be using
     def test_invocation_step_jobs_with_failed_jobs(self):
         """Test invocation step jobs view with mixed successful and failed jobs.
