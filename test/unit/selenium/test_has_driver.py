@@ -1619,6 +1619,13 @@ class TestClear:
         element.clear()
         assert element.get_attribute("value") == ""
 
+    def test_clear_of_an_empty_input_presses_no_key(self, has_driver_instance, base_url):
+        # vue-multiselect drops its last selected tag on Delete in an empty search box
+        has_driver_instance.navigate_to(f"{base_url}/keys.html")
+        element = has_driver_instance.find_element_by_id("key-target")
+        element.clear()
+        assert has_driver_instance.find_element_by_id("key-log").text == ""
+
 
 class TestActiveElement:
     """Tests for the active_element() focus accessor."""

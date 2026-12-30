@@ -120,8 +120,12 @@ class PlaywrightElement:
         """
         Clear the text of an input or textarea element.
 
-        Uses Playwright's fill() method with empty string.
+        Uses Playwright's fill() method with empty string, which presses Delete. An input that is
+        already empty is left alone, as Selenium leaves it: widgets such as vue-multiselect act on
+        that key press, dropping the last selected tag.
         """
+        if self._element.evaluate("element => element.value === ''"):
+            return
         self._element.fill("")
 
     def get_attribute(self, name: str) -> str | None:
