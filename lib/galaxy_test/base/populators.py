@@ -1824,6 +1824,17 @@ class BaseDatasetPopulator(BasePopulator):
         update_response = self.galaxy_interactor.put("users/current", properties, json=True)
         return update_response
 
+    def add_favorite(self, object_type: str, object_id: str) -> None:
+        """Add a tool, tag or other object of ``object_type`` to the current user's favorites."""
+        user_id = self._current_user()["id"]
+        response = self._put(f"users/{user_id}/favorites/{object_type}", data={"object_id": object_id}, json=True)
+        api_asserts.assert_status_code_is_ok(response)
+
+    def favorites(self) -> dict[str, Any]:
+        """The current user's favorites: ids by object type, and their ``order``."""
+        # Preferences are stored as strings, this one as JSON.
+        return json.loads(self._current_user()["preferences"].get("favorites", "{}"))
+
     def _current_user(self) -> dict[str, Any]:
         response = self._get("users/current")
         api_asserts.assert_status_code_is_ok(response)
