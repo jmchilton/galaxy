@@ -1,6 +1,9 @@
 """Fill an open tool form by parameter path, under Selenium or Playwright."""
 
-from collections.abc import Callable
+from collections.abc import (
+    Callable,
+    Mapping,
+)
 from functools import cached_property
 from typing import (
     Any,
@@ -22,6 +25,10 @@ if TYPE_CHECKING:
     from .smart_components import SmartTarget
 
 
+DataSelection = int | str | list[int | str]
+"""What to pick for a data parameter: an hid, an option label such as ``"3: reads.fq"``, or a list of either."""
+
+
 def _exception_indicates_parameter_not_shown(e: Exception) -> bool:
     """True if setting a tool form parameter failed because the form doesn't show it (yet), on either backend."""
     return isinstance(e, (NoSuchElementException, SeleniumTimeoutException, AssertionError)) or (
@@ -32,6 +39,11 @@ def _exception_indicates_parameter_not_shown(e: Exception) -> bool:
 def _as_hid(value: int | str) -> int | None:
     """The hid ``value`` gives, as an integer or a digit-only string; None for an option label."""
     return int(value) if isinstance(value, int) or value.isdecimal() else None
+
+
+def _is_option_label(shown: str, label: str) -> bool:
+    """True if ``shown`` is ``label``, alone or with the "(as ...)" Galaxy appends for a conversion or another source."""
+    return shown == label or (shown.startswith(f"{label} (as ") and shown.endswith(")"))
 
 
 def _button_is_pressed(button: WebElementProtocol) -> bool:
@@ -46,7 +58,7 @@ class ToolFormFiller:
         self._navigator = navigator
         self._tool_form = navigator.components.tool_form
 
-    def fill(self, values: dict[str, Any] | None = None, data: dict[str, int | str] | None = None) -> None:
+    def fill(self, values: dict[str, Any] | None = None, data: Mapping[str, DataSelection] | None = None) -> None:
         """See ``NavigatesGalaxy.tool_form_fill``."""
         values = values or {}
         data = data or {}
@@ -81,22 +93,34 @@ class ToolFormFiller:
             self._prepare_parameter(key)
             self._fill_data(key, selection)
 
-    def _fill_data(self, path: str, selection: int | str) -> None:
+    def _fill_data(self, path: str, selection: DataSelection) -> None:
         """Put the data field in the mode ``selection`` needs, then replace what it has selected."""
-        hid = _as_hid(selection)
-        if hid is not None and hid in self._collection_hids:
-            self.enter_collection_mode(path)
-        # Read after the mode switch, which can swap the select for another.
+        if isinstance(selection, list):
+            items = selection
+            self._enter_data_mode(path, self._tool_form.parameter_data_input_multiple)
+        else:
+            items = [selection]
+            hid = _as_hid(selection)
+            if hid is not None and hid in self._collection_hids:
+                self.enter_collection_mode(path)
+        # Read after the mode switch, which swaps the single select for a multiple one or back.
         multiple = not self._tool_form.parameter_form_selection(parameter=path).is_absent
         if multiple:
             self._clear_multiselect_tags(path)
-        self._select_data(path, selection, multiple)
+        elif isinstance(selection, list):
+            raise ValueError(f"{path} takes one dataset or collection, not {selection}")
+        for item in items:
+            self._select_data(path, item, multiple)
 
     def _select_data(self, path: str, value: int | str, multiple: bool) -> None:
         """Pick ``value``, an hid or an option label; a ``multiple`` select keeps what it already has."""
         hid = _as_hid(value)
         if hid is None:
             self._navigator.tool_set_value(path, value, expected_type="data", multiple=multiple)
+            # An unmatched search still picks its first result, so check the label that was picked.
+            selected = self._navigator.tool_form_selected_data(path)
+            label = str(value)
+            assert any(_is_option_label(shown, label) for shown in selected), f"{path} shows {selected}, not {label}"
         else:
             self._select_data_by_hid(path, hid, multiple)
 

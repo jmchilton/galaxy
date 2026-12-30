@@ -32,6 +32,9 @@
           (_, i) => `${62 - i}: newer.txt`,
         );
         names.push("3: older.txt");
+        // Galaxy appends the target type to a dataset it offers through a conversion.
+        names.push("2: converted.fasta (as tabular)");
+        names.push("1: backup.txt.bak");
         list.replaceChildren();
         names.forEach((name) => {
           const li = document.createElement("li");

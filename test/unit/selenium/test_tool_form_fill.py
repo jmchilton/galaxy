@@ -93,3 +93,22 @@ def test_fill_collection_by_hid_uses_collection_mode(fixture_page, monkeypatch):
     page.tool_form_fill(data={"input1": 3})
     assert page.find_element_by_selector("#collection").get_attribute("class") == "g-pressed"
     assert page.components.tool_form.parameter_data_selected(parameter="input1").wait_for_text() == "3: older.txt"
+
+
+def test_fill_refuses_a_list_for_a_field_without_multiple_datasets_mode(fixture_page):
+    page = fixture_page("data_hid.html")
+    with pytest.raises(ValueError, match="input1 takes one dataset"):
+        page.tool_form_fill(data={"input1": [3, 62]})
+
+
+def test_fill_by_label_accepts_the_suffix_galaxy_appends(fixture_page):
+    page = fixture_page("data_hid.html")
+    page.tool_form_fill(data={"input1": "2: converted.fasta"})
+    selected = page.components.tool_form.parameter_data_selected(parameter="input1")
+    assert selected.wait_for_text() == "2: converted.fasta (as tabular)"
+
+
+def test_fill_by_label_refuses_a_dataset_with_a_longer_name(fixture_page):
+    page = fixture_page("data_hid.html")
+    with pytest.raises(AssertionError, match=r"input1 shows \['1: backup.txt.bak'\], not 1: backup.txt"):
+        page.tool_form_fill(data={"input1": "1: backup.txt"})
