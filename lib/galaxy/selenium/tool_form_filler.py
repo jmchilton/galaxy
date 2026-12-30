@@ -85,11 +85,10 @@ class ToolFormFiller:
         multiple = not self._tool_form.parameter_form_selection(parameter=path).is_absent
         if multiple:
             self._clear_multiselect_tags(path)
-        select = self._tool_form.parameter_data_select(parameter=path).wait_for_visible()
-        trigger = select.find_element(By.CSS_SELECTOR, ".multiselect__select")
+        trigger = self._tool_form.parameter_data_select_toggle(parameter=path).wait_for_visible()
         self._navigator.scroll_into_view(trigger)
         trigger.click()
-        search = select.find_element(By.CSS_SELECTOR, "input.multiselect__input")
+        search = self._tool_form.parameter_data_select_search(parameter=path).wait_for_visible()
         search.clear()
         # An all-digit query lets the server find hids outside the first options page.
         search.send_keys(str(hid))

@@ -1099,6 +1099,8 @@ tool_form:
     parameter_data_label: 'div.ui-form-element[id="form-element-${parameter}"] [data-description="form data label"]'
     parameter_data_select: 'div.ui-form-element[id="form-element-${parameter}"] .multiselect'
     parameter_data_select_value: 'div.ui-form-element[id="form-element-${parameter}"] .multiselect__single'
+    parameter_data_select_toggle: 'div.ui-form-element[id="form-element-${parameter}"] .multiselect .multiselect__select'
+    parameter_data_select_search: 'div.ui-form-element[id="form-element-${parameter}"] .multiselect input.multiselect__input'
     parameter_data_option_by_hid:
       type: xpath
       selector: '//div[@id="form-element-${parameter}"]//*[@role="option"]//*[contains(concat(" ", normalize-space(@class), " "), " multiselect__option ")][starts-with(normalize-space(.), "${hid}: ")]'
