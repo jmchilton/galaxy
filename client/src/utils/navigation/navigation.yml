@@ -602,6 +602,8 @@ tool_panel:
     tool_box: '[data-description="panel toolbox"]'
     tool_link: 'a.tool-link[data-tool-id="${tool_id}"][href$$="&version=latest"]'
     outer_tool_link: '.toolTitle a.tool-link[data-tool-id="${tool_id}"][href$$="&version=latest"]'
+    favorited_tool_button: '.tool-favorite-button-hover[data-tool-id="${tool_id}"]'
+    show_favorites: '#toolbox-panel [data-description="show favorites"]'
     data_source_tool_link: 'a.tool-link[data-tool-id="${tool_id}"][href*="tool_runner/data_source_redirect?"]'
     search: '.search-query'
     toolbox: '[data-description="panel toolbox"]'
@@ -1076,6 +1078,7 @@ tool_form:
   selectors:
     tool_version: '[data-description="galaxy tool version"]'
     credentials_manage: '[data-description="manage tool credentials"]'
+    favorite_button: '.tool-card-buttons #favorite-tool'
     options: '.tool-dropdown'
     execute: 'button#execute'
     parameter_div: 'div.ui-form-element[id="form-element-${parameter}"]'
