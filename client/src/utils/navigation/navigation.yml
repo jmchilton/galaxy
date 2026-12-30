@@ -1373,6 +1373,7 @@ upload:
     close_button: '#regular #btn-close'
     composite_close_button: '#composite #btn-close'
     create_button: '#btn-new'
+    creating_what: '[data-creating-what="${what}"]'
     file_dialog: '#btn-remote-files'
     file_dialog_ok: '[data-description="selection dialog ok"]'
     file_source_selector:

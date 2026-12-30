@@ -31,13 +31,3 @@ const emit = defineEmits(["workbookContents", "download"]);
         </BCardGroup>
     </div>
 </template>
-
-<style scoped>
-.generate-workbook .card-deck {
-    row-gap: 1rem;
-}
-
-.generate-workbook .card {
-    flex-basis: 160px;
-}
-</style>

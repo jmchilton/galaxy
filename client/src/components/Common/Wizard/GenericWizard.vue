@@ -268,6 +268,15 @@ const bodyStyle = computed(() => {
         }
     }
 
+    // Cards share a row while each can be this wide, then wrap.
+    .card-deck {
+        row-gap: 1rem;
+
+        > .card {
+            flex: 1 1 110px;
+        }
+    }
+
     .wizard-actions {
         padding: 1rem 1rem 0rem 1rem;
         display: flex;

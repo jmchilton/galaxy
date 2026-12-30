@@ -81,6 +81,27 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
         self._assert_inside(sample_sheet.wizard_steps_row, sample_sheet.wizard_steps)
         self.screenshot("sample_sheet_wizard_between_side_panels")
 
+    @selenium_test
+    @managed_history
+    def test_upload_wizard_cards_narrow_window(self):
+        # The upload wizard has the same kinds of cards, and more of them in a row.
+        self.set_window_size(800, 900)
+        self.get("rules")
+        self.components.tools.activity.wait_for_and_click()
+        self.components._.toolbox_panel.wait_for_absent_or_hidden()
+        sample_sheet = self.components.workflow_run.input.sample_sheet
+
+        self.components.upload.creating_what(what="collections").wait_for_and_click()
+        sample_sheet.wizard_next_button.wait_for_and_click()
+        self._assert_cards_are_readable(sample_sheet.source_cards)
+        self.screenshot("upload_wizard_narrow_source")
+
+        self._choose_source("workbook")
+        # First comes a step for choosing the type of collection.
+        sample_sheet.wizard_next_button.wait_for_and_click()
+        self._assert_cards_are_readable(sample_sheet.workbook_cards)
+        self.screenshot("upload_wizard_narrow_workbook")
+
     def _open_wizard(self) -> None:
         self.workflow_run_open_workflow(WORKFLOW_SAMPLE_SHEET_INPUT)
         workflow_run = self.components.workflow_run
@@ -123,7 +144,7 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
         self._assert_inside_step(target)
         for card in target.all():
             width = self.execute_script("return arguments[0].offsetWidth;", card)
-            assert width >= 160, f"{target.description} is squeezed to {width}px"
+            assert width >= 110, f"{target.description} is squeezed to {width}px"
 
     def _assert_contents_fit(self, target: SmartTarget) -> None:
         target.wait_for_visible()
