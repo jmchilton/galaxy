@@ -5,6 +5,7 @@ import flushPromises from "flush-promises";
 import type { Pinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Toast } from "@/composables/toast";
 import { usePageEditorStore } from "@/stores/pageEditorStore";
 
 import HistoryPageList from "./HistoryPageList.vue";
@@ -310,6 +311,20 @@ describe("HistoryPageView", () => {
 
             expect(store.createPage).toHaveBeenCalledWith({ title: undefined, content: undefined });
             expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/new-page`);
+        });
+
+        it("says so when creating a page fails", async () => {
+            const toast = vi.spyOn(Toast, "error");
+            const store = setupListViewStore();
+            vi.mocked(store.createPage).mockRejectedValue(new Error("no more pages"));
+            const wrapper = mountComponent({ historyId: HISTORY_ID });
+            await flushPromises();
+
+            wrapper.findComponent(HistoryPageList).vm.$emit("create");
+            await flushPromises();
+
+            expect(toast).toHaveBeenCalledWith("no more pages", "Failed to create galaxy notebook");
+            expect(mockPush).not.toHaveBeenCalled();
         });
 
         it("view emit from list navigates to displayOnly URL via pushToFrameOrPage", async () => {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RegisteredUser } from "@/api";
 import { useServerMock } from "@/api/client/__mocks__";
+import { fetchHistoryPages, type HistoryPageSummary } from "@/api/pages";
 import { setSseConnected, setSseHasEverConnected, sseMockFactory } from "@/stores/_testing/sseStoreSupport";
 import { useConfigStore } from "@/stores/configurationStore";
 import { useUserStore } from "@/stores/userStore";
@@ -19,6 +20,19 @@ const sseState = vi.hoisted(() => ({
 }));
 
 vi.mock("@/composables/useNotificationSSE", () => sseMockFactory(sseState));
+
+vi.mock("@/api/pages", async (importOriginal) => ({
+    ...((await importOriginal()) as Record<string, unknown>),
+    fetchHistoryPages: vi.fn(),
+}));
+
+const mockGalaxyInstance = { frame: { active: false } };
+vi.mock("@/app", () => ({ getGalaxyInstance: vi.fn(() => mockGalaxyInstance) }));
+
+const { mockRouter } = vi.hoisted(() => ({
+    mockRouter: { push: vi.fn().mockResolvedValue(undefined) },
+}));
+vi.mock("vue-router/composables", () => ({ useRouter: () => mockRouter }));
 
 // userStore wires its localStorage-backed refs through this composable; the
 // real watcher hits ``window.localStorage`` which jsdom doesn't expose with a
@@ -198,5 +212,43 @@ describe("HistoryCounter — refresh button", () => {
 
         expect(wrapper.emitted("reloadContents")).toBeTruthy();
         expect(wrapper.emitted("reloadContents")?.length).toBe(1);
+    });
+});
+
+describe("HistoryCounter — notebook button", () => {
+    const PAGE = { id: "page-1", title: "NB", update_time: "2024-01-01T00:00:00" } as HistoryPageSummary;
+
+    beforeEach(() => {
+        setActivePinia(createPinia());
+        sseMockFactory(sseState);
+        setEnableSse(false);
+        mockRouter.push.mockClear();
+        mockGalaxyInstance.frame.active = false;
+        vi.mocked(fetchHistoryPages).mockResolvedValue([PAGE]);
+    });
+
+    async function clickNotebookButton() {
+        const wrapper = mountCounter();
+        await flushPromises();
+        wrapper.get("[data-description='history page button']").vm.$emit("click");
+        await flushPromises();
+    }
+
+    it("opens the history's notebook", async () => {
+        await clickNotebookButton();
+
+        expect(mockRouter.push).toHaveBeenCalledTimes(1);
+        expect(mockRouter.push).toHaveBeenCalledWith("/histories/hist-1/pages/page-1");
+    });
+
+    it("opens the notebook in a frame when the window manager is on", async () => {
+        mockGalaxyInstance.frame.active = true;
+        await clickNotebookButton();
+
+        expect(mockRouter.push).toHaveBeenCalledTimes(1);
+        expect(mockRouter.push).toHaveBeenCalledWith(
+            "/histories/hist-1/pages/page-1?displayOnly=true",
+            expect.objectContaining({ title: "Galaxy Notebook: NB" }),
+        );
     });
 });
