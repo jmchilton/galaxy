@@ -5,9 +5,11 @@ import { computed, provide, ref } from "vue";
 import { useRouter } from "vue-router/composables";
 
 import { fetchInvocationReport } from "@/api/invocations";
+import { PAGE_LABELS } from "@/components/Page/constants";
 import { useConfig } from "@/composables/config";
 import { useConfirmDialog } from "@/composables/confirmDialog.js";
 import { useToast } from "@/composables/toast";
+import { pushUnlessMovedOn, trackLocation } from "@/composables/windowAwareNavigation";
 import { usePageEditorStore } from "@/stores/pageEditorStore.js";
 import { errorMessageAsString } from "@/utils/simple-error.js";
 
@@ -33,6 +35,8 @@ const Toast = useToast();
 const router = useRouter();
 
 const pageEditorStore = usePageEditorStore();
+
+const { entityName } = PAGE_LABELS.invocation;
 
 const markdownConfig = ref({});
 const isCreatingReport = ref(false);
@@ -73,10 +77,11 @@ async function onEdit() {
             }
 
             const context = { historyId: props.historyId, invocationId: props.invocationId };
+            const stillHere = trackLocation(router);
             const page = await pageEditorStore.createPage(context);
-            router.push(pageEditUrl(context, page.id));
+            pushUnlessMovedOn(router, pageEditUrl(context, page.id), stillHere, `Your new ${entityName}`);
         } catch (error) {
-            Toast.error(errorMessageAsString(error), "Failed to create a Galaxy Notebook");
+            Toast.error(errorMessageAsString(error), `Failed to create ${entityName}`);
         } finally {
             isCreatingReport.value = false;
         }

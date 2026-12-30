@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RegisteredUser } from "@/api";
 import { useServerMock } from "@/api/client/__mocks__";
 import { fetchHistoryPages, type HistoryPageSummary } from "@/api/pages";
+import { Toast } from "@/composables/toast";
 import { setSseConnected, setSseHasEverConnected, sseMockFactory } from "@/stores/_testing/sseStoreSupport";
 import { useConfigStore } from "@/stores/configurationStore";
 import { useUserStore } from "@/stores/userStore";
@@ -30,7 +31,10 @@ const mockGalaxyInstance = { frame: { active: false } };
 vi.mock("@/app", () => ({ getGalaxyInstance: vi.fn(() => mockGalaxyInstance) }));
 
 const { mockRouter } = vi.hoisted(() => ({
-    mockRouter: { push: vi.fn().mockResolvedValue(undefined) },
+    mockRouter: {
+        push: vi.fn().mockResolvedValue(undefined),
+        currentRoute: { fullPath: "/start" },
+    },
 }));
 vi.mock("vue-router/composables", () => ({ useRouter: () => mockRouter }));
 
@@ -224,6 +228,7 @@ describe("HistoryCounter — notebook button", () => {
         setEnableSse(false);
         mockRouter.push.mockClear();
         mockGalaxyInstance.frame.active = false;
+        mockRouter.currentRoute.fullPath = "/start";
         vi.mocked(fetchHistoryPages).mockResolvedValue([PAGE]);
     });
 
@@ -250,5 +255,49 @@ describe("HistoryCounter — notebook button", () => {
             "/histories/hist-1/pages/page-1?displayOnly=true",
             expect.objectContaining({ title: "Galaxy Notebook: NB" }),
         );
+    });
+
+    it("opens the notebook under its own history when the user switches history meanwhile", async () => {
+        let answer = (_pages: HistoryPageSummary[]) => {};
+        vi.mocked(fetchHistoryPages).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+        const wrapper = mountCounter();
+        await flushPromises();
+        wrapper.get("[data-description='history page button']").vm.$emit("click");
+        await wrapper.setProps({ history: { ...baseHistory, id: "hist-2" } });
+        answer([PAGE]);
+        await flushPromises();
+
+        expect(mockRouter.push).toHaveBeenCalledWith("/histories/hist-1/pages/page-1");
+    });
+
+    describe("when the user has moved on before the notebook was found", () => {
+        beforeEach(() => {
+            vi.mocked(fetchHistoryPages).mockImplementation(async () => {
+                mockRouter.currentRoute.fullPath = "/elsewhere";
+                return [PAGE];
+            });
+        });
+
+        it("offers a link to it", async () => {
+            const toast = vi.spyOn(Toast, "success");
+            await clickNotebookButton();
+
+            expect(mockRouter.push).not.toHaveBeenCalled();
+            expect(toast).toHaveBeenCalledWith(
+                expect.any(String),
+                "Galaxy Notebook: NB is ready",
+                "/histories/hist-1/pages/page-1",
+            );
+        });
+
+        it("still opens a frame, which leaves them where they are", async () => {
+            mockGalaxyInstance.frame.active = true;
+            await clickNotebookButton();
+
+            expect(mockRouter.push).toHaveBeenCalledWith(
+                "/histories/hist-1/pages/page-1?displayOnly=true",
+                expect.objectContaining({ title: "Galaxy Notebook: NB" }),
+            );
+        });
     });
 });

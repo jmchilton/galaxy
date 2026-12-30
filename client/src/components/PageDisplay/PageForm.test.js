@@ -21,10 +21,12 @@ const { server, http } = useServerMock();
 const localVue = getLocalVue();
 
 const mockPush = vi.fn();
+const mockCurrentRoute = { fullPath: "/start" };
 
 vi.mock("vue-router/composables", () => ({
     useRouter: () => ({
         push: (...args) => mockPush(...args),
+        currentRoute: mockCurrentRoute,
     }),
 }));
 
@@ -46,6 +48,7 @@ function mountTarget(props = {}) {
 describe("PageForm.vue - Create mode", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockCurrentRoute.fullPath = "/start";
     });
 
     it("renders loading spinner when fetching report", async () => {
@@ -119,6 +122,28 @@ describe("PageForm.vue - Create mode", () => {
         expect(mockPush).toHaveBeenCalledWith("/pages/editor?id=new-page-123");
     });
 
+    it("offers a link to the new page when the user has moved on before it was created", async () => {
+        server.use(
+            http.post("/api/pages", ({ response }) => {
+                mockCurrentRoute.fullPath = "/elsewhere";
+                return response(200).json({ id: "new-page", history_id: "history-1" });
+            }),
+        );
+        const wrapper = mountTarget({ mode: "create" });
+        await flushPromises();
+        await wrapper.find("#page-title").setValue("My Title");
+        await wrapper.find("#page-slug").setValue("my-title");
+        await wrapper.find("#page-submit").trigger("click");
+        await flushPromises();
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(Toast.success).toHaveBeenCalledTimes(1);
+        expect(Toast.success).toHaveBeenCalledWith(
+            expect.any(String),
+            "Your new Galaxy Notebook is ready",
+            "/histories/history-1/pages/new-page",
+        );
+    });
+
     it("shows API error if creation fails", async () => {
         server.use(http.post("/api/pages", ({ response }) => response(400).json({ err_msg: "Creation failed" })));
         const wrapper = mountTarget({ mode: "create" });
@@ -134,6 +159,7 @@ describe("PageForm.vue - Create mode", () => {
 describe("PageForm.vue - Edit mode", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockCurrentRoute.fullPath = "/start";
     });
 
     it("renders loading spinner and fetches page details", async () => {
@@ -189,6 +215,23 @@ describe("PageForm.vue - Edit mode", () => {
         await wrapper.find("#page-submit").trigger("click");
         await flushPromises();
         expect(mockPush).toHaveBeenCalledWith("/pages/list");
+    });
+
+    it("leaves the user where they are when they have moved on before the update finished", async () => {
+        server.use(
+            http.put("/api/pages/:id", ({ response }) => {
+                mockCurrentRoute.fullPath = "/elsewhere";
+                return response(200).json({});
+            }),
+        );
+        const wrapper = mountTarget({ mode: "edit", id: "456" });
+        await flushPromises();
+        await wrapper.find("#page-title").setValue("Updated Title");
+        await wrapper.find("#page-slug").setValue("updated-title");
+        await wrapper.find("#page-submit").trigger("click");
+        await flushPromises();
+        expect(Toast.success).toHaveBeenCalledWith("Page updated successfully");
+        expect(mockPush).not.toHaveBeenCalled();
     });
 
     it("shows API error if update fails", async () => {

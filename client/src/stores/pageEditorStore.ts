@@ -160,37 +160,32 @@ export const usePageEditorStore = defineStore("pageEditor", () => {
 
     /**
      * Create a page without opening it; the editor loads it from its own URL.
+     * Failures are left to the caller: `error` belongs to the page or list open by then.
      * Without `content`, a page for an invocation starts from that invocation's report.
      */
     async function createPage(
         { historyId, invocationId }: PageContext,
         { title, content }: { title?: string; content?: string } = {},
     ): Promise<HistoryPageDetails> {
-        error.value = null;
-        try {
-            const labels = invocationId ? PAGE_LABELS.invocation : PAGE_LABELS.standalone;
-            const payload: CreateHistoryPagePayload = {
-                title: title || labels.defaultTitle,
-                history_id: historyId,
-                content_format: "markdown",
-            };
-            if (invocationId) {
-                payload.invocation_id = invocationId;
-            }
-            if (content !== undefined) {
-                payload.content = content;
-            } else if (invocationId) {
-                // The server fills in the report's text, but doesn't title the page after it
-                const report = await fetchInvocationReport(invocationId);
-                if (report.title) {
-                    payload.title = `${report.title} ${labels.entityName}`;
-                }
-            }
-            return await createHistoryPage(payload);
-        } catch (e: unknown) {
-            error.value = errorMessageAsString(e) || ERROR_MESSAGES.createPage;
-            throw e;
+        const labels = invocationId ? PAGE_LABELS.invocation : PAGE_LABELS.standalone;
+        const payload: CreateHistoryPagePayload = {
+            title: title || labels.defaultTitle,
+            history_id: historyId,
+            content_format: "markdown",
+        };
+        if (invocationId) {
+            payload.invocation_id = invocationId;
         }
+        if (content !== undefined) {
+            payload.content = content;
+        } else if (invocationId) {
+            // The server fills in the report's text, but doesn't title the page after it
+            const report = await fetchInvocationReport(invocationId);
+            if (report.title) {
+                payload.title = `${report.title} ${labels.entityName}`;
+            }
+        }
+        return createHistoryPage(payload);
     }
 
     async function savePage(editSource?: string) {

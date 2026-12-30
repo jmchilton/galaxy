@@ -406,17 +406,17 @@ describe("usePageEditorStore", () => {
             expect(store.historyId).toBe("open-history");
         });
 
-        it("sets error and rethrows on failure", async () => {
+        it("leaves a failure to the caller, as another page may be open by then", async () => {
             server.use(
                 http.post("/api/pages", ({ response }: any) => {
                     return response("4XX").json({ err_msg: "Cannot create page", err_code: 400 }, { status: 400 });
                 }) as any,
             );
             const store = usePageEditorStore();
+            store.error = "Save failed";
 
             await expect(store.createPage({ historyId: TEST_HISTORY_ID })).rejects.toThrow();
-            expect(store.error).toBeTruthy();
-            expect(store.isLoadingPage).toBe(false);
+            expect(store.error).toBe("Save failed");
         });
 
         describe("for an invocation", () => {

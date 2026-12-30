@@ -8,7 +8,7 @@ import { useRouter } from "vue-router/composables";
 import { PAGE_LABELS } from "@/components/Page/constants";
 import { useConfirmDialog } from "@/composables/confirmDialog.js";
 import { useToast } from "@/composables/toast";
-import { useWindowAwareNavigation } from "@/composables/windowAwareNavigation";
+import { pushUnlessMovedOn, trackLocation, useWindowAwareNavigation } from "@/composables/windowAwareNavigation";
 import { usePageEditorStore } from "@/stores/pageEditorStore";
 import { errorMessageAsString } from "@/utils/simple-error.js";
 
@@ -76,9 +76,10 @@ async function handleCreate() {
         return;
     }
 
+    const stillHere = trackLocation(router);
     try {
         const createdPage = await store.createPage(context.value);
-        handleEdit(createdPage.id);
+        pushUnlessMovedOn(router, pageEditUrl(context.value, createdPage.id), stillHere, `Your new ${entityName}`);
     } catch (error) {
         Toast.error(errorMessageAsString(error), `Failed to create ${entityName.toLowerCase()}`);
     }

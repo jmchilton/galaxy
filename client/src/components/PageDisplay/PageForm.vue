@@ -45,9 +45,10 @@ import { useRouter } from "vue-router/composables";
 
 import { GalaxyApi } from "@/api";
 import { fetchInvocationReport } from "@/api/invocations";
-import { FORM_LABELS } from "@/components/Page/constants";
+import { FORM_LABELS, PAGE_LABELS } from "@/components/Page/constants";
 import pageTemplate from "@/components/PageDisplay/pageTemplate.yml";
 import { useToast } from "@/composables/toast";
+import { pushUnlessMovedOn, trackLocation } from "@/composables/windowAwareNavigation";
 
 import GButton from "@/components/BaseComponents/GButton.vue";
 import FormInput from "@/components/Form/Elements/FormInput.vue";
@@ -124,6 +125,7 @@ async function onSubmit() {
         return;
     }
 
+    const stillHere = trackLocation(router);
     submitting.value = true;
     if (props.mode === "create") {
         const { data, error } = await GalaxyApi().POST("/api/pages", {
@@ -138,12 +140,15 @@ async function onSubmit() {
         });
         if (error) {
             Toast.error(error.err_msg, "Error Creating Page");
-        } else if (data.history_id) {
-            Toast.success("Galaxy Notebook created successfully");
-            router.push(`/histories/${data.history_id}/pages/${data.id}`);
         } else {
-            Toast.success("Report created successfully");
-            router.push(`/pages/editor?id=${data.id}`);
+            const { entityName } = data.history_id ? PAGE_LABELS.history : PAGE_LABELS.standalone;
+            const url = data.history_id
+                ? `/histories/${data.history_id}/pages/${data.id}`
+                : `/pages/editor?id=${data.id}`;
+            if (stillHere()) {
+                Toast.success(`${entityName} created successfully`);
+            }
+            pushUnlessMovedOn(router, url, stillHere, `Your new ${entityName}`);
         }
     } else {
         const { error } = await GalaxyApi().PUT("/api/pages/{id}", {
@@ -158,7 +163,9 @@ async function onSubmit() {
             Toast.error(error.err_msg, "Error Updating Page");
         } else {
             Toast.success("Page updated successfully");
-            router.push("/pages/list");
+            if (stillHere()) {
+                router.push("/pages/list");
+            }
         }
     }
     submitting.value = false;

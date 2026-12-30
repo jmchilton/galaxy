@@ -28,6 +28,8 @@ interface FrameOrPageOptions {
     inlineUrl?: string;
     /** Title shown on the floating frame's tab. Required for the monkeypatch to open a frame. */
     title: string;
+    /** From ``trackLocation``, if this took a request: see ``pushUnlessMovedOn``. A frame opens regardless. */
+    stillHere?: () => boolean;
     /** Forwards ``RouterPushOptions.force`` -- the monkeypatch's ``__vkey__`` trick for re-pushing the same URL. */
     force?: boolean;
 }
@@ -53,10 +55,35 @@ export function pushIgnoringNavCancel(router: VueRouter, location: RawLocation, 
     });
 }
 
+/** Call before a request; tells afterwards whether the user is still at the same URL. */
+export function trackLocation(router: VueRouter): () => boolean {
+    const from = router.currentRoute.fullPath;
+    return () => router.currentRoute.fullPath === from;
+}
+
+/**
+ * Opens what a request has made. A user who has moved on in the meantime isn't pulled away from
+ * where they are now, but gets a toast that links to it.
+ *
+ * @param stillHere From ``trackLocation``, called before the request
+ * @param title What the toast calls the page
+ */
+export function pushUnlessMovedOn(router: VueRouter, url: string, stillHere: () => boolean, title: string): void {
+    if (stillHere()) {
+        pushIgnoringNavCancel(router, url);
+    } else {
+        offerLink(url, title);
+    }
+}
+
+function offerLink(url: string, title: string) {
+    Toast.success("Click here to open it.", `${title} is ready`, url);
+}
+
 export function useWindowAwareNavigation() {
     const router = useRouter();
 
-    function pushToFrameOrPage({ framedUrl, inlineUrl, title, force }: FrameOrPageOptions): void {
+    function pushToFrameOrPage({ framedUrl, inlineUrl, title, stillHere, force }: FrameOrPageOptions): void {
         const Galaxy = getGalaxyInstance();
         if (Galaxy?.frame?.active) {
             const options: RouterPushOptions = { title, preventWindowManager: false };
@@ -64,6 +91,8 @@ export function useWindowAwareNavigation() {
                 options.force = true;
             }
             pushIgnoringNavCancel(router, framedUrl, options);
+        } else if (stillHere && !stillHere()) {
+            offerLink(inlineUrl ?? framedUrl, title);
         } else {
             const target = inlineUrl ?? framedUrl;
             pushIgnoringNavCancel(router, target, force ? { force: true } : undefined);

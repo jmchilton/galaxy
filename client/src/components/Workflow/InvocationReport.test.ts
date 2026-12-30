@@ -29,7 +29,10 @@ vi.mock("@/composables/confirmDialog.js", () => ({
 }));
 
 const { mockRouter } = vi.hoisted(() => ({
-    mockRouter: { push: vi.fn().mockResolvedValue(undefined) },
+    mockRouter: {
+        push: vi.fn().mockResolvedValue(undefined),
+        currentRoute: { fullPath: "/start" },
+    },
 }));
 vi.mock("vue-router/composables", () => ({ useRouter: () => mockRouter }));
 
@@ -51,6 +54,7 @@ describe("InvocationReport", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(createHistoryPage).mockReset();
+        mockRouter.currentRoute.fullPath = "/start";
     });
 
     it("Edit creates a report for the invocation and opens it in the editor", async () => {
@@ -62,6 +66,22 @@ describe("InvocationReport", () => {
         );
         expect(mockRouter.push).toHaveBeenCalledTimes(1);
         expect(mockRouter.push).toHaveBeenCalledWith(
+            "/histories/history-1/pages/new-report?invocation_id=invocation-1",
+        );
+    });
+
+    it("offers a link to the new report when the user has moved on before it was created", async () => {
+        const toast = vi.spyOn(Toast, "success");
+        vi.mocked(createHistoryPage).mockImplementation(async () => {
+            mockRouter.currentRoute.fullPath = "/elsewhere";
+            return CREATED;
+        });
+        await clickEdit();
+
+        expect(mockRouter.push).not.toHaveBeenCalled();
+        expect(toast).toHaveBeenCalledWith(
+            expect.any(String),
+            "Your new Invocation Report is ready",
             "/histories/history-1/pages/new-report?invocation_id=invocation-1",
         );
     });

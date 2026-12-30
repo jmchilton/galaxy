@@ -107,7 +107,6 @@ export const AGENT_LABELS = {
 export const ERROR_MESSAGES = {
     loadList: "Failed to load pages",
     loadPage: "Failed to load page",
-    createPage: "Failed to create page",
     savePage: "Failed to save page",
     deletePage: "Failed to delete page",
     loadRevisions: "Failed to load revisions",

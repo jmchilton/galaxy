@@ -7,10 +7,17 @@ import { useRouter } from "vue-router/composables";
 
 import { PAGE_LABELS } from "@/components/Page/constants";
 import { useConfirmDialog } from "@/composables/confirmDialog.js";
-import { pushIgnoringNavCancel, useWindowAwareNavigation } from "@/composables/windowAwareNavigation";
+import { useToast } from "@/composables/toast";
+import {
+    pushIgnoringNavCancel,
+    pushUnlessMovedOn,
+    trackLocation,
+    useWindowAwareNavigation,
+} from "@/composables/windowAwareNavigation";
 import { useHistoryStore } from "@/stores/historyStore";
 import { type PageEditorMode, usePageEditorStore } from "@/stores/pageEditorStore";
 import { useUserStore } from "@/stores/userStore.js";
+import { errorMessageAsString } from "@/utils/simple-error";
 
 import { pageEditUrl } from "./pageUrls";
 
@@ -32,6 +39,7 @@ const props = defineProps<{
     hideHeader?: boolean;
 }>();
 
+const Toast = useToast();
 const { confirm } = useConfirmDialog();
 const router = useRouter();
 const { pushToFrameOrPage } = useWindowAwareNavigation();
@@ -117,16 +125,15 @@ function handlePreview() {
     saveChangesModal.value?.guardNavigation(() => pushToFrameOrPage({ framedUrl, inlineUrl, title }));
 }
 
-function openEditor(pageId: string) {
-    const url = props.historyId
+function editorUrl(pageId: string) {
+    return props.historyId
         ? pageEditUrl({ historyId: props.historyId, invocationId: props.invocationId }, pageId)
         : `/pages/editor?id=${pageId}`;
-    pushIgnoringNavCancel(router, url);
 }
 
 async function handleEdit() {
     if (isOwnedPage.value) {
-        openEditor(props.pageId);
+        pushIgnoringNavCancel(router, editorUrl(props.pageId));
         return;
     }
 
@@ -149,6 +156,7 @@ async function handleEdit() {
         return;
     }
 
+    const stillHere = trackLocation(router);
     try {
         const copy = await store.createPage(
             { historyId, invocationId: props.invocationId },
@@ -157,9 +165,9 @@ async function handleEdit() {
                 content: store.currentContent,
             },
         );
-        openEditor(copy.id);
-    } catch {
-        // createPage put the reason in store.error, which is shown above the page
+        pushUnlessMovedOn(router, editorUrl(copy.id), stillHere, `Your copy of the ${entity}`);
+    } catch (error) {
+        Toast.error(errorMessageAsString(error), `Failed to copy ${entity}`);
     }
 }
 

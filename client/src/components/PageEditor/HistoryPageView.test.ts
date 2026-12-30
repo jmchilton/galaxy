@@ -46,9 +46,11 @@ vi.mock("@/composables/config", () => ({
 }));
 
 const mockPush = vi.fn().mockResolvedValue(undefined);
+const mockCurrentRoute = { fullPath: "/start" };
 vi.mock("vue-router/composables", () => ({
     useRouter: vi.fn(() => ({
         push: mockPush,
+        currentRoute: mockCurrentRoute,
     })),
     useRoute: vi.fn(() => ({
         params: {},
@@ -120,6 +122,7 @@ describe("HistoryPageView", () => {
         pinia = createTestingPinia({ createSpy: vi.fn });
         vi.clearAllMocks();
         mockPushToFrameOrPage.mockReset();
+        mockCurrentRoute.fullPath = "/start";
     });
 
     afterEach(() => {
@@ -287,6 +290,44 @@ describe("HistoryPageView", () => {
             );
             expect(mockPush).toHaveBeenCalledWith(`/histories/${HISTORY_ID}/pages/copy-1?invocation_id=invocation-1`);
         });
+
+        describe("when the user has moved on before a copy was made", () => {
+            /** Clicks Edit on someone else's page, leaves, and only then lets the request finish. */
+            async function copyAndLeave(finish: () => HistoryPageDetails) {
+                vi.mocked(createHistoryPage).mockImplementation(async () => {
+                    wrapper.destroy();
+                    mockCurrentRoute.fullPath = "/elsewhere";
+                    return finish();
+                });
+                const wrapper = await openPage();
+                await answerPage({ ...STORED_PAGE, username: "someone-else" });
+                await wrapper.find("[data-description='page edit button']").trigger("click");
+                await flushPromises();
+                expect(createHistoryPage).toHaveBeenCalledTimes(1);
+            }
+
+            it("offers a link to the copy", async () => {
+                const toast = vi.spyOn(Toast, "success");
+                await copyAndLeave(() => ({ ...STORED_PAGE, id: "copy-1" }));
+
+                expect(mockPush).not.toHaveBeenCalled();
+                expect(toast).toHaveBeenCalledWith(
+                    expect.any(String),
+                    "Your copy of the Galaxy Notebook is ready",
+                    `/histories/${HISTORY_ID}/pages/copy-1`,
+                );
+            });
+
+            it("reports a failure without marking the page open now", async () => {
+                const toast = vi.spyOn(Toast, "error");
+                await copyAndLeave(() => {
+                    throw new Error("no more pages");
+                });
+
+                expect(toast).toHaveBeenCalledWith("no more pages", "Failed to copy Galaxy Notebook");
+                expect(usePageEditorStore(pinia).error).toBeNull();
+            });
+        });
     });
 
     describe("Navigation/Events", () => {
@@ -333,6 +374,27 @@ describe("HistoryPageView", () => {
 
             expect(toast).toHaveBeenCalledWith("no more pages", "Failed to create galaxy notebook");
             expect(mockPush).not.toHaveBeenCalled();
+        });
+
+        it("offers a link to a new page when the user has moved on before it was created", async () => {
+            const toast = vi.spyOn(Toast, "success");
+            const store = setupListViewStore();
+            vi.mocked(store.createPage).mockImplementation(async () => {
+                mockCurrentRoute.fullPath = "/elsewhere";
+                return { id: "new-page" } as HistoryPageDetails;
+            });
+            const wrapper = mountComponent({ historyId: HISTORY_ID });
+            await flushPromises();
+
+            wrapper.findComponent(HistoryPageList).vm.$emit("create");
+            await flushPromises();
+
+            expect(mockPush).not.toHaveBeenCalled();
+            expect(toast).toHaveBeenCalledWith(
+                expect.any(String),
+                "Your new Galaxy Notebook is ready",
+                `/histories/${HISTORY_ID}/pages/new-page`,
+            );
         });
 
         it("view emit from list navigates to displayOnly URL via pushToFrameOrPage", async () => {

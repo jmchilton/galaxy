@@ -34,6 +34,7 @@ const mockGuardNavigation = vi.fn((navigate: () => void) => navigate());
 vi.mock("vue-router/composables", () => ({
     useRouter: vi.fn(() => ({
         push: mockPush,
+        currentRoute: { fullPath: "/start" },
     })),
     useRoute: vi.fn(() => ({
         params: {},

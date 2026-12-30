@@ -1,13 +1,15 @@
+import { createLocalVue } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import VueRouter from "vue-router";
 
 import { getGalaxyInstance } from "@/app";
 import { Toast } from "@/composables/toast";
 
-import { pushIgnoringNavCancel } from "./windowAwareNavigation";
+import { pushIgnoringNavCancel, pushUnlessMovedOn, trackLocation } from "./windowAwareNavigation";
 
 vi.mock("@/app");
 vi.mock("@/composables/toast", () => ({
-    Toast: { error: vi.fn() },
+    Toast: { error: vi.fn(), success: vi.fn() },
 }));
 
 const mockGetGalaxyInstance = vi.mocked(getGalaxyInstance);
@@ -49,5 +51,39 @@ describe("pushIgnoringNavCancel", () => {
         await new Promise(process.nextTick);
 
         expect(mockToastError).toHaveBeenCalledWith("boom", "Navigation failed");
+    });
+});
+
+describe("pushUnlessMovedOn", () => {
+    createLocalVue().use(VueRouter);
+    let router: VueRouter;
+
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        router = new VueRouter({ mode: "abstract", routes: [{ path: "*" }] });
+        await router.push("/start?tab=1");
+    });
+
+    it("opens the page while the user is still where they asked for it", () => {
+        const stillHere = trackLocation(router);
+
+        pushUnlessMovedOn(router, "/pages/editor?id=1", stillHere, "Your new Report");
+
+        expect(router.currentRoute.fullPath).toBe("/pages/editor?id=1");
+        expect(Toast.success).not.toHaveBeenCalled();
+    });
+
+    it("offers a link once they have moved on", async () => {
+        const stillHere = trackLocation(router);
+        await router.push("/start?tab=2");
+
+        pushUnlessMovedOn(router, "/pages/editor?id=1", stillHere, "Your new Report");
+
+        expect(router.currentRoute.fullPath).toBe("/start?tab=2");
+        expect(Toast.success).toHaveBeenCalledWith(
+            expect.any(String),
+            "Your new Report is ready",
+            "/pages/editor?id=1",
+        );
     });
 });

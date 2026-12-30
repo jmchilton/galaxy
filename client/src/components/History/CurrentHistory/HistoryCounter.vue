@@ -24,7 +24,7 @@ import { useConfig } from "@/composables/config";
 import { useHistoryContentStats } from "@/composables/historyContentStats";
 import { useToast } from "@/composables/toast";
 import { useSSEConnectionStatus } from "@/composables/useNotificationSSE";
-import { useWindowAwareNavigation } from "@/composables/windowAwareNavigation";
+import { trackLocation, useWindowAwareNavigation } from "@/composables/windowAwareNavigation";
 import { usePageEditorStore } from "@/stores/pageEditorStore";
 import { useUserStore } from "@/stores/userStore";
 import localize from "@/utils/localization";
@@ -161,15 +161,19 @@ const isResolvingPage = ref(false);
 async function navigateToCurrentPage() {
     const pageStore = usePageEditorStore();
     const toast = useToast();
+    // The panel stays when the user switches history, so this can change during the request
+    const historyId = props.history.id;
+    const stillHere = trackLocation(router);
     isResolvingPage.value = true;
     try {
-        const page = await pageStore.resolveCurrentPage(props.history.id);
+        const page = await pageStore.resolveCurrentPage(historyId);
         const pageTitle = page.title || PAGE_LABELS.history.entityName;
-        const inlineUrl = `/histories/${props.history.id}/pages/${page.id}`;
+        const inlineUrl = `/histories/${historyId}/pages/${page.id}`;
         pushToFrameOrPage({
             framedUrl: `${inlineUrl}?displayOnly=true`,
             inlineUrl,
             title: `${PAGE_LABELS.history.entityName}: ${pageTitle}`,
+            stillHere,
         });
     } catch (e: any) {
         toast.error(e.message || "Failed to open page");
