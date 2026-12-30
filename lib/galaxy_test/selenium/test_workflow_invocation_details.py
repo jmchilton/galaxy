@@ -10,6 +10,7 @@ from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_KEEP_SUCCESSFUL_DATASETS,
     WORKFLOW_KEEP_SUCCESSFUL_DATASETS_TEST_DATA,
     WORKFLOW_WITH_OUTPUT_COLLECTION,
+    WORKFLOW_WITH_OUTPUTS,
 )
 from .framework import (
     managed_history,
@@ -84,6 +85,32 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
         invocations.step_output_collection_element_identifier(element_identifier="forward").wait_for_and_click()
         datatype = invocations.step_output_collection_element_datatype(order_index="1").wait_for_text()
         assert datatype == "txt"
+
+    @selenium_test
+    def test_report_tab(self):
+        history_id = self.dataset_populator.new_history()
+        run = self.workflow_populator.run_workflow(
+            WORKFLOW_WITH_OUTPUTS, test_data="input1: hello world", history_id=history_id, assert_ok=True, wait=True
+        )
+        invocation = self.workflow_populator.get_invocation(run.invocation_id)
+        (input_dataset,) = invocation["inputs"].values()
+        output_dataset = invocation["outputs"]["wf_output_1"]
+        self.invocation_open_latest()
+        assert run.invocation_id in self.current_url, self.current_url
+        invocations = self.components.invocations
+        invocations.invocation_tab(label="Report").wait_for_and_click()
+        invocations.report.wait_for_visible()
+        # The default report's three sections: this run's labelled input and output, then the workflow's steps.
+        invocations.report_input_dataset(label="input1", id=input_dataset["id"]).wait_for_visible()
+        invocations.report_output_dataset(label="wf_output_1", id=output_dataset["id"]).wait_for_visible()
+
+        @retry_assertion_during_transitions
+        def assert_workflow_lists_step():
+            workflow = invocations.report_workflow.wait_for_visible().text
+            assert "first_cat" in workflow, workflow
+
+        assert_workflow_lists_step()
+        self.screenshot("invocation_report_tab")
 
     @selenium_test
     @managed_history  # failed job messes with some history wait code we probably shouldn't be using

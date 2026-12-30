@@ -1659,6 +1659,9 @@ invocations:
     report: '[data-description="invocation report"]'
     report_table: '[data-description="invocation report"] table'
     report_component: '[data-description="invocation report"] .markdown-component'
+    report_input_dataset: '[data-description="invocation report"] [data-description="input table"] [data-label="${label}"] #dataset-${id}'
+    report_output_dataset: '[data-description="invocation report"] [data-description="output table"] [data-label="${label}"] #dataset-${id}'
+    report_workflow: '[data-description="invocation report"] .workflow-display'
     invocation_details_tab:
       type: xpath
       selector: '//a[text()="${label}"]'
