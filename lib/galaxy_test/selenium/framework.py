@@ -45,6 +45,7 @@ from galaxy.selenium.navigates_galaxy import (
     NavigatesGalaxy,
     retry_during_transitions,
 )
+from galaxy.selenium.smart_components import SmartTarget
 from galaxy.selenium.web_element_protocol import WebElementProtocol
 from galaxy.tool_util.parser.interface import TestCollectionDef
 from galaxy.tool_util.verify import (
@@ -706,6 +707,9 @@ class TestWithSeleniumMixin(GalaxyTestSeleniumContext, UsesApiTestCaseMixin, Use
         assert not save_button.has_class("g-disabled")
         save_button.wait_for_and_click()
         self.sleep_for(self.wait_types.UX_RENDER)
+
+    def has_focus_within(self, target: SmartTarget) -> bool:
+        return self.execute_script("return arguments[0].contains(document.activeElement);", target.wait_for_visible())
 
     @retry_assertion_during_transitions
     def assert_modal_has_text(self, expected_text):
