@@ -806,6 +806,26 @@ class TestLoggedInToolForm(SeleniumTestCase):
         self.screenshot("tool_form_credentials_group_name_error")
 
     @selenium_test
+    def test_favorite_tool_from_tool_form(self):
+        self.home()
+        self.tool_open("cat1")
+        self.tool_form_toggle_favorite()
+        self.screenshot("tool_form_favorite_added")
+        # Search for another tool first, so that the favorites filter visibly swaps what the panel lists.
+        tool_panel = self.components.tool_panel
+        favorite_link = tool_panel.tool_link(tool_id="cat1")
+        other_link = tool_panel.tool_link(tool_id="multi_data_param")
+        self.tool_panel_search("id:multi_data_param")
+        other_link.wait_for_visible()
+        favorite_link.wait_for_absent_or_hidden()
+        self.tool_panel_show_favorites()
+        favorite_link.wait_for_visible()
+        other_link.wait_for_absent_or_hidden()
+        tool_panel.favorite_tool_button_in_state(tool_id="cat1", favorite="true").wait_for_present()
+        self.screenshot("tool_form_favorite_listed_in_panel")
+        assert self.dataset_populator.favorites()["tools"] == ["cat1"]
+
+    @selenium_test
     def test_dataset_state_filtering(self):
         # upload an ok (HID 1) and a discarded (HID 2) dataset and run a tool
         # normally HID 2 would be selected but since it is discarded - it won't
