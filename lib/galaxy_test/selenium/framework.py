@@ -34,12 +34,14 @@ from galaxy.selenium.has_driver_protocol import (
     BackendType,
     HasDriverProtocol,
 )
+from galaxy.selenium.keys import Key
 from galaxy.selenium.navigates_galaxy import (
     exception_seems_to_indicate_transition,
     galaxy_timeout_handler,
     NavigatesGalaxy,
     retry_during_transitions,
 )
+from galaxy.selenium.web_element_protocol import WebElementProtocol
 from galaxy.tool_util.parser.interface import TestCollectionDef
 from galaxy.tool_util.verify import (
     verify,
@@ -681,6 +683,17 @@ class TestWithSeleniumMixin(GalaxyTestSeleniumContext, UsesApiTestCaseMixin, Use
         with self.main_panel():
             self.assert_no_error_message()
         return GALAXY_TEST_SELENIUM_ADMIN_USER_EMAIL
+
+    def tab_to(self, name: str, direction: str = "forward", exact: bool = False) -> WebElementProtocol:
+        """Press Tab until an element with this text or aria-label has focus; part of the label will do unless exact."""
+        modifiers = [Key.SHIFT] if direction == "backwards" else []
+        for _ in range(100):
+            self.press(Key.TAB, modifiers=modifiers)
+            focused = self.active_element()
+            aria_label = focused.get_attribute("aria-label") or ""
+            if name in (aria_label, focused.text.strip()) or (not exact and name in aria_label):
+                return focused
+        raise Exception(f"Could not tab to an element named '{name}'")
 
     @retry_assertion_during_transitions
     def assert_workflow_has_changes_and_save(self):
