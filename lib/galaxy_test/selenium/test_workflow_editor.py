@@ -651,6 +651,15 @@ steps:
         assert "HideDatasetActionout_file1" not in self._saved_steps_by_label()["cat"]["post_job_actions"]
 
     @selenium_test
+    def test_set_parameter_at_runtime(self):
+        self.open_in_workflow_editor(WORKFLOW_CAT_AND_CONSTRUCTS)
+        self.workflow_editor_set_runtime_value("inttest", node="constructs")
+        self.screenshot("workflow_editor_parameter_set_at_runtime")
+        self.save_after_node_form_changes()
+        tool_state = json.loads(self._saved_steps_by_label()["constructs"]["tool_state"])
+        assert tool_state["inttest"] == {"__class__": "RuntimeValue"}, tool_state
+
+    @selenium_test
     def test_non_data_connections(self):
         self.open_in_workflow_editor("""
 class: GalaxyWorkflow
