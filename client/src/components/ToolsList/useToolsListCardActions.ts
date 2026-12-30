@@ -142,5 +142,6 @@ export function useToolsListCardActions(
         toolsListCardPrimaryActions,
         openUploadIfNeeded,
         favoriteToolAction,
+        isFavorite,
     };
 }

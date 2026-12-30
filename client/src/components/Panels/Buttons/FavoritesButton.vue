@@ -72,6 +72,7 @@ function toggleFavorites() {
         transparent
         tooltip
         aria-label="Show favorite tools"
+        data-description="show favorites"
         :disabled="isAnonymous"
         :title="tooltipText"
         @click="toggleFavorites">

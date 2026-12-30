@@ -2956,6 +2956,21 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         """Wait for the open tool form to be for ``version`` of its tool."""
         self.components.tool_form.tool_version_is(version=version).wait_for_visible()
 
+    def tool_form_toggle_favorite(self):
+        """Click the open tool form's Add to / Remove from Favorites star and wait for it to change."""
+        tool_form = self.components.tool_form
+        button = tool_form.favorite_button.wait_for_clickable()
+        was_favorite = button.get_attribute("data-favorite")
+        button.click()
+        # Older servers don't mark the star with its state, so there is nothing to wait for on them.
+        if was_favorite is not None:
+            now_favorite = "false" if was_favorite == "true" else "true"
+            tool_form.favorite_button_in_state(favorite=now_favorite).wait_for_visible()
+
+    def tool_panel_show_favorites(self):
+        """Filter the tool panel to the user's favorite tools."""
+        self.components.tool_panel.show_favorites.wait_for_and_click()
+
     @retry_during_transitions
     def tool_form_selected_data(self, parameter: str) -> list[str]:
         """The labels of the datasets and collections the data parameter shows as selected, in order."""
