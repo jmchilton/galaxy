@@ -1686,7 +1686,6 @@ steps:
         return json.loads(workflow["steps"]["0"]["tool_state"])["collection_type"]
 
     def _download_current_workflow(self):
-        self.sleep_for(self.wait_types.DATABASE_OPERATION)
         workflow_id = self.current_url.split("id=")[1]
         workflow = self.workflow_populator.download_workflow(workflow_id)
         return workflow

@@ -1731,9 +1731,25 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         """Open the run form from the editor's Run activity."""
         return self.components.workflow_editor.tool_bar.run.wait_for_and_click()
 
-    def workflow_editor_click_save(self):
-        self.wait_for_and_click_selector("#workflow-save-button")
-        self.sleep_for(self.wait_types.DATABASE_OPERATION)
+    def workflow_editor_click_save(self) -> None:
+        """Click Save and wait for the save to finish.
+
+        The editor marks the button as loading before the click returns, and until the saved
+        workflow is loaded back.
+        """
+        editor = self.components.workflow_editor
+        editor.save_button.wait_for_and_click()
+        editor.save_button_idle.wait_for_present(wait_type=self.wait_types.DATABASE_OPERATION)
+
+    def assert_workflow_has_changes_and_save(self) -> None:
+        save_button = self.components.workflow_editor.save_button
+        save_button.wait_for_visible()
+        self._wait_on(
+            lambda: not save_button.has_class("g-disabled"),
+            "the workflow editor to have changes to save",
+            wait_type=self.wait_types.UX_TRANSITION,
+        )
+        self.workflow_editor_click_save()
 
     def workflow_editor_search_for_workflow(self, name: str):
         editor = self.components.workflow_editor
@@ -2557,11 +2573,7 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         annotation = annotation or self._get_random_name()
         self.workflow_editor_set_annotation(annotation)
         if save_workflow:
-            save_button = self.components.workflow_editor.save_button
-            save_button.wait_for_visible()
-            assert not save_button.has_class("g-disabled")
-            save_button.wait_for_and_click()
-            self.sleep_for(self.wait_types.UX_RENDER)
+            self.assert_workflow_has_changes_and_save()
         return name
 
     def workflow_editor_set_annotation(self, annotation: str):
