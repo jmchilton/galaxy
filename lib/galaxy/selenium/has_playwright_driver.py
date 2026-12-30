@@ -408,7 +408,7 @@ class HasPlaywrightDriver(TimeoutMessageMixin, WaitMethodsMixin, Generic[WaitTyp
         elements = self.playwright_locator(selector_template).all()
         assert len(elements) > 0, f"No elements found for {selector_template.description}"
         for element in elements:
-            assert not element.is_enabled()
+            assert not element.is_enabled(), f"{selector_template.description} is enabled"
 
     def selector_is_displayed(self, selector: str) -> bool:
         """Check if element is displayed."""

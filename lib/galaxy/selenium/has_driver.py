@@ -239,9 +239,11 @@ class HasDriver(TimeoutMessageMixin, WaitMethodsMixin, Generic[WaitTypeT]):
 
     def assert_disabled(self, selector_template: Target):
         elements = self.find_elements(selector_template)
-        assert len(elements) > 0
+        assert len(elements) > 0, f"No elements found for {selector_template.description}"
         for element in elements:
-            assert not element.is_enabled()
+            # As in Playwright's enabled check, aria-disabled counts: it is all a disabled GButton sets.
+            disabled = not element.is_enabled() or self.driver.execute_script(ARIA_DISABLED_SCRIPT, element)
+            assert disabled, f"{selector_template.description} is enabled"
 
     def selector_is_displayed(self, selector: str):
         element = self.driver.find_element(By.CSS_SELECTOR, selector)
