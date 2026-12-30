@@ -161,24 +161,29 @@ function formatTime(date?: Date) {
                 @sort-changed="onSortChanged">
                 <template v-slot:cell(label)="data">
                     <div style="cursor: pointer">
-                        <pre
-                            v-if="isEncoded"
-                            :title="`label-${data.item.url}`"><code>{{ data.value ? data.value : "-" }}</code></pre>
-                        <span v-else>
-                            <div v-if="data.item.isLeaf">
+                        <button
+                            v-if="!isEncoded && !data.item.isLeaf"
+                            type="button"
+                            class="selection-dialog-name selection-dialog-folder"
+                            :title="`label-${data.item.url}`"
+                            @click.stop="emit('open', data.item)">
+                            <FontAwesomeIcon :icon="folderIcon" />
+                            {{ data.value ? data.value : "-" }}
+                        </button>
+                        <!-- The row handles the click. A selectable row has a checkbox for the keyboard instead. -->
+                        <component
+                            :is="selectable ? 'div' : 'button'"
+                            v-else
+                            :type="selectable ? undefined : 'button'"
+                            class="selection-dialog-name">
+                            <code v-if="isEncoded" :title="`label-${data.item.url}`">{{
+                                data.value ? data.value : "-"
+                            }}</code>
+                            <template v-else>
                                 <i :class="leafIcon" />
                                 <span :title="`label-${data.item.url}`">{{ data.value ? data.value : "-" }}</span>
-                            </div>
-                            <button
-                                v-else
-                                type="button"
-                                class="selection-dialog-folder"
-                                :title="`label-${data.item.url}`"
-                                @click.stop="emit('open', data.item)">
-                                <FontAwesomeIcon :icon="folderIcon" />
-                                {{ data.value ? data.value : "-" }}
-                            </button>
-                        </span>
+                            </template>
+                        </component>
                     </div>
                 </template>
 
@@ -218,12 +223,20 @@ function formatTime(date?: Date) {
 </template>
 
 <style scoped lang="scss">
-.selection-dialog-folder {
+.selection-dialog-name {
     background: transparent;
     border: 0;
     padding: 0;
     min-height: 24px;
     text-align: left;
+    color: inherit;
+
+    code {
+        color: inherit;
+    }
+}
+
+.selection-dialog-folder {
     color: var(--color-blue-700);
 }
 </style>
