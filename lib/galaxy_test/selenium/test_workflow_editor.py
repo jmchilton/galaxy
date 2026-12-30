@@ -1990,15 +1990,6 @@ steps:
         self.workflow_editor_assert_connection_invalid("input1#output", "first_cat#input1")
         self.workflow_editor_assert_connection_invalid("first_cat#out_file1", "second_cat#input1")
 
-    def tab_to(self, aria_label, direction="forward"):
-        modifiers = [Key.SHIFT] if direction == "backwards" else []
-        for _ in range(100):
-            self.press(Key.TAB, modifiers=modifiers)
-            focused = self.active_element()
-            if aria_label in (focused.get_attribute("aria-label") or ""):
-                return focused
-        raise Exception(f"Could not tab to element containing '{aria_label}' in aria-label")
-
     @selenium_test
     def test_aria_connections_menu(self):
         self.open_in_workflow_editor(
