@@ -781,6 +781,23 @@ class TestLoggedInToolForm(SeleniumTestCase):
         assert self.dataset_populator.favorites()["tools"] == ["cat1"]
 
     @selenium_test
+    def test_unfavorite_tool_from_tool_form(self):
+        # Two favorites: with none left the panel lists every tool again.
+        self.dataset_populator.add_favorite("tools", "cat1")
+        self.dataset_populator.add_favorite("tools", "multi_data_param")
+        self.home()
+        self.tool_open("cat1")
+        self.tool_panel_show_favorites()
+        tool_panel = self.components.tool_panel
+        unfavorited_link = tool_panel.tool_link(tool_id="cat1")
+        unfavorited_link.wait_for_visible()
+        self.tool_form_toggle_favorite()
+        unfavorited_link.wait_for_absent_or_hidden()
+        tool_panel.tool_link(tool_id="multi_data_param").wait_for_visible()
+        self.screenshot("tool_form_favorite_removed")
+        assert self.dataset_populator.favorites()["tools"] == ["multi_data_param"]
+
+    @selenium_test
     def test_dataset_state_filtering(self):
         # upload an ok (HID 1) and a discarded (HID 2) dataset and run a tool
         # normally HID 2 would be selected but since it is discarded - it won't
