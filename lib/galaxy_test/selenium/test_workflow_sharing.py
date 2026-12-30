@@ -103,6 +103,20 @@ class TestWorkflowSharing(SeleniumTestCase, UsesWorkflowAssertions):
         assert workflow_id not in self.workflow_populator.index_ids(show_shared=True)
 
     @selenium_test
+    def test_publish_workflow(self):
+        self.register(self._get_random_email())
+        self._import_workflow_open_sharing()
+        self.make_accessible_and_publishable()
+        workflow_id = self.api_get("workflows")[0]["id"]
+        self.dataset_populator.wait_for_published("workflows", workflow_id)
+        self.wait_for_overlays_cleared()
+        self.screenshot("workflow_sharing_published")
+        self.navigate_to_published_workflows()
+        # A card names its owner only under Public workflows, so this is not the card from My workflows.
+        self.components.workflows.published_owner_badge(id=workflow_id).wait_for_visible()
+        self.screenshot("workflow_list_published_tab")
+
+    @selenium_test
     def test_sharing_with_invalid_user(self):
         user1_email = self._get_random_email()
         self.register(user1_email)
