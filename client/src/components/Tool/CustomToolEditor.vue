@@ -20,7 +20,9 @@ import {
     type UnprivilegedToolResponse,
 } from "@/api";
 import { useConfig } from "@/composables/config";
+import { useEventStore } from "@/stores/eventStore";
 import { useUnprivilegedToolStore } from "@/stores/unprivilegedToolStore";
+import localize from "@/utils/localization";
 
 import { linkedAuthoringHelpSection } from "./authoringHelp";
 import { CLEAR_TOOL_YAML, NEW_TOOL_YAML } from "./customToolEditorDefaults";
@@ -54,6 +56,9 @@ const { unload, monacoRef } = useMonaco();
 const unprivilegedToolStore = useUnprivilegedToolStore();
 const router = useRouter();
 const { config, isConfigLoaded } = useConfig();
+const { isMac } = useEventStore();
+// Monaco's own shortcut. It stays switched until pressed again, even after leaving the page.
+const keysHint = localize(`${isMac ? "Ctrl+Shift+M" : "Ctrl+M"} switches Tab between indenting and leaving the editor`);
 const showGenerateViaAI = computed(() => isConfigLoaded.value && Boolean(config.value?.llm_api_configured));
 
 const disposeConfig = ref<() => void>();
@@ -300,7 +305,9 @@ async function generateViaLLM() {
                     v-model="yamlRepresentation"
                     language="yaml-with-js"
                     default-path="tool.yml"
+                    class="tool-source"
                     :options="{
+                        ariaLabel: `Tool definition. ${keysHint}`,
                         quickSuggestions: {
                             other: true,
                             comments: false,
@@ -308,6 +315,7 @@ async function generateViaLLM() {
                         },
                     }">
                 </VueMonacoEditor>
+                <small aria-hidden="true" data-description="custom tool editor keys">{{ keysHint }}</small>
             </template>
             <template v-slot:documentation>
                 <AuthoringHelpPanel ref="authoringHelpPanel" class="p-3" />
@@ -317,6 +325,11 @@ async function generateViaLLM() {
 </template>
 
 <style scoped>
+/* Shrinks to leave room for the keys below it. */
+.tool-source {
+    min-height: 0;
+}
+
 .custom-tool-editor {
     display: flex;
     flex-direction: column;

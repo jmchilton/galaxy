@@ -98,7 +98,9 @@ watch(
 }
 
 .custom-tool-editor-pane {
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-height: 0;
     min-width: 0;
 }

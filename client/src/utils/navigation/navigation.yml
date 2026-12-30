@@ -1542,6 +1542,9 @@ custom_tools:
       type: data-description
     editor: '.custom-tool-editor .monaco-editor'
     editor_content: '.custom-tool-editor .view-lines'
+    editor_keys_hint:
+      selector: 'custom tool editor keys'
+      type: data-description
     tool_link: "#g-card-custom-tool-${tool_uuid}"
     documentation_button:
       selector: 'toggle tool documentation'

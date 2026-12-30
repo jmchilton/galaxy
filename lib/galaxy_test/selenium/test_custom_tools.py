@@ -40,6 +40,27 @@ class TestCustomTools(SeleniumTestCase, UsesUploadActivity):
             self.history_panel_wait_for_hid_ok(3)
 
     @selenium_test
+    def test_editor_can_be_left_with_keyboard(self):
+        """Tab indents until the keys shown under the editor make it move the focus."""
+        with self.dataset_populator.user_tool_execute_permissions():
+            self.home()
+            self.open_tool_editor()
+            custom_tools = self.components.custom_tools
+            custom_tools.editor_content.wait_for_and_click()
+            self.press(Key.TAB)
+            assert self.has_focus_within(custom_tools.editor)
+
+            on_mac = self.platform_modifier_key() == Key.META
+            shortcut = "Ctrl+Shift+M" if on_mac else "Ctrl+M"
+            keys_hint = custom_tools.editor_keys_hint.wait_for_text()
+            assert keys_hint.startswith(f"{shortcut} switches Tab")
+            assert keys_hint in (self.active_element().get_attribute("aria-label") or "")
+            self.screenshot("custom_tool_editor_keys_hint")
+            self.press("m", modifiers=[Key.CONTROL, Key.SHIFT] if on_mac else [Key.CONTROL])
+            self.press(Key.TAB)
+            assert not self.has_focus_within(custom_tools.editor)
+
+    @selenium_test
     def test_authoring_documentation_interactions(self):
         if self.backend_type == "playwright":
             self.page.set_viewport_size({"width": 1600, "height": 1000})
