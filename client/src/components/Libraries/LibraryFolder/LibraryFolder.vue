@@ -643,13 +643,11 @@ export default {
                     (response) => {
                         element.deleted = response.deleted;
                         this.refreshTable();
-                        Toast.success("Dataset undeleted. Click here to see it.", "", {
-                            onclick: function () {
-                                window.location = `${getAppRoot()}libraries/folders/${parent_folder}/dataset/${
-                                    element.id
-                                }`;
-                            },
-                        });
+                        Toast.success(
+                            "Dataset undeleted. Click here to see it.",
+                            undefined,
+                            `/libraries/folders/${parent_folder}/dataset/${element.id}`,
+                        );
                     },
                     onError,
                 );

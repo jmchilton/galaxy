@@ -16,22 +16,24 @@ export const setToastComponentRef = (newRef: typeof toastRef) => {
 /**
  * Direct export to simplify usage in Options Api component.
  * Use 'useToast' for the Composition Api instead.
+ *
+ * With `to`, a path inside Galaxy, clicking the toast goes there without reloading the app.
  */
 export const Toast = {
-    success(message: string, title = "Success", href = "") {
-        toastRef.value?.showToast(message, title, "success", href);
+    success(message: string, title = "Success", to = "") {
+        toastRef.value?.showToast(message, title, "success", to);
     },
 
-    info(message: string, title = "Info", href = "") {
-        toastRef.value?.showToast(message, title, "info", href);
+    info(message: string, title = "Info", to = "") {
+        toastRef.value?.showToast(message, title, "info", to);
     },
 
-    warning(message: string, title = "Warning", href = "") {
-        toastRef.value?.showToast(message, title, "warning", href);
+    warning(message: string, title = "Warning", to = "") {
+        toastRef.value?.showToast(message, title, "warning", to);
     },
 
-    error(message: string, title = "Error", href = "") {
-        toastRef.value?.showToast(message, title, "danger", href);
+    error(message: string, title = "Error", to = "") {
+        toastRef.value?.showToast(message, title, "danger", to);
     },
 };
 
