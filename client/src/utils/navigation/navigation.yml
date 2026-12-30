@@ -1093,6 +1093,7 @@ credentials:
 tool_form:
   selectors:
     tool_version: '[data-description="galaxy tool version"]'
+    tool_version_is: '[data-description="galaxy tool version"][data-version="${version}"]'
     credentials_manage: '[data-description="manage tool credentials"]'
     options: '.tool-dropdown'
     execute: 'button#execute'
@@ -1172,6 +1173,10 @@ tool_form:
     drilldown_option: '.drilldown-option'
     drilldown_expand: '.fa-caret-down'
     tool_version_button: ".tool-versions"
+    # The item's text matches servers without the data-version.
+    tool_version_option:
+      type: xpath
+      selector: '//a[(@data-description="tool version option" and @data-version="${version}") or (not(@data-description) and contains(concat(" ", normalize-space(@class), " "), " dropdown-item ") and normalize-space(.)="Switch to ${version}")]'
     outputs_heading: '[data-description="tool form outputs"] h3'
     output_row: '.tool-form-output[data-output-name="${output}"]'
     output_rename: 'input#tool-form-output-${output}-rename'

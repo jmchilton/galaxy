@@ -34,6 +34,8 @@ const availableVersions = computed(() => [...props.versions].reverse());
             v-for="v of availableVersions"
             :key="v"
             :active="v === props.version"
+            data-description="tool version option"
+            :data-version="v"
             @click="() => emit('onChangeVersion', v)">
             <span v-if="v !== props.version">
                 <FontAwesomeIcon :icon="faCube" /> <span v-localize>Switch to</span> {{ v }}

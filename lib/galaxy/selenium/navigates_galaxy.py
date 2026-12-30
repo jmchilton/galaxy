@@ -2945,6 +2945,17 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         """Set the open tool form's "Attempt to re-use jobs with identical parameters?" switch."""
         self.tool_form_set_switch("use_cached_job", value)
 
+    def tool_form_select_version(self, version: str):
+        """Switch the open tool form to ``version`` from its versions menu and wait for the form to reload."""
+        tool_form = self.components.tool_form
+        tool_form.tool_version_button.wait_for_and_click()
+        tool_form.tool_version_option(version=version).wait_for_and_click()
+        self.tool_form_wait_for_version(version)
+
+    def tool_form_wait_for_version(self, version: str):
+        """Wait for the open tool form to be for ``version`` of its tool."""
+        self.components.tool_form.tool_version_is(version=version).wait_for_visible()
+
     @retry_during_transitions
     def tool_form_selected_data(self, parameter: str) -> list[str]:
         """The labels of the datasets and collections the data parameter shows as selected, in order."""
