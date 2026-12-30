@@ -343,6 +343,11 @@ class TestVisibilityAndPresence:
         target = SimpleTarget(element_locator=(By.ID, "disabled-button"), description="disabled button")
         has_driver_instance.assert_disabled(target)
 
+    def test_assert_disabled_by_aria_disabled(self, has_driver_instance, base_url):
+        has_driver_instance.navigate_to(f"{base_url}/basic.html")
+        target = SimpleTarget(element_locator=(By.ID, "aria-disabled-button"), description="aria-disabled button")
+        has_driver_instance.assert_disabled(target)
+
     def test_assert_disabled_fails_when_enabled(self, has_driver_instance, base_url):
         has_driver_instance.navigate_to(f"{base_url}/basic.html")
         target = SimpleTarget(element_locator=(By.ID, "clickable-button"), description="enabled button")
