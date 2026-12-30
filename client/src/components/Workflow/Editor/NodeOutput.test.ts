@@ -126,5 +126,9 @@ describe("NodeOutput", () => {
             await entry.trigger("keydown", { key, repeat: true });
             expect(connectionStore.connections).toHaveLength(1);
         });
+
+        it("isn't offered in a read-only graph", () => {
+            expect(mountOutput(true).find(".connection-menu-button").exists()).toBe(false);
+        });
     });
 });

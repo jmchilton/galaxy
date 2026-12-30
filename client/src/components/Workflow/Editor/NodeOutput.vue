@@ -435,6 +435,7 @@ const removeTagsAction = computed(() => {
             @stop="onStopDragging"
             @move="onMove">
             <button
+                v-if="!readonly"
                 class="connection-menu-button"
                 :aria-label="`Connect output ${output.name} to input. Press space to see a list of available inputs`"
                 @click="toggleChildComponent"></button>
