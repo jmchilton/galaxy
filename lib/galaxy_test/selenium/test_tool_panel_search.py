@@ -10,12 +10,8 @@ from .framework import (
 
 class TestToolPanelSearchPlaywright(SeleniumTestCase):
     def _favorite_top_level_order(self):
-        items = self.page.locator('[data-description="favorites-top-level-list"] > .favorite-top-level-item')
-        order = []
-        for index in range(items.count()):
-            item = items.nth(index)
-            order.append((item.get_attribute("data-favorite-type"), item.get_attribute("data-favorite-id")))
-        return order
+        items = self.components.tool_panel.favorite_items.all()
+        return [(item.get_attribute("data-favorite-type"), item.get_attribute("data-favorite-id")) for item in items]
 
     def _favorite_order_from_api(self, interactor, user_id):
         user_response = interactor.get(f"users/{user_id}")
@@ -26,10 +22,9 @@ class TestToolPanelSearchPlaywright(SeleniumTestCase):
         return favorites["order"]
 
     def _drag_favorite_item_above(self, source_type, target_type):
-        source_handle = self.page.locator(
-            f'[data-favorite-type="{source_type}"] [data-description="favorite-top-level-drag-target"]'
-        )
-        target_item = self.page.locator(f'[data-favorite-type="{target_type}"]')
+        tool_panel = self.components.tool_panel
+        source_handle = self.page.locator(tool_panel.favorite_item_drag_handle(object_type=source_type).selector)
+        target_item = self.page.locator(tool_panel.favorite_item_of_type(object_type=target_type).selector)
         self.playwright_drag_item_above(source_handle, target_item)
 
     @playwright_only("Validates tool panel search behavior with Playwright backend.")
@@ -123,9 +118,9 @@ class TestToolPanelSearchPlaywright(SeleniumTestCase):
 
         tool_panel = self.components.tool_panel
         tool_panel.toolbox.wait_for_visible()
-        self.wait_for_selector('[data-description="favorites-top-level-list"]')
-        self.wait_for_selector('[data-favorite-type="tools"][data-favorite-id="cat1"]')
-        self.wait_for_selector('[data-favorite-type="tags"][data-favorite-id="Text Manipulation"]')
+        tool_panel.favorites_list.wait_for_present()
+        tool_panel.favorite_item(object_type="tools", object_id="cat1").wait_for_present()
+        tool_panel.favorite_item(object_type="tags", object_id="Text Manipulation").wait_for_present()
 
         assert self._favorite_top_level_order()[:2] == [
             ("tools", "cat1"),
