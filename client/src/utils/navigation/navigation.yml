@@ -911,6 +911,15 @@ pages:
         type: data-description
         selector: 'revision no changes'
 
+markdown_cell_editor:
+  selectors:
+    # BootstrapVue button-style radios hide their <input>; click the visible label.
+    editor_mode_button:
+      type: xpath
+      selector: '//*[@data-description="markdown editor mode"]//label[.//input[@value="editor"]]'
+    code: '[data-description="markdown cell code"]'
+    code_keys_hint: '[data-description="markdown cell code keys"]'
+
 login:
   selectors:
     form: 'form#login'

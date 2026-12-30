@@ -1,3 +1,4 @@
+from galaxy.selenium.keys import Key
 from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_WITH_BAD_COLUMN_PARAMETER,
     WORKFLOW_WITH_OLD_TOOL_VERSION,
@@ -110,6 +111,55 @@ class TestPages(SeleniumTestCase, UsesUploadActivity):
 
         assert "Full Round Trip" in editor.wait_for_value()
         self.screenshot("standalone_page_round_trip")
+
+    @selenium_test
+    def test_cell_code_can_be_edited_and_left_with_keyboard(self):
+        """Tab reaches a cell's code, Enter starts editing it, and Escape then Tab leaves it."""
+        slug = self._get_random_name(prefix="cellkeys")
+        page = self.dataset_populator.new_page(slug=slug, content_format="markdown", content="# Starter")
+        self.navigate_to_page_editor(page["id"])
+        cell_editor = self.components.markdown_cell_editor
+        cell_editor.editor_mode_button.wait_for_and_click()
+        self.press(Key.ENTER, element=self.tab_to("Edit Cell"))
+        cell_editor.code.wait_for_visible()
+
+        self.tab_to("Editor content")
+        self._wait_for_cell_code_keys_hint("Press Enter to edit")
+        self.screenshot("pages_cell_code_focused")
+        self.press(Key.ENTER)
+        self._wait_for_cell_code_keys_hint("Press Esc, then Tab to leave")
+        self.screenshot("pages_cell_code_editing")
+        self.press("X", Key.TAB)
+        assert self._cell_code_has_focus()
+        self.components.pages.history.unsaved_indicator.wait_for_visible()
+
+        self.press(Key.ESCAPE)
+        assert "Editor content" in (self.active_element().get_attribute("aria-label") or "")
+        self.press(Key.TAB)
+        assert not self._cell_code_has_focus()
+        self._wait_for_cell_code_keys_hint("")
+
+        # Backwards, the line numbers are a stop of their own, where the keys don't apply.
+        self.tab_to("Editor content", direction="backwards")
+        self._wait_for_cell_code_keys_hint("Press Enter to edit")
+        self.press(Key.TAB, modifiers=[Key.SHIFT])
+        assert self._cell_code_has_focus()
+        self._wait_for_cell_code_keys_hint("")
+        self.press(Key.TAB, modifiers=[Key.SHIFT])
+        assert not self._cell_code_has_focus()
+
+    def _cell_code_has_focus(self) -> bool:
+        code = self.components.markdown_cell_editor.code.wait_for_visible()
+        return self.execute_script("return arguments[0].contains(document.activeElement);", code)
+
+    def _wait_for_cell_code_keys_hint(self, expected: str) -> None:
+        # The hint's line stays visible when it has no text, so wait on the text.
+        hint = self.components.markdown_cell_editor.code_keys_hint
+        self._wait_on(
+            lambda: hint.wait_for_text() == expected,
+            f"cell code keys hint to be [{expected}]",
+            wait_type=self.wait_types.UX_TRANSITION,
+        )
 
     @selenium_test
     @managed_history

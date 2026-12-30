@@ -16,6 +16,7 @@
                             buttons
                             size="sm"
                             title="Editor"
+                            data-description="markdown editor mode"
                             :options="editorOptions" />
                         <slot name="buttons" />
                         <GButton v-g-tooltip.hover.bottom title="Help" transparent icon-only @click="onHelp">
