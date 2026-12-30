@@ -165,6 +165,15 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
         self.screenshot("tool_form_fill_maps_over_collection")
 
     @selenium_test
+    def test_favorite_button_needs_login(self):
+        self.home()
+        self.tool_open("cat1")
+        self.components.tool_form.options.wait_for_visible()
+        self.components.tool_form.favorite_button.assert_absent()
+        self.components.tool_panel.show_favorites.assert_disabled()
+        self.screenshot("tool_form_anonymous_without_favorite_button")
+
+    @selenium_test
     def test_tool_form_parameters_match_form(self):
         self.home()
         self.tool_open("gx_conditional_select")
