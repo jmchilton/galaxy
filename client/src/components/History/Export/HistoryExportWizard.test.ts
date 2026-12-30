@@ -250,6 +250,22 @@ describe("HistoryExportWizard.vue", () => {
                 expect(zenodoCard.text()).toContain("My Zenodo");
             }
         });
+
+        it("fills the header of the chosen destination only", async () => {
+            server.use(
+                http.get("/api/remote_files/plugins", ({ response }) => {
+                    return response(200).json(REMOTE_FILES_API_RESPONSE);
+                }),
+            );
+            const wrapper = await mountHistoryExportWizard();
+            await wrapper.get(selectors.nextButton).trigger("click");
+            const filledHeaders = () =>
+                wrapper.findAll(`${selectors.destinationCard} .card-header.bg-primary`).map((header) => header.text());
+
+            expect(filledHeaders()).toEqual(["Temporary Direct Download"]);
+            await wrapper.get('[data-history-export-destination="remote-source"]').trigger("click");
+            expect(filledHeaders()).toEqual(["Repository"]);
+        });
     });
 
     describe("Remote Source Setup", () => {

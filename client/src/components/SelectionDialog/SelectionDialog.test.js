@@ -179,6 +179,16 @@ describe("SelectionDialog.vue", () => {
         expect(emittedArg(wrapper, "onClick").id).toBe("1");
     });
 
+    it("leaves picking to the checkbox when rows have one", async () => {
+        await wrapper.setProps({
+            optionsShow: true,
+            selectable: true,
+            items: [{ id: "1", label: "file1", isLeaf: true }],
+        });
+        expect(wrapper.find("tbody input[type='checkbox']").exists()).toBe(true);
+        expect(wrapper.find("tbody button").exists()).toBe(false);
+    });
+
     it("emits onClick exactly once when a selectable row is clicked", async () => {
         await wrapper.setProps({
             optionsShow: true,
