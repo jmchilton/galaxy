@@ -14,7 +14,7 @@
                 tabindex="0"
                 :active="activeElement === index"
                 @click="toggleConnection(input)"
-                @keyup.enter="toggleConnection(input)"
+                @keydown.enter.space.prevent="onActivationKey($event, input)"
                 @focus="activeElement = index">
                 {{ input.connected ? "Disconnect from" : "Connect to" }} {{ input.inputLabel }}
             </BListGroupItem>
@@ -123,6 +123,13 @@ const allElements = computed(() => {
     });
     return allElements;
 });
+
+/** Skips the repeats of a held key, which may be the one that opened the menu. */
+function onActivationKey(event: KeyboardEvent, inputObject: InputObject) {
+    if (!event.repeat) {
+        toggleConnection(inputObject);
+    }
+}
 
 function toggleConnection(inputObject: InputObject) {
     if (inputObject.connected) {

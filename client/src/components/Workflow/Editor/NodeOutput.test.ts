@@ -1,5 +1,5 @@
 import { getLocalVue } from "@tests/vitest/helpers";
-import { shallowMount } from "@vue/test-utils";
+import { mount, shallowMount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
@@ -105,5 +105,26 @@ describe("NodeOutput", () => {
         inputTerminal.disconnect(outputTerminal);
         await nextTick();
         expect(wrapper.find(".mapped-over").exists()).toBe(false);
+    });
+
+    describe("connection menu", () => {
+        function mountOutput(readonly: boolean) {
+            return mount(NodeOutput as any, {
+                props: { ...propsForStep(stepForLabel("list input", stepStore.steps)), readonly },
+                global: { ...localVue, provide: { transform, workflowId: "mock-workflow" } },
+                pinia,
+            });
+        }
+
+        it.each(["Enter", " "])("ignores the repeats of a held %j", async (key) => {
+            const wrapper = mountOutput(false);
+            await wrapper.get(".connection-menu-button").trigger("click");
+            const entry = wrapper.get("[role='menuitem']");
+            await entry.trigger("keydown", { key, repeat: true });
+            expect(connectionStore.connections).toHaveLength(0);
+            await entry.trigger("keydown", { key });
+            await entry.trigger("keydown", { key, repeat: true });
+            expect(connectionStore.connections).toHaveLength(1);
+        });
     });
 });
