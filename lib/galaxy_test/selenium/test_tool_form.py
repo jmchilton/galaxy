@@ -761,6 +761,16 @@ class TestLoggedInToolForm(SeleniumTestCase):
         self.screenshot("tool_form_credentials_group_name_error")
 
     @selenium_test
+    def test_favorite_tool_from_tool_form(self):
+        self.home()
+        self.tool_open("cat1")
+        self.tool_form_toggle_favorite()
+        self.tool_panel_show_favorites()
+        tool_panel = self.components.tool_panel
+        tool_panel.tool_link(tool_id="cat1").wait_for_visible()
+        tool_panel.favorited_tool_button(tool_id="cat1").wait_for_present()
+
+    @selenium_test
     def test_dataset_state_filtering(self):
         # upload an ok (HID 1) and a discarded (HID 2) dataset and run a tool
         # normally HID 2 would be selected but since it is discarded - it won't
