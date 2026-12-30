@@ -2638,11 +2638,7 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
 
     def tool_open(self, tool_id, outer=False):
         self.open_toolbox()
-
-        self.components.tools.clear_search.wait_for_and_click()
-        self.sleep_for(self.wait_types.UX_RENDER)
-
-        self.components.tools.search.wait_for_and_send_keys(f"id:{tool_id}")
+        self.tool_panel_search(f"id:{tool_id}")
 
         if outer:
             tool_link = self.components.tool_panel.outer_tool_link(tool_id=tool_id)
@@ -2651,6 +2647,14 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         tool_element = tool_link.wait_for_present()
         self.scroll_into_view(tool_element)
         tool_link.wait_for_and_click()
+
+    def tool_panel_search(self, query: str) -> None:
+        """Replace the open tool panel's search with ``query``."""
+        self.components.tools.clear_search.wait_for_and_click()
+        # The input is empty at once, but nothing in the page marks the cleared search as applied.
+        self.sleep_for(self.wait_types.UX_RENDER)
+
+        self.components.tools.search.wait_for_and_send_keys(query)
 
     def datasource_tool_open(self, tool_id):
         tool_link = self.components.tool_panel.data_source_tool_link(tool_id=tool_id)
