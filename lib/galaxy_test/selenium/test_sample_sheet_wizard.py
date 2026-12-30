@@ -46,7 +46,7 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
         self._open_wizard()
         sample_sheet = self.components.workflow_run.input.sample_sheet
 
-        self._assert_inside_step(sample_sheet.wizard_steps)
+        self._assert_inside(sample_sheet.wizard_steps_row, sample_sheet.wizard_steps)
         self._assert_cards_are_readable(sample_sheet.source_cards)
         self.screenshot("sample_sheet_wizard_narrow_source")
 
@@ -69,6 +69,18 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
         self._assert_contents_fit(sample_sheet.sheet_options)
         self.screenshot("sample_sheet_wizard_narrow_options")
 
+    @selenium_test
+    @managed_history
+    def test_steps_fit_between_side_panels(self):
+        # With both side panels open a single numbered step is wider than the wizard.
+        self.set_window_size(1010, 900)
+        self._open_wizard()
+        self.open_toolbox()
+        self.components._.toolbox_panel.wait_for_visible()
+        sample_sheet = self.components.workflow_run.input.sample_sheet
+        self._assert_inside(sample_sheet.wizard_steps_row, sample_sheet.wizard_steps)
+        self.screenshot("sample_sheet_wizard_between_side_panels")
+
     def _open_wizard(self) -> None:
         self.workflow_run_open_workflow(WORKFLOW_SAMPLE_SHEET_INPUT)
         workflow_run = self.components.workflow_run
@@ -90,19 +102,22 @@ class TestSampleSheetWizard(SeleniumTestCase, RunsWorkflows):
         sample_sheet.grid_cell(row_index=1, column_name="list_identifiers").wait_for_visible()
 
     def _assert_inside_step(self, target: SmartTarget) -> None:
-        step = self.components.workflow_run.input.sample_sheet.wizard_step_content.wait_for_visible()
+        self._assert_inside(self.components.workflow_run.input.sample_sheet.wizard_step_content, target)
+
+    def _assert_inside(self, container: SmartTarget, target: SmartTarget) -> None:
+        container_element = container.wait_for_visible()
         target.wait_for_visible()
         sticking_out = self.execute_script(
             """
-            const [step, ...elements] = Array.from(arguments, (element) => element.getBoundingClientRect());
+            const [container, ...elements] = Array.from(arguments, (element) => element.getBoundingClientRect());
             return elements
-                .filter(({ left, right }) => left < step.left || right > step.right)
-                .map(({ left, right }) => `${left} to ${right}, step ${step.left} to ${step.right}`);
+                .filter(({ left, right }) => left < container.left || right > container.right)
+                .map(({ left, right }) => `${left} to ${right}, container ${container.left} to ${container.right}`);
             """,
-            step,
+            container_element,
             *target.all(),
         )
-        assert not sticking_out, f"{target.description} sticks out of its wizard step: {sticking_out}"
+        assert not sticking_out, f"{target.description} sticks out of {container.description}: {sticking_out}"
 
     def _assert_cards_are_readable(self, target: SmartTarget) -> None:
         self._assert_inside_step(target)

@@ -198,7 +198,7 @@ const bodyStyle = computed(() => {
         padding: 0;
         margin: 0;
         display: grid;
-        grid-template-columns: 50px max-content auto;
+        grid-template-columns: 50px minmax(min-content, max-content) auto;
         grid-template-rows: auto;
         grid-template-areas: "number label line";
         justify-items: center;
@@ -228,7 +228,6 @@ const bodyStyle = computed(() => {
             align-self: center;
             grid-area: label;
             text-align: center;
-            text-wrap: nowrap;
         }
 
         .step-line {
@@ -247,7 +246,7 @@ const bodyStyle = computed(() => {
         }
 
         &:last-child {
-            flex: 0 0 auto;
+            flex: 0 1 auto;
         }
     }
 
