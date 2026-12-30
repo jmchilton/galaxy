@@ -182,6 +182,22 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
         assert len(self.dataset_populator.history_jobs_for_tool(history_id, "cat1")) == 2
 
     @selenium_test
+    def test_tool_form_fill_multiple_data_parameter_runs_one_job(self):
+        history_id = self.current_history_id()
+        first = self.dataset_populator.new_dataset(history_id, content="first\n", wait=True)
+        second = self.dataset_populator.new_dataset(history_id, content="second\n", wait=True)
+        third = self.dataset_populator.new_dataset(history_id, content="third\n", wait=True)
+        self.home()
+        self.tool_open("multi_data_param")
+        self.tool_form_fill(data={"f1": [first["hid"], second["hid"]], "f2": third["hid"]})
+        self.screenshot("tool_form_fill_multiple_data_parameter")
+        self.tool_form_execute()
+        self.history_panel_wait_for_hid_ok(5)
+        assert self.dataset_populator.get_history_dataset_content(history_id, hid=4) == "first\nsecond\n"
+        assert self.dataset_populator.get_history_dataset_content(history_id, hid=5) == "third\n"
+        assert len(self.dataset_populator.history_jobs_for_tool(history_id, "multi_data_param")) == 1
+
+    @selenium_test
     def test_favorite_button_needs_login(self):
         self.home()
         self.tool_open("cat1")
