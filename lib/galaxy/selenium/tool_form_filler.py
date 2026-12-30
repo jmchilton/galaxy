@@ -124,7 +124,7 @@ class ToolFormFiller:
             return
         button = collection_mode.wait_for_visible()
         button.click()
-        # Wait on the button itself: its tooltip blanks the title the target matches on.
+        # Wait on the button itself: without data-source, its tooltip blanks the title the target matches on.
         self._wait_until(lambda: _button_is_pressed(button), f"collection mode for {path}")
 
     def _clear_multiselect_tags(self, path: str) -> None:

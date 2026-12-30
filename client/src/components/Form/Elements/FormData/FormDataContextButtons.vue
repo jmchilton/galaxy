@@ -113,6 +113,8 @@ const defaultCollectionBuilderType = computed<CollectionBuilderType>(() => {
                 v-g-tooltip.hover.bottom
                 :pressed="props.currentField === index"
                 :title="localize(v.tooltip)"
+                :data-source="v.src"
+                :data-multiple="v.multiple ? 'true' : 'false'"
                 :style="v.icon === faFolder && v.multiple ? 'padding: 2px' : ''"
                 @click="emit('set-current-field', index)">
                 <span v-if="v.icon === faFolder && v.multiple" class="fa-stack" style="height: unset">
