@@ -2031,6 +2031,38 @@ steps:
         self.assert_focused_text_is("No compatible input found in workflow")
 
     @selenium_test
+    def test_open_step_and_connection_menu_with_enter(self):
+        """Enter opens a step's settings, and opens the connection menu without changing the connection."""
+        self.open_in_workflow_editor("""
+class: GalaxyWorkflow
+inputs:
+  input1: data
+steps:
+  first_cat:
+    tool_id: cat
+    in:
+      input1: input1
+""")
+        editor = self.components.workflow_editor
+        self.workflow_editor_assert_connected("input1#output", "first_cat#input1")
+        editor.canvas_body.wait_for_and_click()
+        self.tab_to("Connect output output to input")
+        self.press(Key.ENTER)
+        self.assert_focused_text_is("Disconnect from input1 in step 2: first_cat")
+        self.workflow_editor_assert_connected("input1#output", "first_cat#input1")
+
+        self.press(Key.SPACE)
+        self.workflow_editor_assert_not_connected("input1#output", "first_cat#input1")
+        self.press(Key.SPACE)
+        self.workflow_editor_assert_connected("input1#output", "first_cat#input1")
+
+        self.tab_to("Open step 2: first_cat")
+        self.screenshot("workflow_editor_step_focused")
+        editor.node_inspector.assert_absent_or_hidden()
+        self.press(Key.ENTER)
+        assert editor.label_input.wait_for_value() == "first_cat"
+
+    @selenium_test
     def test_insert_input_handling(self):
         self.open_in_workflow_editor("""class: GalaxyWorkflow
 inputs: []

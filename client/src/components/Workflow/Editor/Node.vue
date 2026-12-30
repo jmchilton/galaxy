@@ -14,15 +14,20 @@
         :selected="stateStore.getStepMultiSelected(props.id)"
         @move="onMoveTo"
         @pan-by="onPanBy">
-        <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
+        <!-- The keyboard's way to activate the step. The mouse passes through it to the header and body. -->
+        <button
+            type="button"
+            class="node-activate"
+            :aria-label="`${readonly ? 'Select' : 'Open'} step ${step.id + 1}: ${title}`"
+            @click="makeActive"></button>
+        <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions, vuejs-accessibility/click-events-have-key-events -->
         <div
             class="unselectable clearfix card-header py-1 px-2"
             :class="headerClass"
             @pointerdown.exact="onPointerDown"
             @pointerup.exact="onPointerUp"
             @dblclick.exact="onDoubleClick"
-            @click.shift.capture.prevent.stop="toggleSelected"
-            @keyup.enter="onHeaderEnter">
+            @click.shift.capture.prevent.stop="toggleSelected">
             <GButtonGroup class="float-right">
                 <LoadingSpan v-if="isLoading" spinner-only />
                 <GButton
@@ -113,7 +118,7 @@
             @click.shift.capture.prevent.stop="toggleSelected">
             {{ errors }}
         </GAlert>
-        <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
+        <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions, vuejs-accessibility/click-events-have-key-events -->
         <div
             v-if="!errors || hasTerminals"
             class="node-body position-relative card-body p-0 mx-2"
@@ -121,8 +126,7 @@
             @pointerdown.exact="onPointerDown"
             @pointerup.exact="onPointerUp"
             @dblclick.exact="onDoubleClick"
-            @click.shift.capture.prevent.stop="toggleSelected"
-            @keyup.enter="makeActive">
+            @click.shift.capture.prevent.stop="toggleSelected">
             <NodeInput
                 v-for="(input, index) in inputs"
                 :key="`in-${index}-${input.name}`"
@@ -443,13 +447,6 @@ function makeActive() {
     emit("onActivate", props.id);
 }
 
-// Enter on the recommendations button toggles its popover and must not also activate the node.
-function onHeaderEnter(event: KeyboardEvent) {
-    if (!(event.target instanceof Element && event.target.closest(".node-recommendations"))) {
-        makeActive();
-    }
-}
-
 function toggleSelected() {
     undoRedoStore.applyAction(new ToggleStepSelectedAction(stateStore, stepStore, props.id));
 }
@@ -508,6 +505,20 @@ function toggleSelected() {
             box-shadow:
                 0 0 0 3px $brand-primary,
                 0 0 0 5px $multi-selected;
+        }
+    }
+
+    .node-activate {
+        position: absolute;
+        inset: 0;
+        padding: 0;
+        border: none;
+        background: transparent;
+        pointer-events: none;
+
+        &:focus-visible {
+            outline: 3px solid $brand-info;
+            outline-offset: 3px;
         }
     }
 

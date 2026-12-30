@@ -151,14 +151,33 @@ describe("Node", () => {
             await wrapper.find("button.node-recommendations").trigger("keyup.enter");
 
             expect(wrapper.emitted("onActivate")).toBeUndefined();
-
-            await wrapper.find(".card-header").trigger("keyup.enter");
-
-            expect(wrapper.emitted("onActivate")).toEqual([[0]]);
         } finally {
             wrapper.unmount();
             galaxyConfig.enable_tool_recommendations = false;
         }
+    });
+
+    it.each([
+        { readonly: false, label: "Open step 1: cat" },
+        { readonly: true, label: "Select step 1: cat" },
+    ])("is activated by its first button, $label", async ({ readonly, label }) => {
+        const { wrapper } = mountNode(mount, { step: { ...TOOL_STEP, name: "cat" }, readonly });
+        await flushPromises();
+
+        const button = wrapper.get("button");
+        expect(button.attributes("aria-label")).toBe(label);
+        await button.trigger("click");
+
+        expect(wrapper.emitted("onActivate")).toEqual([[0]]);
+    });
+
+    it("isn't activated by Enter on Duplicate", async () => {
+        const { wrapper } = mountNode(mount);
+        await flushPromises();
+
+        await wrapper.get("button.node-clone").trigger("keyup.enter");
+
+        expect(wrapper.emitted("onActivate")).toBeUndefined();
     });
 
     describe("double click", () => {
