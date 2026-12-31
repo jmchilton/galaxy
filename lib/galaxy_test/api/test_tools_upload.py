@@ -2,7 +2,9 @@ import json
 import os
 import tempfile
 import urllib.parse
+import zipfile
 from base64 import b64encode
+from io import BytesIO
 from typing import cast
 
 import pytest
@@ -1136,6 +1138,37 @@ class TestToolsUpload(ApiTestCase):
             assert details["state"] == "ok", details["state"]
             hashes = {(h["hash_function"], h["hash_value"]) for h in details["hashes"]}
             assert ("SHA-1", sha1) in hashes, details["hashes"]
+
+    def test_fetch_failed_archive_is_error_beside_good_dataset(self, history_id):
+        archive = {"src": "url", "url": URI_FOR_1_2_3, "name": "archive", "elements_from": "archive"}
+        good = {"src": "url", "url": URI_FOR_1_2_3, "name": "good"}
+        archive_hda, good_hda = self.dataset_populator.fetch_hdas(history_id, [archive, good])
+        details = self.dataset_populator.get_history_dataset_details(history_id, dataset=archive_hda, assert_ok=False)
+        assert details["state"] == "error", details
+        assert "Error expanding elements" in details["misc_info"], details
+        content = self.dataset_populator.get_history_dataset_content(history_id, dataset=good_hda, assert_ok=False)
+        assert content == "1 2 3", content
+
+    def test_fetch_empty_archive_is_error_beside_good_target(self, history_id):
+        empty_archive = BytesIO()
+        zipfile.ZipFile(empty_archive, "w").close()
+        destination = {"type": "hdas"}
+        archive_target = {
+            "destination": destination,
+            "src": "url",
+            "url": self.dataset_populator.base64_url_for_bytes(empty_archive.getvalue()),
+            "elements_from": "archive",
+        }
+        good_target = {"destination": destination, "elements": [{"src": "url", "url": URI_FOR_1_2_3}]}
+        payload = {"history_id": history_id, "targets": [archive_target, good_target]}
+        response = self.dataset_populator.fetch(payload, assert_ok=False, wait=True)
+        # Only the good dataset is known before the job runs, so the archive's comes second in the history.
+        (good_hda,) = response.json()["outputs"]
+        good = self.dataset_populator.get_history_dataset_details(history_id, dataset=good_hda, assert_ok=False)
+        assert good["state"] == "ok", good
+        archive = self.dataset_populator.get_history_dataset_details(history_id, hid=2, assert_ok=False)
+        assert archive["state"] == "error", archive
+        assert "It holds no files" in archive["misc_info"], archive
 
     def _fetch_1_2_3_with(self, history_id, hash_fields):
         item = {"src": "url", "url": URI_FOR_1_2_3, **hash_fields}
