@@ -65,7 +65,7 @@ interface Props {
 
 const props = defineProps<Props>();
 
-const { gridApi, AgGridVue, onGridReady, resize, theme } = useAgGrid(undefined, { refitOnWidthChange: true });
+const { gridApi, AgGridVue, onGridReady, resize, theme } = useAgGrid(undefined, { refitOnResize: true });
 
 const { updateIdentifierIfUnchanged } = useUpdateIdentifiersForRemoveExtensions(props);
 
