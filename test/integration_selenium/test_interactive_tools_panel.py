@@ -105,3 +105,19 @@ class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsPanelSele
         self.interactive_tools_panel_open()
         self.interactive_tools_panel_stop_tool(running.name)
         self.interactive_tools_activity_wait_for_count(1)
+
+    @selenium_test
+    def test_interactive_tool_opens_from_panel(self):
+        entry_point = self._create_active_entry_point()
+
+        self.home()
+        self.interactive_tools_panel_open()
+        self.interactive_tools_panel_wait_for_running(entry_point.name)
+        active_tool = self.interactive_tools_panel_active_tool(entry_point.name)
+        new_tab_url = active_tool.open_in_new_tab.wait_for_visible().get_attribute("href")
+
+        frame_url = self.interactive_tools_panel_open_tool(entry_point.name)
+        assert frame_url == new_tab_url
+        self._assert_entry_point_address(frame_url, entry_point)
+        assert f"/interactivetool_entry_points/{entry_point.id}/display" in self.current_url
+        self.screenshot("interactive_tool_frame")
