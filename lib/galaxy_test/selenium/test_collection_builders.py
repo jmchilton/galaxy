@@ -187,15 +187,15 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
         row0 = self.components.collection_builders.list_wizard.row._(index=0)
         self._assert_pair_in_row(row0, forward_name, reverse_name)
         # beside the Upload panel the grid is narrower than its columns' minimum widths, so it scrolls
-        columns_width, grid_width = self._builder_columns_and_grid_width()
-        assert columns_width > grid_width, (columns_width, grid_width)
+        grid = self.components.collection_builders.list_wizard.grid._
+        narrow = self.ag_grid_widths(grid)
+        assert narrow.columns > narrow.viewport, narrow
         self.screenshot("collection_builder_paired_list_narrow_grid")
 
         # a click on a column's resize handle changes no width, so the columns are still fitted
-        grid = self.components.collection_builders.list_wizard.grid._
         grid.column_resize_handle(column_identifier="datasets").wait_for_and_click()
         self.upload_activity_close()
-        self._assert_builder_columns_fill_grid(wider_than=grid_width)
+        self.assert_ag_grid_columns_fill_width(grid, wider_than=narrow.viewport)
         self.screenshot("collection_builder_paired_list_columns_refitted")
 
     @selenium_test
@@ -203,16 +203,19 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
     def test_build_paired_list_keeps_dragged_column_width(self):
         self._upload_and_select_pasted(*UNMATCHED_FASTA_NAMES)
         self.history_panel_build_list_of_pairs()
-        _, grid_width = self._builder_columns_and_grid_width()
+        grid = self.components.collection_builders.list_wizard.grid._
+        narrow_grid_width = self.ag_grid_widths(grid).viewport
         fitted_width = self._builder_column_width("datasets")
-        resize_handle = self.components.collection_builders.list_wizard.grid._.column_resize_handle
-        self.mouse_drag(resize_handle(column_identifier="datasets").wait_for_visible(), to_offset=(100, 0))
+        resize_handle = grid.column_resize_handle(column_identifier="datasets")
+        self.mouse_drag(resize_handle.wait_for_visible(), to_offset=(30, 0))
         dragged_width = self._builder_column_width("datasets")
-        assert dragged_width > fitted_width + 50, (fitted_width, dragged_width)
+        assert dragged_width > fitted_width + 15, (fitted_width, dragged_width)
 
-        # fitting the columns to the wider grid would reset the width the user chose
+        # the wider grid's new room goes to the columns the user left alone
         self.upload_activity_close()
-        self._assert_builder_column_width_kept("datasets", dragged_width, grid_wider_than=grid_width)
+        self.assert_ag_grid_columns_fill_width(grid, wider_than=narrow_grid_width)
+        kept_width = self._builder_column_width("datasets")
+        assert abs(kept_width - dragged_width) <= 1, (dragged_width, kept_width)
         self.screenshot("collection_builder_paired_list_dragged_column_width_kept")
 
     @selenium_test
@@ -297,39 +300,11 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
             names.append(name.wait_for_visible().text)
         assert names == [forward_name, reverse_name], names
 
-    def _builder_columns_and_grid_width(self) -> tuple[float, float]:
-        """The summed width of the builder grid's columns, and the width the grid has to show them in."""
-        grid = self.components.collection_builders.list_wizard.grid._
-        grid.column_header(column_identifier="datasets").wait_for_visible()
-        columns_width, grid_width = self.execute_script(
-            """
-            const headers = Array.from(document.querySelectorAll(arguments[0]));
-            const columnsWidth = headers.reduce((sum, header) => sum + header.getBoundingClientRect().width, 0);
-            return [columnsWidth, document.querySelector(arguments[1]).clientWidth];
-            """,
-            grid.column_headers.selector,
-            grid.columns_viewport.selector,
-        )
-        return columns_width, grid_width
-
     def _builder_column_width(self, column_identifier: str) -> float:
         grid = self.components.collection_builders.list_wizard.grid._
         header = grid.column_header(column_identifier=column_identifier)
-        return self.execute_script("return arguments[0].getBoundingClientRect().width;", header.wait_for_visible())
-
-    @retry_assertion_during_transitions
-    def _assert_builder_column_width_kept(self, column_identifier: str, width: float, grid_wider_than: float):
-        _, grid_width = self._builder_columns_and_grid_width()
-        assert grid_width > grid_wider_than, f"the grid is {grid_width}px wide, expected more than {grid_wider_than}px"
-        column_width = self._builder_column_width(column_identifier)
-        assert abs(column_width - width) <= 1, f"the column is {column_width}px wide, was {width}px"
-
-    @retry_assertion_during_transitions
-    def _assert_builder_columns_fill_grid(self, wider_than: float):
-        columns_width, grid_width = self._builder_columns_and_grid_width()
-        assert grid_width > wider_than, f"the grid is {grid_width}px wide, expected more than {wider_than}px"
-        # fitted columns are rounded to whole pixels
-        assert abs(columns_width - grid_width) <= 2, f"{columns_width}px of columns in a {grid_width}px grid"
+        # a column scrolled out of the grid's view still has a width
+        return self.execute_script("return arguments[0].getBoundingClientRect().width;", header.wait_for_present())
 
     def _assert_selection_cleared(self):
         multi_operations = self.navigation.history_panel.multi_operations.selectors

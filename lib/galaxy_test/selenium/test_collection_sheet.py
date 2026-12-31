@@ -38,6 +38,25 @@ class TestCollectionSheet(SeleniumTestCase):
         self.screenshot("collection_sheet_view")
 
     @selenium_test
+    @managed_history
+    def test_sample_sheet_columns_follow_grid_width(self):
+        response = self.dataset_collection_populator.create_sample_sheet(
+            self.current_history_id(),
+            contents=[("sample1", "1 2 3")],
+            column_definitions=COLUMN_DEFINITIONS,
+            rows={"sample1": [1, "treated"]},
+        )
+        assert_status_code_is(response, 200)
+        self.go_to_collection_sheet(response.json()["id"])
+        grid = self.components.collection_sheet._
+        width = self.assert_ag_grid_columns_fill_width(grid)
+
+        # closing the tool panel leaves the sheet more room
+        self.close_toolbox()
+        self.assert_ag_grid_columns_fill_width(grid, wider_than=width)
+        self.screenshot("collection_sheet_columns_without_tool_panel")
+
+    @selenium_test
     def test_view_sample_sheet_load_error(self):
         self.go_to_collection_sheet("badbadbadbadbad1")
 

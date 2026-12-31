@@ -521,6 +521,12 @@ edit_collection_attributes:
     save_dbkey_btn: '.save-dbkey-edit'
     save_datatype_btn: '.save-datatype-edit'
 
+# AG Grid's own elements, relative to an element that holds one grid.
+ag_grid:
+  selectors:
+    column_header: '.ag-header-row-column .ag-header-cell'
+    columns_viewport: '.ag-center-cols-viewport'
+
 collection_sheet:
   selectors:
     _: '[data-description="collection sheet"]'
@@ -640,9 +646,6 @@ collection_builders:
     grid:
       selectors:
         _: '[data-description="paired or unpaired list grid"]'
-        # the part of the grid the columns are laid out in, which scrolls sideways when they don't fit
-        columns_viewport: '${_} .ag-center-cols-viewport'
-        column_headers: '${_} .ag-header-cell'
         column_header: '${_} .ag-header-cell[col-id="${column_identifier}"]'
         column_resize_handle: '${_} .ag-header-cell[col-id="${column_identifier}"] .ag-header-cell-resize'
     row:
@@ -656,6 +659,7 @@ collection_builders:
 
 data_landing:
   selectors:
+    grid: '[data-description="fetch grid"]'
     cell: '[data-description="fetch grid"] [aria-rowindex="${row_index}"] [col-id="${column_identifier}"]'
     cell_input: '[data-description="fetch grid"] [aria-rowindex="${row_index}"] [col-id="${column_identifier}"] input'
     execute: 'button#execute'

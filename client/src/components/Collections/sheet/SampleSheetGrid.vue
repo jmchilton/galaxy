@@ -30,7 +30,7 @@ import type { InitialElements, ParsedFetchWorkbookColumn } from "@/components/Co
 import { enforceColumnUniqueness, useGridHelpers } from "@/components/Landing/gridHelpers";
 import { Toast } from "@/composables/toast";
 import { useUploadConfigurations } from "@/composables/uploadConfigurations";
-import { useAgGrid } from "@/composables/useAgGrid";
+import { FLEXED_COLUMN_DEFAULTS, useAgGrid } from "@/composables/useAgGrid";
 import localize from "@/utils/localization";
 
 import {
@@ -248,6 +248,7 @@ const defaultColDef: ColDef = {
     sortable: true,
     filter: true,
     resizable: true,
+    ...FLEXED_COLUMN_DEFAULTS,
 };
 
 const { AgGridVue, onGridReady, theme } = useAgGrid();

@@ -52,6 +52,21 @@ class TestDataLanding(SeleniumTestCase):
 
     @selenium_test
     @managed_history
+    def test_fetch_grid_columns_follow_grid_width(self):
+        landing = self.dataset_populator.create_data_landing(
+            CreateDataLandingPayload(request_state=_request_state("content\n", "data.txt"), public=True)
+        )
+        self.go_to_tool_landing(str(landing.uuid))
+        grid = self.components.data_landing.grid
+        width = self.assert_ag_grid_columns_fill_width(grid)
+
+        # closing the tool panel leaves the grid more room
+        self.close_toolbox()
+        self.assert_ag_grid_columns_fill_width(grid, wider_than=width)
+        self.screenshot("data_landing_fetch_grid_without_tool_panel")
+
+    @selenium_test
+    @managed_history
     def test_private_landing_claimed_with_client_secret(self):
         landing = self.dataset_populator.create_data_landing(
             CreateDataLandingPayload(

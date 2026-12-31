@@ -117,6 +117,17 @@ class FormField(NamedTuple):
 
 # Default wait times should make sense for a development server under low
 # load. Wait times for production servers can be scaled up with a multiplier.
+class AgGridWidths(NamedTuple):
+    """Widths of an AG Grid in pixels, read at one moment."""
+
+    columns: float
+    """The summed width of the columns. AG Grid only renders the columns near the part in view, so this falls
+    short for columns much wider than the grid."""
+    viewport: float
+    """The width the grid shows its columns in. Columns wider than this make the grid scroll sideways."""
+    column_count: int
+
+
 class WAIT_TYPES:
     # Rendering a form and registering callbacks, etc...
     UX_RENDER = WaitType("ux_render", 1)
@@ -2451,6 +2462,13 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
             or exception_seems_to_indicate_transition(exception),
         )
 
+    def close_toolbox(self) -> None:
+        """Close the tool panel, which must be open."""
+        toolbox_panel = self.components._.toolbox_panel
+        toolbox_panel.wait_for_visible()
+        self.components.tools.activity.wait_for_and_click()
+        toolbox_panel.wait_for_absent_or_hidden()
+
     def swap_to_tool_panel(self, panel_id: str) -> None:
         tool_panel = self.components.tool_panel
         tool_panel.views_button.wait_for_and_click()
@@ -3462,6 +3480,44 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         else:
             input.wait_for_and_send_keys(text)
         self.send_enter(input.wait_for_present())
+
+    def ag_grid_widths(self, grid: SmartTarget) -> AgGridWidths:
+        """The widths of the AG Grid inside ``grid``."""
+        ag_grid = self.components.ag_grid
+        self.wait_for_visible(grid.descendant(ag_grid.column_header))
+        widths = self.execute_script(
+            """
+            const [grid, columnHeader, columnsViewport] = arguments;
+            const headers = Array.from(grid.querySelectorAll(columnHeader));
+            const columnsWidth = headers.reduce((sum, header) => sum + header.getBoundingClientRect().width, 0);
+            return [columnsWidth, grid.querySelector(columnsViewport).clientWidth, headers.length];
+            """,
+            grid.wait_for_present(),
+            ag_grid.column_header.selector,
+            ag_grid.columns_viewport.selector,
+        )
+        return AgGridWidths(*widths)
+
+    def assert_ag_grid_columns_fill_width(self, grid: SmartTarget, wider_than: float | None = None) -> float:
+        """Assert the columns of the AG Grid inside ``grid`` span its width, and return that width.
+
+        ``wider_than`` waits for the grid itself to reach a new width first, as after a side panel closes.
+        """
+
+        def check() -> float:
+            widths = self.ag_grid_widths(grid)
+            if wider_than is not None:
+                assert widths.viewport > wider_than, f"the grid is {widths.viewport}px wide, not over {wider_than}px"
+            # each column's width is rounded to whole pixels
+            assert (
+                abs(widths.columns - widths.viewport) <= widths.column_count / 2 + 1
+            ), f"{widths.columns}px of columns in a {widths.viewport}px grid"
+            return widths.viewport
+
+        return retry_call_during_transitions(
+            check,
+            exception_check=lambda e: isinstance(e, AssertionError) or exception_seems_to_indicate_transition(e),
+        )
 
     def collection_builder_set_name(self, name):
         # small sleep here seems to be needed in the case of the

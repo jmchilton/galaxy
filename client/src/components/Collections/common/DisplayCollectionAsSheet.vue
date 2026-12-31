@@ -12,7 +12,7 @@ import {
     useSampleSheetGrid,
 } from "@/components/Collections/sheet/useSampleSheetGrid";
 import { useDetailedCollection } from "@/composables/datasetCollections";
-import { useAgGrid } from "@/composables/useAgGrid";
+import { FLEXED_COLUMN_DEFAULTS, useAgGrid } from "@/composables/useAgGrid";
 
 import GAlert from "@/components/BaseComponents/GAlert.vue";
 import LoadingSpan from "@/components/LoadingSpan.vue";
@@ -49,6 +49,7 @@ const defaultColDef: ColDef = {
     sortable: false,
     filter: true,
     resizable: true,
+    ...FLEXED_COLUMN_DEFAULTS,
 };
 </script>
 

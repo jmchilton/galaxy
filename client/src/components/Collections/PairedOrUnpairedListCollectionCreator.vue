@@ -9,7 +9,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import type { components, CreateNewCollectionPayload, HDASummary, HistoryItemSummary } from "@/api";
 import { useConfirmDialog } from "@/composables/confirmDialog";
 import { useToast } from "@/composables/toast";
-import { READABLE_COLUMN_MIN_WIDTH, useAgGrid } from "@/composables/useAgGrid";
+import { FLEXED_COLUMN_DEFAULTS, useAgGrid } from "@/composables/useAgGrid";
 import { usePairingDatasetTargetsStore } from "@/stores/collectionBuilderItemsStore";
 import localize from "@/utils/localization";
 
@@ -71,8 +71,7 @@ interface Props {
 
 const props = defineProps<Props>();
 
-// The columns flex to the grid's width, so there is nothing to size once the grid is ready.
-const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid(() => {});
+const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid();
 
 const { updateIdentifierIfUnchanged } = useUpdateIdentifiersForRemoveExtensions(props);
 
@@ -124,12 +123,13 @@ const defaultColDef = ref<ColDef>({
     sortable: false,
     filter: false,
     resizable: true,
-    minWidth: READABLE_COLUMN_MIN_WIDTH,
-    // Share the grid's width, and follow it when it changes. A column the user drags keeps its width.
-    flex: 1,
+    ...FLEXED_COLUMN_DEFAULTS,
 });
 
 const rowData = ref<RowT[]>([]);
+
+// A column of one icon: wide enough for the "Discard" and "Status" headers, and left out of the shared width.
+const ICON_COLUMN: ColDef = { editable: false, width: 100, minWidth: 100, flex: 0 };
 
 const columnDefs = computed(() => {
     let datasets: ColDef;
@@ -141,6 +141,8 @@ const columnDefs = computed(() => {
             cellRenderer: "PairedDatasetCellComponent",
             rowDrag: true,
             minWidth: PAIRED_DATASET_CELL_MIN_WIDTH,
+            // two names and the cell's buttons need the spare width more than an identifier does
+            initialFlex: 2,
         };
     } else {
         datasets = {
@@ -182,20 +184,14 @@ const columnDefs = computed(() => {
     const discard: ColDef = {
         headerName: "Discard",
         field: "discard",
-        editable: false,
         cellRenderer: "CellDiscardComponent",
-        width: 65,
-        minWidth: 65,
-        flex: 0,
+        ...ICON_COLUMN,
     };
     const status: ColDef = {
         headerName: "Status",
         field: "status",
-        editable: false,
         cellRenderer: "CellStatusComponent",
-        width: 65,
-        minWidth: 65,
-        flex: 0,
+        ...ICON_COLUMN,
     };
     return [datasets, ...identifierColumns, discard, status];
 });
