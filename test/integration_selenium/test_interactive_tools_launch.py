@@ -12,7 +12,11 @@ SLEEPING_TOOL_ID = "interactivetool_output_and_sleep"
 
 
 class TestInteractiveToolsLaunchSeleniumIntegration(BaseInteractiveToolsSeleniumIntegration):
-    """An interactive tool launched from its tool form, and the card that follows it from there."""
+    """Ways to launch an interactive tool, other than the panel's list of them.
+
+    A tool launched from its tool form and the card that follows it from there, and the tools
+    a dataset's Explore tab offers to open it with.
+    """
 
     def _launch_sleeping_tool(self) -> EntryPointHandle:
         """Run the sleeping tool from the panel's launch list and its form, as a user would.
@@ -65,3 +69,40 @@ class TestInteractiveToolsLaunchSeleniumIntegration(BaseInteractiveToolsSelenium
         tools = self.components.interactive_tools.list
         assert entry_point.name in tools.link(id=entry_point.id).wait_for_text()
         tools.starting(id=entry_point.id).wait_for_visible()
+
+    @selenium_test
+    @managed_history
+    def test_dataset_explore_tab_lists_interactive_tools(self):
+        history_id = self.current_history_id()
+        explored = self.dataset_populator.new_dataset(history_id, content="1\t2\n", file_type="tabular", wait=True)
+        # A newer dataset, hid 2, for the form to pass over.
+        self.dataset_populator.new_dataset(history_id, content="1\t2\n", file_type="tabular", wait=True)
+
+        self.get(f"datasets/{explored['id']}/preview")
+        self.components.dataset_view.explore_tab.wait_for_and_click()
+        explore = self.components.dataset_view.explore
+        tabular_input = explore.direct_item(tool_id="interactivetool_tabular_input")
+        any_input = explore.generic_item(tool_id="interactivetool_any_input")
+        tabular_input.wait_for_visible()
+        # A tool that takes no dataset has nothing to explore this one with.
+        explore.item(tool_id="interactivetool_simple").assert_absent()
+        # Tools that take any datatype wait in a group that starts collapsed.
+        any_input.assert_absent_or_hidden()
+        explore.generic_toggle.wait_for_and_click()
+        any_input.wait_for_visible()
+        self.screenshot("dataset_explore_tab")
+
+        explore.search.wait_for_and_send_keys("no such interactive tool")
+        explore.no_match.wait_for_visible()
+        explore.search.wait_for_and_clear_and_send_keys("tabular_input")
+        # The last search left no rows at all, so wait for rows to be back before one of them can be missed.
+        tabular_input.wait_for_visible()
+        # The search is delayed, and the emptied field shows every tool until it lands.
+        any_input.wait_for_absent()
+
+        tabular_input.wait_for_and_click()
+        self.components.tool_form.execute.wait_for_visible()
+        assert "tool_id=interactivetool_tabular_input" in self.current_url
+        # Left alone, the form would offer the newest dataset, hid 2.
+        selected = self.components.tool_form.parameter_data_select_value(parameter="infile")
+        assert selected.wait_for_text().startswith("1:")
