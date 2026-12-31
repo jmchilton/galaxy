@@ -1,6 +1,7 @@
 from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_KEEP_SUCCESSFUL_DATASETS,
     WORKFLOW_KEEP_SUCCESSFUL_DATASETS_TEST_DATA,
+    WORKFLOW_NESTED_WITH_FAILED_JOB,
     WORKFLOW_WITH_OUTPUT_COLLECTION,
 )
 from .framework import (
@@ -62,6 +63,25 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
         invocations.step_output_collection_element_identifier(element_identifier="forward").wait_for_and_click()
         datatype = invocations.step_output_collection_element_datatype(order_index="1").wait_for_text()
         assert datatype == "txt"
+
+    @selenium_test
+    @managed_history
+    def test_debug_tab_lists_subworkflow_with_failed_job(self):
+        self.workflow_populator.run_workflow(
+            WORKFLOW_NESTED_WITH_FAILED_JOB,
+            test_data={"exit_code": "1"},
+            history_id=self.current_history_id(),
+            assert_ok=False,
+        )
+        self.invocation_open_latest()
+        self.assert_progress_jobs_note_is("1 failed, 2 of 2 jobs finished.")
+
+        invocations = self.components.invocations
+        invocations.invocation_tab(label="Debug").wait_for_and_click()
+        assert "failing_subworkflow" in invocations.step_title(order_index=2).wait_for_visible().text
+        assert "failed" in invocations.step_details(order_index=2).wait_for_visible().text
+        invocations.step_title(order_index=1).assert_absent()
+        self.screenshot("invocation_debug_failed_subworkflow")
 
     @retry_assertion_during_transitions
     def assert_progress_jobs_note_is(self, text: str):

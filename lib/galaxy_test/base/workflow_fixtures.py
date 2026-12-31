@@ -368,6 +368,38 @@ steps:
       queries_0|input2: nested_workflow/workflow_output
 """
 
+# Two subworkflows. With "1" as the input's content, only the job in the second one fails.
+WORKFLOW_NESTED_WITH_FAILED_JOB = """
+class: GalaxyWorkflow
+inputs:
+  exit_code: data
+steps:
+  working_subworkflow:
+    run:
+      class: GalaxyWorkflow
+      inputs:
+        inner_input: data
+      steps:
+        cat:
+          tool_id: cat
+          in:
+            input1: inner_input
+    in:
+      inner_input: exit_code
+  failing_subworkflow:
+    run:
+      class: GalaxyWorkflow
+      inputs:
+        inner_input: data
+      steps:
+        fail:
+          tool_id: exit_code_from_file
+          in:
+            input: inner_input
+    in:
+      inner_input: exit_code
+"""
+
 # WORKFLOW_NESTED_SIMPLE with a nested workflow output marked as an
 # output on the outer workflow.
 WORKFLOW_NESTED_OUTPUT = """
