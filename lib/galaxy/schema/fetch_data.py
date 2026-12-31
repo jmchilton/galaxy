@@ -280,6 +280,14 @@ class BaseDataPayload(FetchBaseModel):
     history_id: DecodedDatabaseIdField
     model_config = ConfigDict(extra="allow")
     landing_uuid: Optional[UUID4] = None
+    allow_failed_collections: Optional[bool] = Field(
+        None,
+        description=(
+            "Create a collection even if some of its files can't be fetched or don't match their checksum, with those "
+            "files in error. By default the whole collection fails. A nested collection made from an archive or a "
+            "directory always fails the whole collection if that can't be fetched, checked or unpacked."
+        ),
+    )
 
     @field_validator("targets", mode="before", check_fields=False)
     @classmethod
