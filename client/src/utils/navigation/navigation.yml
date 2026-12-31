@@ -95,9 +95,12 @@ command_palette:
     option_title: '[data-description="palette option"] .item-title'
     section: '[data-description="palette section ${section}"]'
 
+activity_bar:
+  selectors:
+    more: '#activity-settings'
+
 preferences:
   selectors:
-    activity: "#activity-settings"
     activity_expand: ".activity-panel-footer"
     sign_out: "#g-card-edit-preferences-sign-out"
     change_password: "#g-card-edit-preferences-password"
