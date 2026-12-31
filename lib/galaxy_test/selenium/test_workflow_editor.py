@@ -2015,20 +2015,20 @@ steps:
         self.components.workflow_editor.canvas_body.wait_for_and_click()
         output_connector = self.tab_to("Press space to see a list of available inputs")
         self.press(Key.SPACE, element=output_connector)
-        assert self.active_element().text == "Disconnect from input1 in step 2: first_cat"
+        self.assert_focused_text_is("Disconnect from input1 in step 2: first_cat")
         self.press(Key.ENTER)
         self.workflow_editor_assert_not_connected("input1#output", "first_cat#input1")
         self.hover(self.components.workflow_editor.canvas_body.wait_for_and_click())
         output_connector = self.tab_to("Press space to see a list of available inputs")
         self.press(Key.SPACE, element=output_connector)
-        assert self.active_element().text == "Connect to input1 in step 2: first_cat"
+        self.assert_focused_text_is("Connect to input1 in step 2: first_cat")
         self.press(Key.ENTER)
         self.workflow_editor_assert_connected("input1#output", "first_cat#input1")
         self.hover(self.components.workflow_editor.canvas_body.wait_for_and_click())
         output_connector = self.tab_to("Press space to see a list of available inputs")
         output_connector = self.tab_to("Press space to see a list of available inputs")
         self.press(Key.SPACE, element=output_connector)
-        assert self.active_element().text == "No compatible input found in workflow"
+        self.assert_focused_text_is("No compatible input found in workflow")
 
     @selenium_test
     def test_insert_input_handling(self):
@@ -2515,6 +2515,11 @@ steps:
         edit_name_element = self.components.workflow_editor.edit_name.wait_for_visible()
         actual_name = edit_name_element.get_attribute("value")
         assert expected_name in actual_name, f"'{expected_name}' unequal name '{actual_name}'"
+
+    @retry_assertion_during_transitions
+    def assert_focused_text_is(self, expected_text):
+        text = self.active_element().text
+        assert text == expected_text, f"Expected focus on [{expected_text}], found it on [{text}]"
 
     @retry_assertion_during_transitions
     def assert_modal_has_text(self, expected_text):
