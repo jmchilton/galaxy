@@ -267,7 +267,7 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
                 link_data_only = True
                 default_in_place = True
         else:
-            name, path = _has_src_to_name(item) or "Deferred Dataset", None
+            name, path = _has_src_to_name(item, "Deferred Dataset"), None
         sources = []
 
         url = item.get("url")
@@ -432,7 +432,7 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
         try:
             return _resolve_item(item)
         except Exception as e:
-            rval = {"error_message": str(e)}
+            rval = {"name": _has_src_to_name(item, "Failed Dataset"), "error_message": str(e)}
             rval = _copy_and_validate_simple_attributes(item, rval)
             failed_elements.append(rval)
             return rval
@@ -503,20 +503,19 @@ def _directory_to_items(directory):
     return items
 
 
-def _has_src_to_name(item) -> Optional[str]:
+def _has_src_to_name(item: dict[str, Any], default: str) -> str:
     # Logic should broadly match logic of _has_src_to_path but not resolve the item
-    # into a path.
+    # into a path. Never raises, so an item that failed can still be named.
     name = item.get("name")
-    src = item.get("src")
-    if src == "url":
-        url = item.get("url")
-        if name is None:
-            name = url.split("/")[-1]
-    elif src == "path":
-        path = item["path"]
-        if name is None:
-            name = os.path.basename(path)
-    return name
+    if name is None:
+        src = item.get("src")
+        if src == "url":
+            name = (item.get("url") or "").split("/")[-1]
+        elif src == "path":
+            name = os.path.basename(item.get("path") or "")
+        elif src == "pasted":
+            name = "Pasted Entry"
+    return name or default
 
 
 def _has_src_to_path(
