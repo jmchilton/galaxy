@@ -179,6 +179,15 @@ describe("SelectionDialog.vue", () => {
         expect(emittedArg(wrapper, "onClick").id).toBe("1");
     });
 
+    it.each([true, false])("picks an item once with its name's button when isEncoded is %s", async (isEncoded) => {
+        const item = { id: "1", label: "file1", url: "file1", isLeaf: true };
+        await wrapper.setProps({ optionsShow: true, isEncoded, items: [item] });
+        const nameCell = wrapper.findAll("tbody td").find((cell) => cell.find("button").exists());
+        expect(nameCell.text()).toBe("file1");
+        await nameCell.get("button").trigger("click");
+        expect(wrapper.emitted("onClick")).toEqual([[item]]);
+    });
+
     it("leaves picking to the checkbox when rows have one", async () => {
         await wrapper.setProps({
             optionsShow: true,

@@ -63,16 +63,14 @@ const emit = defineEmits<{
     (e: "sort-changed", sortBy: string, sortDesc: boolean): void;
 }>();
 
-const fieldDetails = computed<TableField[]>(() => {
-    const fields: TableField[] = props.fields.slice().map((field) => ({
+const fieldDetails = computed<TableField[]>(() =>
+    (props.fields.length > 0 ? props.fields : [LABEL_FIELD]).map((field) => ({
         ...field,
         sortable: field.sortable ?? true,
-    }));
-    if (fields.length === 0) {
-        fields.unshift(LABEL_FIELD);
-    }
-    return fields;
-});
+        // Folders have their own button, and selectable rows a checkbox
+        rowButton: field.key === "label" && ((item: SelectionItem) => !props.selectable && item.isLeaf),
+    })),
+);
 
 /** GTable checkbox state from each item's selectionState: selected rows are checked, MIXED rows indeterminate. */
 const selectedItems = computed(() => indexesWith(SELECTION_STATES.SELECTED));
@@ -163,6 +161,7 @@ function formatTime(date?: Date) {
                     <div style="cursor: pointer">
                         <pre
                             v-if="isEncoded"
+                            class="mb-0"
                             :title="`label-${data.item.url}`"><code>{{ data.value ? data.value : "-" }}</code></pre>
                         <span v-else>
                             <div v-if="data.item.isLeaf">
@@ -225,5 +224,10 @@ function formatTime(date?: Date) {
     min-height: 24px;
     text-align: left;
     color: var(--color-blue-700);
+
+    &:focus-visible {
+        outline: 2px solid var(--color-ring);
+        outline-offset: 2px;
+    }
 }
 </style>
