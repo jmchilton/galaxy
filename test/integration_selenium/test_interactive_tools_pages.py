@@ -63,3 +63,30 @@ class TestInteractiveToolsPagesSeleniumIntegration(BaseInteractiveToolsSeleniumI
         assert "not found" in frame.error.wait_for_text()
         frame._.assert_absent()
         self.screenshot("interactive_tool_frame_not_found")
+
+    @selenium_test
+    def test_interactive_tools_list_starting_then_running(self):
+        entry_point = self._create_it_job_with_entry_point()
+        running = self._create_active_entry_point()
+
+        # By its address this time, with no side panel beside it.
+        self.get("interactivetool_entry_points/list")
+        tools = self.components.interactive_tools.list
+        assert "Starting" in tools.starting(id=entry_point.id).wait_for_text()
+        tools.running(id=running.id).wait_for_visible()
+        # There is nowhere to go until the tool's port is routed.
+        tools.open_in_new_tab(id=entry_point.id).assert_absent()
+        self.screenshot("interactive_tools_list_starting")
+
+        # The search reads the status too.
+        tools.search.wait_for_and_send_keys("Starting")
+        tools.link(id=running.id).wait_for_absent()
+        tools.link(id=entry_point.id).wait_for_visible()
+        tools.search.wait_for_and_clear_and_send_keys("selenium entry")
+        tools.link(id=running.id).wait_for_visible()
+
+        with self._live_update():
+            self._configure_entry_points(entry_point)
+            tools.running(id=entry_point.id).wait_for_visible(wait_type=self.wait_types.GIE_SPAWN)
+            new_tab_url = tools.open_in_new_tab(id=entry_point.id).wait_for_visible().get_attribute("href")
+        self._assert_entry_point_address(new_tab_url, entry_point)
