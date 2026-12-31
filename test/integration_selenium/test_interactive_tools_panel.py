@@ -86,6 +86,29 @@ class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsPanelSele
             self.interactive_tools_panel_wait_for_running(kept.name)
 
     @selenium_test
+    def test_interactive_tools_panel_stop_ends_sibling_entry_point(self):
+        # One job with two entry points, as a tool that serves two applications has.
+        stopped = self._create_it_job_with_entry_point()
+        sibling = self._create_sibling_entry_point(stopped)
+        self._configure_entry_points(stopped)
+
+        self.home()
+        self.interactive_tools_panel_open()
+        for entry_point in (stopped, sibling):
+            self.interactive_tools_panel_wait_for_running(entry_point.name)
+            active_tool = self.interactive_tools_panel_active_tool(entry_point.name)
+            new_tab_url = active_tool.open_in_new_tab.wait_for_visible().get_attribute("href")
+            self._assert_entry_point_address(new_tab_url, entry_point)
+        self.screenshot("interactive_tools_panel_two_entry_points")
+
+        with self._live_update():
+            self.interactive_tools_panel_stop_tool(stopped.name)
+            # Stopping an entry point stops its job, which the sibling belongs to; the panel hears of that by polling.
+            self.interactive_tools_panel_active_tool(sibling.name).wait_for_absent(wait_type=self.wait_types.GIE_SPAWN)
+        self._assert_stopped(stopped)
+        self._assert_stopped(sibling)
+
+    @selenium_test
     def test_interactive_tools_activity_counts_tools(self):
         self.home()
         self.interactive_tools_activity_wait_for_count(0)
