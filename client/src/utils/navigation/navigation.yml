@@ -1598,7 +1598,6 @@ workflow_editor:
       type: xpath
       selector: >
         //div[@data-label='Output cleanup']
-    tool_version_button: ".tool-versions"
     connector_for: "[id='connection-${sink_id}-${source_id}']"
     connector_invalid_for: "[id='connection-${sink_id}-${source_id}'] .connection.invalid"
     save_button: '#workflow-save-button'

@@ -1691,10 +1691,9 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         self.tool_open(tool_id)
 
     def workflow_editor_set_tool_version(self, version: str, node: EditorNodeReference | None = None) -> None:
-        editor = self.components.workflow_editor
+        # The editor shows a step in the tool form's own card.
         self.workflow_editor_ensure_tool_form_open(node)
-        editor.tool_version_button.wait_for_and_click()
-        assert self.select_dropdown_item(f"Switch to {version}"), "Switch to tool version dropdown item not found"
+        self.tool_form_select_version(version)
 
     def workflow_editor_set_node_label(self, label: str, node: EditorNodeReference | None = None):
         self.workflow_editor_ensure_tool_form_open(node)

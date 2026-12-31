@@ -1376,18 +1376,13 @@ steps:
         )
         self.workflow_index_open()
         self.components.workflows.edit_button.wait_for_and_click()
-        editor = self.components.workflow_editor
         self.workflow_editor_set_tool_version("0.2", node="multiple_versions")
         self.screenshot("workflow_editor_version_update")
-        self.sleep_for(self.wait_types.UX_RENDER)
         self.assert_workflow_has_changes_and_save()
         workflow = self.workflow_populator.download_workflow(workflow_id)
         assert workflow["steps"]["0"]["tool_version"] == "0.2"
-        editor.node._(label="multiple_versions").wait_for_and_click()
-        editor.tool_version_button.wait_for_and_click()
-        assert self.select_dropdown_item("Switch to 0.1+galaxy6"), "Switch to tool version dropdown item not found"
+        self.workflow_editor_set_tool_version("0.1+galaxy6", node="multiple_versions")
         self.screenshot("workflow_editor_version_downgrade")
-        self.sleep_for(self.wait_types.UX_RENDER)
         self.assert_workflow_has_changes_and_save()
         workflow = self.workflow_populator.download_workflow(workflow_id)
         assert workflow["steps"]["0"]["tool_version"] == "0.1+galaxy6"
@@ -1404,9 +1399,7 @@ steps:
 
         editor.tool_bar.upgrade_all.wait_for_and_click()
         self.workflow_editor_ensure_tool_form_open(node=0)
-        node = self.components.tool_form.tool_version.wait_for_present()
-        version = node.get_attribute("data-version")
-        assert version == "0.2"
+        self.tool_form_wait_for_version("0.2")
 
     @selenium_test
     def test_editor_tool_upgrade_message(self):

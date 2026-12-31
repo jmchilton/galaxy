@@ -37,10 +37,7 @@ steps:
         )
         self.workflow_index_open()
         self.components.workflows.edit_button.wait_for_and_click()
-        editor = self.components.workflow_editor
-        editor.node._(label="compose_text_param").wait_for_and_click()
-        editor.tool_version_button.wait_for_and_click()
-        assert self.select_dropdown_item("Switch to 0.1.1"), "Switch to tool version dropdown item not found"
+        self.workflow_editor_set_tool_version("0.1.1", node="compose_text_param")
         self.screenshot("workflow_editor_version_update_tool_shed")
         self.sleep_for(self.wait_types.UX_RENDER)
         self.assert_workflow_has_changes_and_save()
