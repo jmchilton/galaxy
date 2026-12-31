@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import tempfile
+from collections.abc import Iterator
 from io import StringIO
 from typing import (
     Any,
@@ -129,7 +130,6 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
     fetched_target["destination"] = destination
     destination_type = destination["type"]
     is_collection = destination_type == "hdca"
-    failed_elements = []
 
     if "collection_type" in target:
         fetched_target["collection_type"] = target["collection_type"]
@@ -434,17 +434,14 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
             return _resolve_item(item)
         except Exception as e:
             rval = {"name": _has_src_to_name(item, "Failed Dataset"), "error_message": str(e)}
-            rval = _copy_and_validate_simple_attributes(item, rval)
-            failed_elements.append(rval)
-            return rval
+            return _copy_and_validate_simple_attributes(item, rval)
 
     if expansion_error is None:
         elements = elements_tree_map(_resolve_item_capture_error, items)
-        if is_collection and not upload_config.allow_failed_collections and len(failed_elements) > 0:
-            element_error = "Failed to fetch collection element(s):\n"
-            for failed_element in failed_elements:
-                element_error += f"\n- {failed_element['error_message']}"
-            fetched_target["error_message"] = element_error
+        fail_on_element_error = is_collection and not upload_config.allow_failed_collections
+        if fail_on_element_error and (element_errors := list(_element_errors(elements))):
+            details = "\n".join(f"- {identifier}: {message}" for identifier, message in element_errors)
+            fetched_target["error_message"] = f"Failed to fetch collection element(s):\n\n{details}"
             fetched_target["elements"] = None
         else:
             fetched_target["elements"] = elements
@@ -484,6 +481,16 @@ def elements_tree_map(f, items):
         else:
             new_items.append(f(item))
     return new_items
+
+
+def _element_errors(elements: list[dict[str, Any]], parent_names: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
+    """Yield the identifier and error message of each resolved element that wasn't fetched or validated."""
+    for element in elements:
+        names = (*parent_names, element.get("name") or "unnamed")
+        if "elements" in element:
+            yield from _element_errors(element["elements"], names)
+        elif "error_message" in element:
+            yield ":".join(names), element["error_message"]
 
 
 def _directory_to_items(directory):
