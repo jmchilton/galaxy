@@ -55,6 +55,21 @@ class BaseFetchDataTarget(FetchBaseModel):
     auto_decompress: bool = AutoDecompressField
 
 
+class FetchDatasetHash(Model):
+    hash_function: HashFunctionNames
+    hash_value: str
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class HasChecksums(FetchBaseModel):
+    MD5: Optional[str] = Field(None, description=HELP_TERMS.get_term("galaxy.dataFetch.MD5"))
+    SHA1: Optional[str] = Field(None, alias="SHA-1", description=HELP_TERMS.get_term("galaxy.dataFetch.SHA1"))
+    SHA256: Optional[str] = Field(None, alias="SHA-256", description=HELP_TERMS.get_term("galaxy.dataFetch.SHA256"))
+    SHA512: Optional[str] = Field(None, alias="SHA-512", description=HELP_TERMS.get_term("galaxy.dataFetch.SHA512"))
+    hashes: Optional[list[FetchDatasetHash]] = None
+
+
 class ItemsFromSrc(str, Enum):
     url = "url"
     files = "files"
@@ -108,7 +123,7 @@ class LibraryDestination(FetchBaseModel):
     synopsis: Optional[str] = Field(None, description="Description for library to create")
 
 
-class ExtraFiles(FetchBaseModel):
+class ExtraFiles(HasChecksums):
     items_from: Optional[str] = None
     src: Src
     fuzzy_root: Optional[bool] = Field(
@@ -117,14 +132,7 @@ class ExtraFiles(FetchBaseModel):
     )
 
 
-class FetchDatasetHash(Model):
-    hash_function: HashFunctionNames
-    hash_value: str
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class BaseDataElement(FetchBaseModel):
+class BaseDataElement(HasChecksums):
     name: Optional[CoercedStringType] = None
     dbkey: str = Field("?", description=HELP_TERMS.get_term("galaxy.dataFetch.dbkey"))
     info: Optional[str] = Field(None, description=HELP_TERMS.get_term("galaxy.dataFetch.info"))
@@ -138,11 +146,6 @@ class BaseDataElement(FetchBaseModel):
     auto_decompress: bool = AutoDecompressField
     items_from: Optional[ElementsFromType] = Field(None, validation_alias=AliasChoices("items_from", "elements_from"))
     collection_type: Optional[str] = None
-    MD5: Optional[str] = Field(None, description=HELP_TERMS.get_term("galaxy.dataFetch.MD5"))
-    SHA1: Optional[str] = Field(None, alias="SHA-1", description=HELP_TERMS.get_term("galaxy.dataFetch.SHA1"))
-    SHA256: Optional[str] = Field(None, alias="SHA-256", description=HELP_TERMS.get_term("galaxy.dataFetch.SHA256"))
-    SHA512: Optional[str] = Field(None, alias="SHA-512", description=HELP_TERMS.get_term("galaxy.dataFetch.SHA512"))
-    hashes: Optional[list[FetchDatasetHash]] = None
     description: Optional[str] = None
     model_config = ConfigDict(extra="forbid")
     # It'd be nice to restrict this to just the top level and only if creating a collection
@@ -175,7 +178,7 @@ class FtpImportElement(BaseDataElement):
     collection_type: Optional[str] = None
 
 
-class ItemsFromModel(Model):
+class ItemsFromModel(HasChecksums):
     src: ItemsFromSrc
     path: Optional[str] = None
     ftp_path: Optional[str] = None
@@ -183,7 +186,7 @@ class ItemsFromModel(Model):
     url: Optional[str] = None
 
 
-class FtpImportTarget(BaseCollectionTarget):
+class FtpImportTarget(BaseCollectionTarget, HasChecksums):
     src: Literal["ftp_import"]
     ftp_path: str
     items_from: Optional[ElementsFromType] = Field(None, validation_alias=AliasChoices("items_from", "elements_from"))
