@@ -150,8 +150,6 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
             target_metadata["tags"] = tags
         if created_from_basename:
             target_metadata["created_from_basename"] = created_from_basename
-        if "error_message" in src_item:
-            target_metadata["error_message"] = src_item["error_message"]
         if row := src_item.get("row", None):
             target_metadata["row"] = row
         return target_metadata
@@ -283,7 +281,6 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
                     _handle_hash_validation(hash_dict["hash_function"], hash_dict["hash_value"], path)
                 except Exception as e:
                     error_message = str(e)
-                    item["error_message"] = error_message
 
         dbkey = item.get("dbkey", "?")
 
@@ -423,6 +420,8 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
             "info": info,
             "state": effective_state,
         }
+        if error_message:
+            rval["error_message"] = error_message
         if path:
             rval["filename"] = path
         if staged_extra_files:
