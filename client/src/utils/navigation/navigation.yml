@@ -99,6 +99,11 @@ activity_bar:
   selectors:
     more: '#activity-settings'
 
+  settings:
+    selectors:
+      hide: '.activity-settings-item[data-activity-id="${id}"] [data-description="hide activity"]'
+      show: '.activity-settings-item[data-activity-id="${id}"] [data-description="show activity"]'
+
 preferences:
   selectors:
     activity_expand: ".activity-panel-footer"
