@@ -144,6 +144,7 @@ function onDisplay($event: MouseEvent) {
             v-if="isRunningInteractiveTool"
             v-g-tooltip.hover
             class="delete-btn"
+            data-description="stop interactive tool"
             :title="localize('Stop this Interactive Tool')"
             size="small"
             icon-only

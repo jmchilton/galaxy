@@ -82,16 +82,24 @@ const secondaryActions: CardAction[] = [
     },
 ];
 
-const currentStatus = computed<{ title: string; icon: IconDefinition; class?: string }>(() => {
+// `state` names the status for the card's data-entry-point-card-state attribute, which tests select on.
+const currentStatus = computed<{
+    state: "waiting" | "none" | "starting" | "active" | "multiple";
+    title: string;
+    icon: IconDefinition;
+    class?: string;
+}>(() => {
     if (entryPointsForJob.value(props.jobId).length === 0) {
         if (!job.value || !stateIsTerminal(job.value)) {
             return {
+                state: "waiting",
                 title: "Waiting for Interactive Tool session(s) to become available",
                 icon: faSpinner,
                 class: "fa-spin",
             };
         } else {
             return {
+                state: "none",
                 title: "No Interactive Tool sessions are currently available",
                 icon: faMinus,
             };
@@ -99,19 +107,25 @@ const currentStatus = computed<{ title: string; icon: IconDefinition; class?: st
     } else if (entryPointsForJob.value(props.jobId).length === 1) {
         if (entryPointsForJob.value(props.jobId)[0]?.active) {
             return {
+                state: "active",
                 title: "There is an Interactive Tool session available",
                 icon: faCircle,
                 class: "status-dot",
             };
         } else {
             return {
+                state: "starting",
                 title: "There is an Interactive Tool session available, waiting for it to become active",
                 icon: faSpinner,
                 class: "fa-spin",
             };
         }
     } else {
-        return { title: "There are multiple Interactive Tool sessions available", icon: faLayerGroup };
+        return {
+            state: "multiple",
+            title: "There are multiple Interactive Tool sessions available",
+            icon: faLayerGroup,
+        };
     }
 });
 </script>
@@ -132,6 +146,7 @@ const currentStatus = computed<{ title: string; icon: IconDefinition; class?: st
                 :secondary-actions="secondaryActions"
                 :title="currentStatus.title"
                 :title-icon="currentStatus"
+                :data-entry-point-card-state="currentStatus.state"
                 title-size="text">
                 <template v-slot:description>
                     <div v-if="entryPointsForJob(props.jobId).length > 1" class="entry-points-grid">

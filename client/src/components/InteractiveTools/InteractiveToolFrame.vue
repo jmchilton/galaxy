@@ -32,6 +32,14 @@ const frameUrl = computed(() => {
     return null;
 });
 
+// Names the tool's status for tests, as the panel and the list do; unset until the tool is found.
+const entryPointState = computed(() => {
+    if (loading.value || !entryPoint.value) {
+        return undefined;
+    }
+    return entryPoint.value.active ? "running" : "starting";
+});
+
 onMounted(async () => {
     // Ensure we have the entry points loaded
     try {
@@ -48,11 +56,11 @@ onMounted(async () => {
 </script>
 
 <template>
-    <div class="interactive-tool-frame">
+    <div class="interactive-tool-frame" :data-entry-point-state="entryPointState">
         <div v-if="loading" class="d-flex justify-content-center align-items-center h-100">
             <LoadingSpan message="Loading interactive tool" />
         </div>
-        <div v-else-if="error" class="alert alert-danger m-3">
+        <div v-else-if="error" class="alert alert-danger m-3" data-description="interactive tool frame error">
             {{ error }}
         </div>
         <iframe

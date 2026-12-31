@@ -131,8 +131,10 @@ onMounted(() => {
         <GTable id="interactive-tool-table" show-empty striped :fields="fields" :items="filteredTools">
             <template v-slot:empty>
                 <GAlert variant="info" show class="mb-0">
-                    <div v-if="isActiveToolsListEmpty">You do not have active interactive tools yet</div>
-                    <div v-else-if="showNotFound">
+                    <div v-if="isActiveToolsListEmpty" data-description="no active interactive tools">
+                        You do not have active interactive tools yet
+                    </div>
+                    <div v-else-if="showNotFound" data-description="no matching interactive tools">
                         No matching entries found for:
                         <span class="font-weight-bold"> {{ filter }} </span>.
                     </div>
@@ -176,8 +178,10 @@ onMounted(() => {
             </template>
 
             <template v-slot:cell(job_info)="{ item }">
-                <span v-if="item.active"> Running </span>
-                <span v-else> Starting </span>
+                <span v-if="item.active" :id="createId('status', item.id)" data-entry-point-state="running">
+                    Running
+                </span>
+                <span v-else :id="createId('status', item.id)" data-entry-point-state="starting"> Starting </span>
             </template>
 
             <template v-slot:cell(created_time)="{ item }">

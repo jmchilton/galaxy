@@ -221,6 +221,7 @@ const isFirstLoad = computed(() => isLoading.value && loadedDatasetId.value !== 
             </BNavItem>
             <BNavItem
                 v-if="showExplore"
+                data-description="dataset explore tab"
                 title="Launch interactive tools that accept this dataset"
                 :active="tab === 'explore'"
                 :to="`/datasets/${datasetId}/explore`">

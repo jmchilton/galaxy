@@ -3600,6 +3600,56 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         """Replace the history panel's filter text with ``text``, e.g. ``deleted:true``."""
         self.components.history_panel.search.wait_for_and_clear_and_send_keys(text)
 
+    def interactive_tools_panel_open(self) -> None:
+        """Open the Activity Bar's Interactive Tools panel, unless it is already open."""
+        interactive_tools = self.components.interactive_tools
+        self._ensure_panel_open(interactive_tools.panel._, interactive_tools.activity.wait_for_and_click)
+
+    def interactive_tools_panel_active_tool(self, name: str) -> SmartTarget:
+        """The Interactive Tools panel's entry for active tool ``name``, with its parts as children.
+
+        The panel shows no other handle than the name, so ``name`` has to be unique among the user's active tools.
+        """
+        return self.components.interactive_tools.panel.active_tool._(name=css_attribute_value(name))
+
+    def interactive_tools_panel_wait_for_running(self, name: str) -> None:
+        """Wait until the Interactive Tools panel lists active tool ``name`` as Running."""
+        running = self.interactive_tools_panel_active_tool(name).running
+        running.wait_for_visible(wait_type=WAIT_TYPES.GIE_SPAWN)
+
+    def interactive_tools_panel_stop_tool(self, name: str) -> None:
+        """Stop active interactive tool ``name`` with its panel stop button; waits for it to leave the list."""
+        active_tool = self.interactive_tools_panel_active_tool(name)
+        active_tool.stop.wait_for_and_click()
+        active_tool.wait_for_absent()
+
+    def interactive_tools_panel_open_tool(self, name: str) -> str:
+        """Open active interactive tool ``name`` from the panel in the center frame; returns the frame's URL."""
+        active_tool = self.interactive_tools_panel_active_tool(name)
+        tool_url = active_tool.open_in_new_tab.wait_for_visible().get_attribute("href")
+        active_tool.open.wait_for_and_click()
+        frame = self.components.interactive_tools.frame._
+
+        def frame_shows_tool():
+            # Another tool's frame may still be up; wait for this one's address.
+            return frame.wait_for_visible().get_attribute("src") == tool_url
+
+        self._wait_on(frame_shows_tool, f"the center frame to show interactive tool [{name}]")
+        return tool_url
+
+    def interactive_tools_activity_wait_for_count(self, count: int) -> None:
+        """Wait until the Activity Bar's Interactive Tools button counts ``count`` active tools.
+
+        The button shows no more than 99.
+        """
+        interactive_tools = self.components.interactive_tools
+        if count:
+            indicator = interactive_tools.activity_indicator_count(count=min(count, 99))
+            indicator.wait_for_visible(wait_type=WAIT_TYPES.GIE_SPAWN)
+        else:
+            interactive_tools.activity.wait_for_visible()
+            interactive_tools.activity_indicator.wait_for_absent(wait_type=WAIT_TYPES.GIE_SPAWN)
+
     def open_history_multi_view(self):
         """Open History Multiview from the history panel's histories menu."""
         self.components.history_panel.histories_operation_menu.wait_for_and_click()
