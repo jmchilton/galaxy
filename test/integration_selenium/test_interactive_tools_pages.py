@@ -3,7 +3,10 @@ from ._base_interactive_tools import BaseInteractiveToolsSeleniumIntegration
 
 
 class TestInteractiveToolsPagesSeleniumIntegration(BaseInteractiveToolsSeleniumIntegration):
-    """The center panel's pages for interactive tools: the list of active tools and one tool's display."""
+    """The center panel's pages for interactive tools, and the command palette's way to them.
+
+    The list of active tools, one tool's display, and the palette's interactive tools scope.
+    """
 
     def _open_list(self) -> None:
         # The activity opens its side panel and routes the center panel to the list.
@@ -119,3 +122,31 @@ class TestInteractiveToolsPagesSeleniumIntegration(BaseInteractiveToolsSeleniumI
         # The stopped tool's server is going away; its page must not keep it framed.
         self.components.interactive_tools.frame._.wait_for_absent()
         self._assert_stopped(entry_point)
+
+    @selenium_test
+    def test_command_palette_lists_interactive_tools(self):
+        entry_point = self._create_active_entry_point()
+
+        self.home()
+        self.command_palette_open()
+        self.command_palette_type("it:")
+        assert self.command_palette_badge_text() == "Interactive tools"
+        palette = self.components.command_palette
+        self.command_palette_wait_for_option(entry_point.name)
+        palette.section(section="interactiveTools:running").wait_for_visible()
+        palette.section(section="interactiveTools:available").wait_for_visible()
+        self.screenshot("interactive_tools_command_palette")
+
+        # The Available section shows only its first few tools, so search the scope for the one to find.
+        self.command_palette_type("simple")
+        self.command_palette_wait_for_option("interactivetool_simple")
+        palette.section(section="interactiveTools:running").wait_for_absent()
+        # Escape empties the query and keeps the scope.
+        self.send_escape()
+        self.command_palette_wait_for_input_value("")
+        assert self.command_palette_badge_text() == "Interactive tools"
+
+        self.command_palette_click_option(entry_point.name)
+        frame_url = self.components.interactive_tools.frame._.wait_for_visible().get_attribute("src")
+        self._assert_entry_point_address(frame_url, entry_point)
+        assert f"/interactivetool_entry_points/{entry_point.id}/display" in self.current_url
