@@ -195,6 +195,22 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
 
     @selenium_test
     @managed_history
+    def test_build_paired_list_keeps_dragged_column_width(self):
+        self._upload_and_select_pasted(*UNMATCHED_FASTA_NAMES)
+        self.history_panel_build_list_of_pairs()
+        _, grid_width = self._builder_columns_and_grid_width()
+        fitted_width = self._builder_column_width("datasets")
+        resize_handle = self.components.collection_builders.list_wizard.column_resize_handle
+        self.mouse_drag(resize_handle(column_identifier="datasets").wait_for_visible(), to_offset=(100, 0))
+        dragged_width = self._builder_column_width("datasets")
+        assert dragged_width > fitted_width + 50, (fitted_width, dragged_width)
+
+        # fitting the columns to the wider grid would reset the width the user chose
+        self.upload_activity_close()
+        self._assert_builder_column_width_kept("datasets", dragged_width, grid_wider_than=grid_width)
+
+    @selenium_test
+    @managed_history
     def test_build_paired_unpaired_list(self):
         self._upload_and_select_pasted("commonprefix_1.fasta", "commonprefix_2.fasta", "unmatched.fasta")
         self.history_panel_build_list_of_paired_or_unpaireds()
@@ -289,6 +305,17 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
             list_wizard.columns_viewport.selector,
         )
         return columns_width, grid_width
+
+    def _builder_column_width(self, column_identifier: str) -> float:
+        header = self.components.collection_builders.list_wizard.column_header(column_identifier=column_identifier)
+        return self.execute_script("return arguments[0].getBoundingClientRect().width;", header.wait_for_visible())
+
+    @retry_assertion_during_transitions
+    def _assert_builder_column_width_kept(self, column_identifier: str, width: float, grid_wider_than: float):
+        _, grid_width = self._builder_columns_and_grid_width()
+        assert grid_width > grid_wider_than, f"the grid is {grid_width}px wide, expected more than {grid_wider_than}px"
+        column_width = self._builder_column_width(column_identifier)
+        assert abs(column_width - width) <= 1, f"the column is {column_width}px wide, was {width}px"
 
     @retry_assertion_during_transitions
     def _assert_builder_columns_fill_grid(self, wider_than: float):
