@@ -1,3 +1,4 @@
+from galaxy.selenium.keys import Key
 from .framework import (
     managed_history,
     selenium_test,
@@ -73,3 +74,28 @@ class TestHistoryExport(SeleniumTestCase):
         last_export_record.preparing_export_badge.wait_for_absent(wait_type=self.wait_types.DATABASE_OPERATION)
         last_export_record.download_btn.wait_for_visible()
         self.screenshot("history_export_rocrate_download_ready")
+
+    @selenium_test
+    @managed_history
+    def test_history_export_wizard_with_keyboard(self):
+        """The wizard's format and destination cards work without a mouse."""
+        self.home()
+        self.click_history_option_export_to_file()
+        history_export_tasks = self.components.history_export_tasks
+
+        # Pick the format that isn't the default by mouse, so the keyboard starts beside the cards.
+        history_export_tasks.select_format(format="tar.gz").wait_for_and_click()
+        history_export_tasks.selected_format(format="tar.gz").wait_for_present()
+        self.tab_to("RO-Crate", direction="backwards")
+        self.screenshot("history_export_format_card_focused")
+        self.press(Key.SPACE)
+        history_export_tasks.selected_format(format="rocrate.zip").wait_for_present()
+        self.press(Key.ENTER, element=self.tab_to("Next"))
+
+        history_export_tasks.select_destination(destination="download").wait_for_visible()
+        self.tab_to("Temporary Direct Download", direction="backwards")
+        self.screenshot("history_export_destination_card_focused")
+        self.press(Key.ENTER)
+        history_export_tasks.selected_destination(destination="download").wait_for_present()
+        self.press(Key.ENTER, element=self.tab_to("Next"))
+        history_export_tasks.export_button.wait_for_visible()

@@ -2,6 +2,7 @@
 
 import pytest
 
+from galaxy.selenium.keys import Key
 from galaxy_test.base.decorators import (
     requires_admin,
     requires_new_history,
@@ -257,6 +258,26 @@ class TestUploadActivityDataLibrary(SeleniumTestCase, UsesHistoryItemAssertions)
         assert sorted(d["id"] for d in datasets) == sorted(e["object"]["id"] for e in hdca["elements"])
         assert not any(d["visible"] for d in datasets)
         assert self.history_contents(current_history_id) == []
+
+    @selenium_test
+    @managed_history
+    @requires_admin
+    @requires_new_library
+    def test_browse_data_library_with_keyboard(self):
+        """Tab and Enter open a library and its folder, and Space picks a dataset."""
+        library_name = self._create_and_populate_library(["3.bed"], subfolders={"keyboard folder": ["1.bed"]})
+        self.upload_context("data-library")
+        upload = self.components.upload_activity
+        upload.data_library_library_label(label=library_name).wait_for_visible()
+
+        self.tab_to_row(library_name)
+        self.screenshot("upload_data_library_row_focused")
+        self.press(Key.ENTER)
+        upload.data_library_item_label(label="keyboard folder").wait_for_visible()
+        self.press(Key.ENTER, element=self.tab_to_row("keyboard folder"))
+        upload.data_library_item_label(label="1.bed").wait_for_visible()
+        self.press(Key.SPACE, element=self.tab_to("Select 1.bed"))
+        upload.data_library_add_selected_enabled.wait_for_visible()
 
     def _assert_target_history_change_link_in_banner(self):
         upload_activity = self.components.upload_activity

@@ -464,6 +464,16 @@ class TestWithSeleniumMixin(GalaxyTestSeleniumContext, UsesApiTestCaseMixin, Use
         """Expose the session test HTTP server to every Selenium test as ``self.test_http_server``."""
         self.test_http_server = test_http_server
 
+    def tab_to_row(self, name: str) -> WebElementProtocol:
+        """Press Tab until the button of the table row with this name has focus. The name is beside the button."""
+        for _ in range(100):
+            self.press(Key.TAB)
+            focused = self.active_element()
+            cell_id = focused.get_attribute("aria-labelledby")
+            if cell_id and self.find_element_by_id(cell_id).text.strip() == name:
+                return focused
+        raise Exception(f"Could not tab to a table row named '{name}'")
+
     def assert_baseline_accessibility(self):
         axe_results = self.axe_eval()
         assert_baseline_accessible(axe_results)
