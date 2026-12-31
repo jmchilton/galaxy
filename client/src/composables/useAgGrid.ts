@@ -15,6 +15,12 @@ const AgGridVue = Object.assign(
     VUE3_MODE,
 );
 
+/**
+ * A `minWidth` for columns that are fitted to the grid's width, so that a grid too narrow for its columns
+ * scrolls sideways instead. Wide enough for an accession like SRR5680996 with the cell's padding.
+ */
+export const READABLE_COLUMN_MIN_WIDTH = 125;
+
 /** `forceGridSize` defaults to fitting the columns to the grid's width. */
 export function useAgGrid(forceGridSize?: () => void) {
     const gridApi = ref<GridApi | null>(null);

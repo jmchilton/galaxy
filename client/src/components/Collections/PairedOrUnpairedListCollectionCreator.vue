@@ -9,7 +9,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import type { components, CreateNewCollectionPayload, HDASummary, HistoryItemSummary } from "@/api";
 import { useConfirmDialog } from "@/composables/confirmDialog";
 import { useToast } from "@/composables/toast";
-import { useAgGrid } from "@/composables/useAgGrid";
+import { READABLE_COLUMN_MIN_WIDTH, useAgGrid } from "@/composables/useAgGrid";
 import { usePairingDatasetTargetsStore } from "@/stores/collectionBuilderItemsStore";
 import localize from "@/utils/localization";
 
@@ -40,6 +40,7 @@ import {
 } from "./pairing";
 
 import AutoPairing from "./common/AutoPairing.vue";
+import { PAIRED_DATASET_CELL_MIN_WIDTH } from "./common/PairedDatasetCellComponent.vue";
 import PairedOrUnpairedListCreatorHelp from "./PairedOrUnpairedListCreatorHelp.vue";
 import GAlert from "@/components/BaseComponents/GAlert.vue";
 import GButton from "@/components/BaseComponents/GButton.vue";
@@ -70,7 +71,8 @@ interface Props {
 
 const props = defineProps<Props>();
 
-const { gridApi, AgGridVue, onGridReady, resize, theme } = useAgGrid();
+// The columns flex to the grid's width, so there is nothing to size once the grid is ready.
+const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid(() => {});
 
 const { updateIdentifierIfUnchanged } = useUpdateIdentifiersForRemoveExtensions(props);
 
@@ -122,6 +124,9 @@ const defaultColDef = ref<ColDef>({
     sortable: false,
     filter: false,
     resizable: true,
+    minWidth: READABLE_COLUMN_MIN_WIDTH,
+    // Share the grid's width, and follow it when it changes. A column the user drags keeps its width.
+    flex: 1,
 });
 
 const rowData = ref<RowT[]>([]);
@@ -135,6 +140,7 @@ const columnDefs = computed(() => {
             editable: false,
             cellRenderer: "PairedDatasetCellComponent",
             rowDrag: true,
+            minWidth: PAIRED_DATASET_CELL_MIN_WIDTH,
         };
     } else {
         datasets = {
@@ -179,6 +185,8 @@ const columnDefs = computed(() => {
         editable: false,
         cellRenderer: "CellDiscardComponent",
         width: 65,
+        minWidth: 65,
+        flex: 0,
     };
     const status: ColDef = {
         headerName: "Status",
@@ -186,6 +194,8 @@ const columnDefs = computed(() => {
         editable: false,
         cellRenderer: "CellStatusComponent",
         width: 65,
+        minWidth: 65,
+        flex: 0,
     };
     return [datasets, ...identifierColumns, discard, status];
 });
@@ -554,7 +564,7 @@ async function attemptCreate() {
     onCollectionCreate(props.collectionType, listIdentifiers);
 }
 
-defineExpose({ attemptCreate, redraw: resize });
+defineExpose({ attemptCreate });
 
 function applyFilters(forwardFilter: string, reverseFilter: string) {
     currentForwardFilter.value = forwardFilter;
@@ -880,7 +890,7 @@ export default {
                             {{ localize("Reset") }}
                         </GButton>
                     </div>
-                    <div :style="style" :class="theme">
+                    <div :style="style" :class="theme" data-description="paired or unpaired list grid">
                         <!-- ag-grid animates rows by default since 31; a removed row would linger at its old index. -->
                         <AgGridVue
                             :animate-rows="false"

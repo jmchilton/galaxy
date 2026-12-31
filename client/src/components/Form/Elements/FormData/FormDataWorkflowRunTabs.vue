@@ -2,7 +2,7 @@
 import { faEye, faUpload } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { storeToRefs } from "pinia";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed } from "vue";
 
 import type { HDCASummary } from "@/api";
 import type { CollectionBuilderType } from "@/components/Collections/common/buildCollectionModal";
@@ -95,26 +95,10 @@ function collectionFailed(collectionId: string) {
     emit("failed-data", { id: collectionId, src: "hdca" });
 }
 
-const creatorIndex = ref();
-
 function goToFirstWorkflowTab() {
     emit("focus");
     currentWorkflowTab.value = WorkflowRunTabs.view;
 }
-
-// hack for AG grid - it doesn't resize automatically so we need to force it
-// to resize when the tab has a window
-watch(
-    currentWorkflowTab,
-    () => {
-        nextTick(() => {
-            if (creatorIndex.value && currentWorkflowTab.value === WorkflowRunTabs.create) {
-                creatorIndex.value.redrawCreator();
-            }
-        });
-    },
-    { immediate: true },
-);
 </script>
 
 <template>
@@ -140,7 +124,6 @@ watch(
         <div v-show="currentWorkflowTab === WorkflowRunTabs.create && props.currentVariant?.src === 'hdca'">
             <CollectionCreatorIndex
                 v-if="currentHistoryId && props.collectionType"
-                ref="creatorIndex"
                 :history-id="currentHistoryId"
                 :collection-type="props.collectionType"
                 show

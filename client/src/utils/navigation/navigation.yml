@@ -637,6 +637,14 @@ collection_builders:
       cell_input: '[aria-rowindex="${row_index}"] [col-id="${column_identifier}"] input'
       element_name: '[data-description="list dataset collection element"][data-hid="${hid}"] .click-to-edit-label'
       element_name_input: '[data-description="list dataset collection element"][data-hid="${hid}"] input'
+    grid:
+      selectors:
+        _: '[data-description="paired or unpaired list grid"]'
+        # the part of the grid the columns are laid out in, which scrolls sideways when they don't fit
+        columns_viewport: '${_} .ag-center-cols-viewport'
+        column_headers: '${_} .ag-header-cell'
+        column_header: '${_} .ag-header-cell[col-id="${column_identifier}"]'
+        column_resize_handle: '${_} .ag-header-cell[col-id="${column_identifier}"] .ag-header-cell-resize'
     row:
       selectors:
         _: '[row-index="${index}"]'

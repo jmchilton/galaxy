@@ -972,8 +972,7 @@ describe("FormData", () => {
     it("drops a created collection from the selection and options once its import fails", async () => {
         const CollectionCreatorIndexStub = {
             emits: ["created-collection", "failed-collection"],
-            setup(_props: unknown, { emit, expose }: SetupContext) {
-                expose({ redrawCreator: () => {} });
+            setup(_props: unknown, { emit }: SetupContext) {
                 return () =>
                     h("div", [
                         h("button", {
