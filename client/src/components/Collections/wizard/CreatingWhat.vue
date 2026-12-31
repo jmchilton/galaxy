@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { BCard, BCardGroup, BCardTitle } from "bootstrap-vue";
-
-import { borderVariant } from "@/components/Common/Wizard/utils";
+import { BCardGroup } from "bootstrap-vue";
 
 import type { RulesCreatingWhat } from "./types";
+
+import SelectableCard from "@/components/Common/SelectableCard.vue";
 
 interface Props {
     creatingWhat: RulesCreatingWhat;
@@ -16,28 +16,24 @@ defineProps<Props>();
 
 <template>
     <BCardGroup deck>
-        <BCard
+        <SelectableCard
+            title="Datasets"
             data-creating-what="datasets"
             class="wizard-selection-card"
-            :border-variant="borderVariant(creatingWhat === 'datasets')"
-            @click="emit('onChange', 'datasets')">
-            <BCardTitle>
-                <b>Datasets</b>
-            </BCardTitle>
+            :selected="creatingWhat === 'datasets'"
+            @select="emit('onChange', 'datasets')">
             <div>
                 This option lets you import any number of individual Galaxy datasets. These will be unique items in your
                 Galaxy history.
             </div>
-        </BCard>
-        <BCard
+        </SelectableCard>
+        <SelectableCard
+            title="Collections"
             data-creating-what="collections"
             class="wizard-selection-card"
-            :border-variant="borderVariant(creatingWhat === 'collections')"
-            @click="emit('onChange', 'collections')">
-            <BCardTitle>
-                <b>Collections</b>
-            </BCardTitle>
+            :selected="creatingWhat === 'collections'"
+            @select="emit('onChange', 'collections')">
             <div>This option lets you create or more Galaxy dataset collections.</div>
-        </BCard>
+        </SelectableCard>
     </BCardGroup>
 </template>

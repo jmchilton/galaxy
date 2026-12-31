@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { BCard, BCardTitle } from "bootstrap-vue";
-
-import { borderVariant } from "@/components/Common/Wizard/utils";
+import SelectableCard from "@/components/Common/SelectableCard.vue";
 
 interface Props {
     selected: boolean;
@@ -13,17 +11,15 @@ const emit = defineEmits(["select"]);
 </script>
 
 <template>
-    <BCard
+    <SelectableCard
+        title="An Existing Collection"
         data-import-source-from="collection"
         class="wizard-selection-card"
-        :border-variant="borderVariant(selected)"
-        @click="emit('select', 'collection')">
-        <BCardTitle>
-            <b>An Existing Collection</b>
-        </BCardTitle>
+        :selected="selected"
+        @select="emit('select', 'collection')">
         <div>
             <!-- TODO: replace collection with an english expression -->
             Fill in sample sheet data from an existing collection.
         </div>
-    </BCard>
+    </SelectableCard>
 </template>

@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { BCard, BCardGroup, BFormGroup } from "bootstrap-vue";
+import { BCardGroup, BFormGroup } from "bootstrap-vue";
 import { computed, reactive, ref, watch } from "vue";
 
 import type { ModelStoreFormat } from "@/api";
 import { useWizard } from "@/components/Common/Wizard/useWizard";
-import { borderVariant } from "@/components/Common/Wizard/utils";
 import type { ExportPlugin } from "@/components/Workflow/Invocation/Export/Plugins";
 import { useFileSources } from "@/composables/fileSources";
 import { useMarkdown } from "@/composables/markdown";
@@ -19,6 +18,7 @@ import ExportIncludeOptions from "@/components/Common/ExportIncludeOptions.vue";
 import ExportRemoteSourceSelector from "@/components/Common/ExportRemoteSourceSelector.vue";
 import RDMCredentialsInfo from "@/components/Common/RDMCredentialsInfo.vue";
 import RDMDestinationSelector from "@/components/Common/RDMDestinationSelector.vue";
+import SelectableCard from "@/components/Common/SelectableCard.vue";
 import GenericWizard from "@/components/Common/Wizard/GenericWizard.vue";
 import FileSourceNameSpan from "@/components/FileSources/FileSourceNameSpan.vue";
 
@@ -280,20 +280,19 @@ function resetWizard() {
 
             <div v-if="wizard.isCurrent('select-destination')">
                 <BCardGroup deck>
-                    <BCard
+                    <SelectableCard
                         v-for="target in exportDestinationTargets"
                         :key="target.destination"
                         :data-history-export-destination="target.destination"
-                        :border-variant="borderVariant(exportData.destination === target.destination)"
-                        :header-bg-variant="exportData.destination === target.destination ? 'primary' : 'default'"
-                        :header-text-variant="exportData.destination === target.destination ? 'white' : 'default'"
-                        :header="target.label"
+                        :selected="exportData.destination === target.destination"
+                        :title="target.label"
+                        title-in-header
                         class="wizard-selection-card"
-                        @click="exportData.destination = target.destination">
+                        @select="exportData.destination = target.destination">
                         <div
                             v-sanitize-html:links="renderMarkdown(target.markdownDescription)"
                             class="destination-description" />
-                    </BCard>
+                    </SelectableCard>
                 </BCardGroup>
             </div>
 
@@ -388,7 +387,6 @@ function resetWizard() {
 }
 
 .wizard-selection-card {
-    cursor: pointer;
     transition: border-color 0.15s ease-in-out;
 
     &:hover {

@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { BCard, BCardTitle } from "bootstrap-vue";
-
-import { borderVariant } from "@/components/Common/Wizard/utils";
-
 import type { RulesCreatingWhat } from "./types";
+
+import SelectableCard from "@/components/Common/SelectableCard.vue";
 
 interface Props {
     selected: boolean;
@@ -16,16 +14,14 @@ const emit = defineEmits(["select"]);
 </script>
 
 <template>
-    <BCard
+    <SelectableCard
+        title="External Workbook"
         data-import-source-from="workbook"
         class="wizard-selection-card"
-        :border-variant="borderVariant(selected)"
-        @click="emit('select', 'workbook')">
-        <BCardTitle>
-            <b>External Workbook</b>
-        </BCardTitle>
+        :selected="selected"
+        @select="emit('select', 'workbook')">
         <div>
             Fill in URLs/URIs as well as sample sheet in an external workbook using tools like Excel or Google Sheets.
         </div>
-    </BCard>
+    </SelectableCard>
 </template>

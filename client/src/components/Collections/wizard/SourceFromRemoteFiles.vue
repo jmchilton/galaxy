@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { BCard, BCardTitle } from "bootstrap-vue";
-
-import { borderVariant } from "@/components/Common/Wizard/utils";
+import SelectableCard from "@/components/Common/SelectableCard.vue";
 
 interface Props {
     selected: boolean;
@@ -16,17 +14,15 @@ const emit = defineEmits(["select"]);
 </script>
 
 <template>
-    <BCard
+    <SelectableCard
+        title="Remote Files"
         data-import-source-from="remote_files"
         class="wizard-selection-card"
-        :border-variant="borderVariant(selected)"
-        @click="emit('select', 'remote_files')">
-        <BCardTitle>
-            <b>Remote Files</b>
-        </BCardTitle>
+        :selected="selected"
+        @select="emit('select', 'remote_files')">
         <div v-if="forWhat === 'rule_builder'">
             This option lets you select a folder of file URIs from Galaxy's configured "remote file" repositories.
         </div>
         <div v-else>Select a folder of file URIs from Galaxy's configured "remote file" repositories.</div>
-    </BCard>
+    </SelectableCard>
 </template>

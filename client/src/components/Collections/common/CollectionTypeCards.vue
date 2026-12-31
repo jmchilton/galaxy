@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { BCard, BCardText, BCardTitle } from "bootstrap-vue";
+import { BCardText } from "bootstrap-vue";
 import { computed } from "vue";
-
-import { borderVariant } from "@/components/Common/Wizard/utils";
 
 import {
     type CollectionTypeContext,
@@ -11,6 +9,8 @@ import {
     KNOWN_COLLECTION_TYPE_GROUPS,
     type KnownCollectionType,
 } from "./knownCollectionTypes";
+
+import SelectableCard from "@/components/Common/SelectableCard.vue";
 
 const props = defineProps<{
     value?: string | null;
@@ -34,20 +34,19 @@ const sections = computed<{ group?: string; types: KnownCollectionType[] }[]>(()
         <section v-for="{ group, types: sectionTypes } in sections" :key="group" class="collection-type-group">
             <h3 v-if="group" class="collection-type-group-title">{{ group }}</h3>
             <div class="collection-type-card-grid" :class="{ 'collection-type-card-grid-ungrouped': !group }">
-                <BCard
+                <SelectableCard
                     v-for="known in sectionTypes"
                     :key="known.collectionType"
                     :data-collection-type="known.collectionType"
                     class="collection-type-card wizard-selection-card"
-                    :border-variant="borderVariant(value === known.collectionType)"
+                    :selected="value === known.collectionType"
+                    :title="known.label"
+                    title-class="h-sm mb-1"
                     role="button"
                     tabindex="0"
-                    @click="emit('select', known.collectionType)"
+                    @select="emit('select', known.collectionType)"
                     @keydown.enter="emit('select', known.collectionType)"
                     @keydown.space.prevent="emit('select', known.collectionType)">
-                    <BCardTitle title-tag="h4" class="h-sm mb-1">
-                        <b>{{ known.label }}</b>
-                    </BCardTitle>
                     <!-- break long types like sample_sheet:paired_or_unpaired after a colon, not mid-word -->
                     <code v-if="!hideType" class="collection-type-card-type"
                         ><span v-for="(part, index) in known.collectionType.split(':')" :key="index"
@@ -57,7 +56,7 @@ const sections = computed<{ group?: string; types: KnownCollectionType[] }[]>(()
                     <BCardText class="collection-type-card-description">
                         {{ describeKnownCollectionType(known, context) }}
                     </BCardText>
-                </BCard>
+                </SelectableCard>
                 <slot v-if="!group" name="extra" />
             </div>
         </section>
@@ -126,7 +125,6 @@ const sections = computed<{ group?: string; types: KnownCollectionType[] }[]>(()
     &:hover,
     &:focus {
         border-color: lighten($brand-primary, 20%);
-        cursor: pointer;
     }
 }
 

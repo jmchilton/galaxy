@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { BCard, BCardTitle } from "bootstrap-vue";
 import { onMounted, ref, watch } from "vue";
 
 import type { ExtendedCollectionType } from "@/components/Form/Elements/FormData/types";
@@ -7,6 +6,7 @@ import type { SelectionItem } from "@/components/SelectionDialog/selectionTypes"
 import { datasetCollectionDialog } from "@/utils/dataModals";
 
 import GAlert from "@/components/BaseComponents/GAlert.vue";
+import SelectableCard from "@/components/Common/SelectableCard.vue";
 
 const emit = defineEmits(["onChange", "onError"]);
 const errorMessage = ref<string | undefined>(undefined);
@@ -64,18 +64,15 @@ onMounted(() => {
 </script>
 
 <template>
-    <BCard
+    <SelectableCard
+        title="Select collection"
         class="wizard-selection-card"
         data-description="selection collection card"
-        border-variant="primary"
-        @click="inputDialog">
-        <BCardTitle>
-            <b>Select collection</b>
-        </BCardTitle>
+        @select="inputDialog">
         <div>
             <GAlert v-if="errorMessage" show variant="danger">{{ errorMessage }}</GAlert>
             Select a dataset collection, the contents will be loaded as tabular data and made available for supplying
             sample sheet metadata.
         </div>
-    </BCard>
+    </SelectableCard>
 </template>
