@@ -49,3 +49,17 @@ class TestInteractiveToolsPagesSeleniumIntegration(BaseInteractiveToolsSeleniumI
         tools.no_matching_tools.wait_for_visible()
         tools.link(id=found.id).assert_absent()
         self.screenshot("interactive_tools_list_no_match")
+
+    @selenium_test
+    def test_interactive_tool_display_of_stopped_tool(self):
+        stopped = self._create_active_entry_point()
+        # A tool that is still running must not be shown in the stopped one's place.
+        self._create_active_entry_point()
+        self._stop_entry_point(stopped)
+
+        self.get(f"interactivetool_entry_points/{stopped.id}/display")
+        frame = self.components.interactive_tools.frame
+        # The same alert reports a failed request for the active tools; make sure it is the missing tool.
+        assert "not found" in frame.error.wait_for_text()
+        frame._.assert_absent()
+        self.screenshot("interactive_tool_frame_not_found")
