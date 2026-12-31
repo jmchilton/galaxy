@@ -9,11 +9,11 @@ import { useInvocationStore } from "@/stores/invocationStore";
 import { useWorkflowStore } from "@/stores/workflowStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
+import { jobsProgressText } from "./jobsProgressText";
 import {
     errorCount as jobStatesSummaryErrorCount,
     isTerminal,
     jobCount as jobStatesSummaryJobCount,
-    numTerminal,
     okCount as jobStatesSummaryOkCount,
     runningCount as jobStatesSummaryRunningCount,
 } from "./util";
@@ -190,17 +190,7 @@ const jobCount = computed<number>(() => {
     return jobStatesSummaryJobCount(jobStatesSummary.value);
 });
 
-const jobStatesStr = computed(() => {
-    if (jobStatesSummary.value === null) {
-        return "No jobs summary available yet.";
-    }
-
-    let jobStr = `${numTerminal(jobStatesSummary.value) || 0} of ${jobCount.value} jobs complete`;
-    if (!invocationSchedulingTerminal.value) {
-        jobStr += " (total number of jobs will change until all steps fully scheduled)";
-    }
-    return `${jobStr}.`;
-});
+const jobStatesStr = computed(() => jobsProgressText(jobStatesSummary.value, invocationSchedulingTerminal.value));
 
 watch(
     () => props.invocationId,
