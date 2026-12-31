@@ -114,3 +114,27 @@ class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsPanelSele
         self._assert_entry_point_address(frame_url, entry_point)
         assert f"/interactivetool_entry_points/{entry_point.id}/display" in self.current_url
         self.screenshot("interactive_tool_frame")
+
+    @selenium_test
+    def test_interactive_tools_panel_launch_list(self):
+        self.home()
+        self.interactive_tools_panel_open()
+        panel = self.components.interactive_tools.panel
+        simple = panel.tool(tool_id="interactivetool_simple")
+        two_entry_points = panel.tool(tool_id="interactivetool_two_entry_points")
+        simple.wait_for_visible()
+        two_entry_points.wait_for_visible()
+        self.screenshot("interactive_tools_panel_launch_list")
+
+        panel.search.wait_for_and_send_keys("two_entry")
+        simple.wait_for_absent()
+        two_entry_points.wait_for_visible()
+
+        panel.search.wait_for_and_clear_and_send_keys("no such interactive tool")
+        panel.no_matching_tools.wait_for_visible()
+        two_entry_points.assert_absent()
+
+        panel.search.wait_for_and_clear_and_send_keys("interactivetool_simple")
+        simple.wait_for_and_click()
+        self.components.tool_form.execute.wait_for_visible()
+        assert "tool_id=interactivetool_simple" in self.current_url
