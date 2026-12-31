@@ -1,5 +1,11 @@
 <template>
-    <BListGroup id="input-choices-menu" ref="menu" role="menu" @keyup.down="increment" @keyup.up="decrement">
+    <BListGroup
+        id="input-choices-menu"
+        ref="menu"
+        role="menu"
+        @keyup.down="increment"
+        @keyup.up="decrement"
+        @keydown.esc.stop="emit('leaveMenu')">
         <template v-if="allElements.length === 0">
             <BListGroupItem ref="menuItem" tabindex="0" role="menuitem">
                 No compatible input found in workflow
@@ -45,7 +51,12 @@ const { focused } = useFocusWithin(menu);
 
 const activeElement = ref(0);
 const menuItem = ref<HTMLLIElement[] | HTMLLIElement>();
-const emit = defineEmits<{ (e: "closeMenu", value: boolean): void }>();
+const emit = defineEmits<{
+    /** The menu lost the focus */
+    (e: "closeMenu", value: boolean): void;
+    /** Escape was pressed */
+    (e: "leaveMenu"): void;
+}>();
 
 onMounted(() => {
     if (menuItem.value) {
@@ -91,7 +102,7 @@ function decrement() {
 function terminalToInputObject(terminal: InputTerminalsAndInvalid, connected: boolean): InputObject {
     const step = stepStore.getStep(terminal.stepId);
     assertDefined(step);
-    const inputLabel = `${terminal.name} in step ${step.id + 1}: ${step.label}`;
+    const inputLabel = `${terminal.name} in step ${step.id + 1}: ${step.label || step.name}`;
     return { stepId: step.id, inputName: terminal.name, inputLabel, connected };
 }
 

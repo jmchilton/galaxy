@@ -171,6 +171,16 @@ describe("Node", () => {
         expect(wrapper.emitted("onActivate")).toEqual([[0]]);
     });
 
+    it("isn't activated by an Enter held since before its button got the focus", async () => {
+        const { wrapper } = mountNode(mount);
+        await flushPromises();
+        const enter = (repeat: boolean) => new KeyboardEvent("keydown", { key: "Enter", repeat, cancelable: true });
+
+        // The browser turns an Enter that isn't cancelled into a click
+        expect(wrapper.get("button").element.dispatchEvent(enter(true))).toBe(false);
+        expect(wrapper.get("button").element.dispatchEvent(enter(false))).toBe(true);
+    });
+
     it("isn't activated by Enter on Duplicate", async () => {
         const { wrapper } = mountNode(mount);
         await flushPromises();

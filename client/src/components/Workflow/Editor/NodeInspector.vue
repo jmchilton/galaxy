@@ -10,6 +10,8 @@ import { useWorkflowStores } from "@/composables/workflowStores";
 import { useWorkflowNodeInspectorStore } from "@/stores/workflowNodeInspectorStore";
 import type { PostJobActions, Step } from "@/stores/workflowStepStore";
 
+import { focusStepButton, STEP_SETTINGS_ID } from "./modules/stepFocus";
+
 import FormDefault from "./Forms/FormDefault.vue";
 import FormTool from "./Forms/FormTool.vue";
 import MissingToolForm from "./Forms/MissingToolForm.vue";
@@ -58,10 +60,11 @@ const toolError = computed(() => {
     return error ? String(error) : undefined;
 });
 
-const title = computed(() => `${props.step.id + 1}: ${props.step.label ?? props.step.name}`);
+const title = computed(() => `${props.step.id + 1}: ${props.step.label || props.step.name}`);
 
 function close() {
     inspectorStore.generalMaximized = false;
+    focusStepButton(props.step.id);
     emit("close");
 }
 
@@ -71,7 +74,13 @@ function updateStored(v: boolean) {
 </script>
 
 <template>
-    <section class="tool-inspector" :class="{ maximized }" :style="cssVars">
+    <section
+        :id="STEP_SETTINGS_ID"
+        class="tool-inspector"
+        :class="{ maximized }"
+        :style="cssVars"
+        :aria-label="`Settings of step ${title}`"
+        tabindex="-1">
         <DraggableSeparator
             v-if="!maximized"
             inner

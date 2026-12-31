@@ -16,10 +16,12 @@
         @pan-by="onPanBy">
         <!-- The keyboard's way to activate the step. The mouse passes through it to the header and body. -->
         <button
+            :id="stepButtonId(step.id)"
             type="button"
             class="node-activate"
             :aria-label="`${readonly ? 'Select' : 'Open'} step ${step.id + 1}: ${title}`"
-            @click="makeActive"></button>
+            @keydown.enter="ignoreRepeat"
+            @click="onActivateButton"></button>
         <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions, vuejs-accessibility/click-events-have-key-events -->
         <div
             class="unselectable clearfix card-header py-1 px-2"
@@ -173,7 +175,7 @@ import { faCodeBranch, faKey } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import type { UseElementBoundingReturn, UseScrollReturn, VueInstance } from "@vueuse/core";
 import type { PropType, Ref } from "vue";
-import { computed, reactive, ref } from "vue";
+import { computed, nextTick, reactive, ref } from "vue";
 
 import { getGalaxyInstance } from "@/app";
 import { DatatypesMapperModel } from "@/components/Datatypes/model";
@@ -193,6 +195,7 @@ import { composedPartialPath, isClickable } from "@/utils/dom";
 
 import { isWorkflowInput } from "../constants";
 import { ToggleStepSelectedAction } from "./Actions/stepActions";
+import { focusStepSettings, stepButtonId } from "./modules/stepFocus";
 import type { OutputTerminals } from "./modules/terminals";
 
 import GAlert from "@/components/BaseComponents/GAlert.vue";
@@ -445,6 +448,21 @@ function onClone() {
 
 function makeActive() {
     emit("onActivate", props.id);
+}
+
+/** The Enter that closed the settings or disconnected an input may still be held when the button gets the focus. */
+function ignoreRepeat(event: KeyboardEvent) {
+    if (event.repeat) {
+        event.preventDefault();
+    }
+}
+
+async function onActivateButton() {
+    makeActive();
+    if (!props.readonly) {
+        await nextTick();
+        focusStepSettings();
+    }
 }
 
 function toggleSelected() {

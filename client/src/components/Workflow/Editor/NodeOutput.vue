@@ -140,6 +140,7 @@ const rowClass = computed(() => {
 });
 
 const menu: Ref<InstanceType<typeof ConnectionMenu> | undefined> = ref();
+const connectButton = ref<HTMLButtonElement>();
 const showChildComponent = ref(false);
 
 function closeMenu() {
@@ -154,7 +155,7 @@ async function toggleChildComponent() {
             menu.value!.$el.focus();
         }
     } else {
-        terminalElement.value!.focus();
+        connectButton.value?.focus();
     }
 }
 
@@ -436,6 +437,7 @@ const removeTagsAction = computed(() => {
             @move="onMove">
             <button
                 v-if="!readonly"
+                ref="connectButton"
                 class="connection-menu-button"
                 :aria-label="`Connect output ${output.name} to input. Press space to see a list of available inputs`"
                 @click="toggleChildComponent"></button>
@@ -446,6 +448,7 @@ const removeTagsAction = computed(() => {
                 v-if="showChildComponent"
                 ref="menu"
                 :terminal="terminal"
+                @leaveMenu="connectButton?.focus()"
                 @closeMenu="closeMenu"></ConnectionMenu>
         </DraggableWrapper>
     </div>

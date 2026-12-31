@@ -2050,6 +2050,10 @@ steps:
         self.press(Key.ENTER)
         self.assert_focused_text_is("Disconnect from input1 in step 2: first_cat")
         self.workflow_editor_assert_connected("input1#output", "first_cat#input1")
+        self.press(Key.ESCAPE)
+        self.assert_focused_label_contains("Connect output output to input")
+        self.press(Key.ENTER)
+        self.assert_focused_text_is("Disconnect from input1 in step 2: first_cat")
 
         self.press(Key.SPACE)
         self.workflow_editor_assert_not_connected("input1#output", "first_cat#input1")
@@ -2061,6 +2065,14 @@ steps:
         editor.node_inspector.assert_absent_or_hidden()
         self.press(Key.ENTER)
         assert editor.label_input.wait_for_value() == "first_cat"
+        self.assert_focused_label_contains("Settings of step 2: first_cat")
+        self.press(Key.ENTER, element=editor.node_inspector_close.wait_for_visible())
+        editor.node_inspector.wait_for_absent_or_hidden()
+        self.assert_focused_label_contains("Open step 2: first_cat")
+
+        self.press(Key.ENTER, element=self.tab_to("Disconnect Concatenate Dataset"))
+        self.workflow_editor_assert_not_connected("input1#output", "first_cat#input1")
+        self.assert_focused_label_contains("Open step 2: first_cat")
 
     @selenium_test
     def test_insert_input_handling(self):
@@ -2552,6 +2564,11 @@ steps:
     def assert_focused_text_is(self, expected_text):
         text = self.active_element().text
         assert text == expected_text, f"Expected focus on [{expected_text}], found it on [{text}]"
+
+    @retry_assertion_during_transitions
+    def assert_focused_label_contains(self, expected_text):
+        label = self.active_element().get_attribute("aria-label") or ""
+        assert expected_text in label, f"Expected focus on [{expected_text}], found it on [{label}]"
 
     @retry_assertion_during_transitions
     def assert_modal_has_text(self, expected_text):

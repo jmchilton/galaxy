@@ -29,6 +29,7 @@ import type { InputTerminalSource } from "@/stores/workflowStepStore";
 
 import { useRelativePosition } from "./composables/relativePosition";
 import { useTerminal } from "./composables/useTerminal";
+import { focusStepButton } from "./modules/stepFocus";
 
 const props = defineProps({
     input: {
@@ -168,6 +169,8 @@ function dragLeave(_event: DragEvent) {
 function onRemove() {
     const connections = connectionStore.getConnectionsForTerminal(id.value);
     connections.forEach((connection) => terminal.value.disconnect(connection));
+    // The button that has the focus goes away
+    focusStepButton(props.stepId);
 }
 
 function onDrop(event: DragEvent) {
@@ -237,6 +240,7 @@ watch(
             v-if="hasConnections && !readonly"
             v-g-tooltip.hover
             :title="reason"
+            :aria-label="`Disconnect ${label}`"
             class="delete-terminal-button"
             @click="onRemove">
             <FontAwesomeIcon class="delete-button-icon" :icon="faMinusSquare" />

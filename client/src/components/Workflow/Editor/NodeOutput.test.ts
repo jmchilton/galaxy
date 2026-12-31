@@ -127,6 +127,14 @@ describe("NodeOutput", () => {
             expect(connectionStore.connections).toHaveLength(1);
         });
 
+        it.each([undefined, ""])("names a step whose label is %j", async (label) => {
+            const step = stepForLabel("simple data", stepStore.steps);
+            stepStore.updateStep({ ...step, label, name: "Cat" });
+            const wrapper = mountOutput(false);
+            await wrapper.get(".connection-menu-button").trigger("click");
+            expect(wrapper.text()).toContain(`in step ${step.id + 1}: Cat`);
+        });
+
         it("isn't offered in a read-only graph", () => {
             expect(mountOutput(true).find(".connection-menu-button").exists()).toBe(false);
         });
