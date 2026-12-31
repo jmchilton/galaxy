@@ -6,9 +6,11 @@ import type { InvocationMessage, StepJobSummary, WorkflowInvocationElementView }
 import type { WorkflowStepTyped } from "@/api/workflows";
 import { useInvocationGraph } from "@/composables/useInvocationGraph";
 import { useWorkflowInstance } from "@/composables/useWorkflowInstance";
+import { useInvocationStore } from "@/stores/invocationStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
 import { isWorkflowInput } from "../Workflow/constants";
+import { failedSubworkflowStep } from "./failedSubworkflowStep";
 import { errorCount } from "./util";
 
 import EmailReportForm from "../Common/EmailReportForm.vue";
@@ -21,6 +23,16 @@ const props = defineProps<{
     invocation: WorkflowInvocationElementView;
     invocationMessages: InvocationMessage[];
 }>();
+
+const invocationStore = useInvocationStore();
+
+// `stepsJobsSummary` doesn't say which jobs a subworkflow step ran, so read them from the subworkflow's own invocation.
+// Its summary may already be in the store, but from when jobs were still running.
+for (const { subworkflow_invocation_id } of props.invocation.steps) {
+    if (subworkflow_invocation_id) {
+        invocationStore.fetchInvocationJobsSummaryForId({ id: subworkflow_invocation_id });
+    }
+}
 
 const { workflow } = useWorkflowInstance(props.invocation.workflow_id);
 
@@ -45,6 +57,10 @@ const stepsWithErrors = computed(() => {
     if (steps.value) {
         return Object.entries(steps.value)
             .filter(([index, step]) => {
+                if (step.type === "subworkflow") {
+                    const subworkflowSummary = subworkflowJobsSummary(Number(index));
+                    return subworkflowSummary !== null && errorCount(subworkflowSummary) > 0;
+                }
                 if (!isWorkflowInput(step.type)) {
                     const invocationStep = findInvocationStep(Number(index));
                     let invocationStepSummary: StepJobSummary | undefined;
@@ -71,6 +87,18 @@ const stepsWithErrors = computed(() => {
 /** Steps that never started have no invocation step, so don't look them up by position */
 function findInvocationStep(stepId: number) {
     return props.invocation.steps.find((step) => step.order_index === stepId);
+}
+
+/** The summary of all jobs inside a subworkflow step, once loaded */
+function subworkflowJobsSummary(stepId: number) {
+    const subworkflowInvocationId = findInvocationStep(stepId)?.subworkflow_invocation_id;
+    return subworkflowInvocationId ? invocationStore.getInvocationJobsSummaryById(subworkflowInvocationId) : null;
+}
+
+function graphStepWithErrors(stepId: number) {
+    const graphStep = steps.value[stepId];
+    const subworkflowSummary = subworkflowJobsSummary(stepId);
+    return graphStep && subworkflowSummary ? failedSubworkflowStep(graphStep, subworkflowSummary) : graphStep;
 }
 
 async function submit(message: string): Promise<string[][] | undefined> {
@@ -128,8 +156,8 @@ async function submit(message: string): Promise<string[][] | undefined> {
 
             <p>
                 <span v-localize>
-                    The following step{{ stepsWithErrors.length > 1 ? "s have" : " has" }} at least one failed job. You
-                    can review {{ stepsWithErrors.length > 1 ? "each step" : "the step" }} for details.
+                    The following step{{ stepsWithErrors.length > 1 ? "s have" : " has" }} at least one failed or
+                    deleted job. You can review {{ stepsWithErrors.length > 1 ? "each step" : "the step" }} for details.
                 </span>
             </p>
 
@@ -138,7 +166,7 @@ async function submit(message: string): Promise<string[][] | undefined> {
                     :data-index="step.id"
                     :invocation="props.invocation"
                     :workflow-step="step"
-                    :graph-step="steps[step.id]"
+                    :graph-step="graphStepWithErrors(step.id)"
                     :expanded="undefined" />
             </div>
         </div>
