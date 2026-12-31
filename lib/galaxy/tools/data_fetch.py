@@ -542,21 +542,22 @@ def _has_src_to_path(
                 if rel_path.startswith("/"):
                     rel_path = rel_path[1:]
                 path = os.path.abspath(os.path.join(file_source.root, rel_path))
-                if name is None:
-                    name = url.split("/")[-1]
                 is_link = True
-                return name, path, is_link
 
-        try:
-            path = stream_url_to_file(url, file_sources=upload_config.file_sources, dir=upload_config.working_directory)
-        except Exception as e:
-            raise Exception(f"Failed to fetch url {url}. {str(e)}")
+        if not is_link:
+            try:
+                path = stream_url_to_file(
+                    url, file_sources=upload_config.file_sources, dir=upload_config.working_directory
+                )
+            except Exception as e:
+                raise Exception(f"Failed to fetch url {url}. {str(e)}")
 
-        if not is_dataset:
-            # Actual target dataset will validate and put results in dict
-            # that gets passed back to Galaxy.
-            for hash_dict in item.get("hashes") or []:
-                _handle_hash_validation(hash_dict["hash_function"], hash_dict["hash_value"], path)
+            if not is_dataset:
+                # Actual target dataset will validate and put results in dict
+                # that gets passed back to Galaxy.
+                for hash_dict in item.get("hashes") or []:
+                    _handle_hash_validation(hash_dict["hash_function"], hash_dict["hash_value"], path)
+
         if name is None:
             name = url.split("/")[-1]
     elif src == "pasted":
