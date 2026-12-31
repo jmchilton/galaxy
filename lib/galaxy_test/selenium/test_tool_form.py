@@ -142,8 +142,7 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
     @selenium_test
     def test_tool_form_fill_by_parameter_path(self):
         history_id = self.current_history_id()
-        first = self.dataset_populator.new_dataset(history_id, content="first\n", wait=True)
-        second = self.dataset_populator.new_dataset(history_id, content="second\n", wait=True)
+        first, second = self._new_datasets("first\n", "second\n")
         self.home()
         self.tool_open("cat1")
         self.tool_form_fill(data={"input1": first["hid"], "queries_0|input2": second["hid"]})
@@ -185,8 +184,7 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
     @selenium_test
     def test_tool_form_fill_adds_repeat_instances_in_conditional(self):
         history_id = self.current_history_id()
-        first = self.dataset_populator.new_dataset(history_id, content="first\n", wait=True)
-        second = self.dataset_populator.new_dataset(history_id, content="second\n", wait=True)
+        first, second = self._new_datasets("first\n", "second\n")
         self.home()
         self.tool_open("async_conditional_no_default_nested_data")
         # rep_level sits in the select_data conditional and has min="1", so rep_level_0 is already rendered.
@@ -204,8 +202,7 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
     @selenium_test
     def test_tool_form_fill_adds_repeat_instances_in_the_conditional_case_it_selects(self):
         history_id = self.current_history_id()
-        first = self.dataset_populator.new_dataset(history_id, content="first\n", wait=True)
-        second = self.dataset_populator.new_dataset(history_id, content="second\n", wait=True)
+        first, second = self._new_datasets("first\n", "second\n")
         self.home()
         self.tool_open("async_conditional_no_default_nested_data")
         # Leave the case holding rep_level, so its insert button isn't rendered until the fill selects it again.
@@ -745,6 +742,13 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
         self.tool_open("environment_variables")
         self.tool_set_value("inttest", inttest_value)
         self.tool_form_execute()
+
+    def _new_datasets(self, *contents: str) -> list[dict[str, Any]]:
+        """Upload a dataset per item of ``contents`` to the current history, in order, and wait for them all."""
+        history_id = self.current_history_id()
+        datasets = [self.dataset_populator.new_dataset(history_id, content=content) for content in contents]
+        self.dataset_populator.wait_for_history(history_id)
+        return datasets
 
     def _run_multiple_version_test_tool(self, version):
         self.home()
