@@ -969,6 +969,19 @@ class TestLoggedInToolForm(SeleniumTestCase):
         assert self.dataset_populator.favorites()["tools"] == ["multi_data_param"]
 
     @selenium_test
+    def test_favorite_tool_from_tool_panel_search(self):
+        self.home()
+        # Opening the tool leaves the panel searched for it, where a tool that is not a favorite shows its star.
+        self.tool_open("cat1")
+        tool_panel = self.components.tool_panel
+        tool_panel.favorite_tool_button(tool_id="cat1").wait_for_and_click()
+        # Present, not visible: a favorite's star in the panel only shows on hover.
+        tool_panel.favorite_tool_button_in_state(tool_id="cat1", favorite="true").wait_for_present()
+        self.components.tool_form.favorite_button_in_state(favorite="true").wait_for_visible()
+        self.screenshot("tool_panel_search_result_favorited")
+        assert self.dataset_populator.favorites()["tools"] == ["cat1"]
+
+    @selenium_test
     def test_dataset_state_filtering(self):
         # upload an ok (HID 1) and a discarded (HID 2) dataset and run a tool
         # normally HID 2 would be selected but since it is discarded - it won't
