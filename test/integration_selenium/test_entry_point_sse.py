@@ -25,48 +25,23 @@ from galaxy.model import (
     InteractiveToolEntryPoint,
     Job,
 )
-from galaxy.util.wait import wait_on
 from galaxy_test.selenium.framework import (
     managed_history,
     selenium_test,
 )
-from .framework import SeleniumIntegrationTestCase
-
-SSE_CONNECT_TIMEOUT_SECONDS = 15
-SSE_EVENT_TIMEOUT_SECONDS = 15
+from ._base_sse import BaseSSESeleniumIntegration
 
 
-class TestEntryPointSSESeleniumIntegration(SeleniumIntegrationTestCase):
-    ensure_registered = True
+class TestEntryPointSSESeleniumIntegration(BaseSSESeleniumIntegration):
 
     @classmethod
     def handle_galaxy_config_kwds(cls, config):
         super().handle_galaxy_config_kwds(config)
-        config["enable_celery_tasks"] = False
         # App.vue only calls entryPointStore.startWatchingEntryPoints() when
         # interactivetools_enable is True, and the store only opens an SSE
-        # connection when enable_sse_updates is True. Without both,
+        # connection when enable_sse_updates is True (set by the base). Without both,
         # __galaxy_sse_connected never becomes true and the gate below times out.
         config["interactivetools_enable"] = True
-        config["enable_sse_updates"] = True
-
-    def _wait_for_sse_connected(self) -> None:
-        """Block until the frontend confirms the SSE pipeline is live."""
-        wait_on(
-            lambda: True if self.execute_script("return window.__galaxy_sse_connected === true") else None,
-            "window.__galaxy_sse_connected === true",
-            timeout=SSE_CONNECT_TIMEOUT_SECONDS,
-        )
-
-    def _last_sse_event_ts(self) -> int:
-        return self.execute_script("return window.__galaxy_sse_last_event_ts || 0") or 0
-
-    def _wait_for_sse_event_after(self, baseline_ts: int) -> None:
-        wait_on(
-            lambda: True if self._last_sse_event_ts() > baseline_ts else None,
-            "window.__galaxy_sse_last_event_ts advanced past baseline",
-            timeout=SSE_EVENT_TIMEOUT_SECONDS,
-        )
 
     def _create_it_job_with_entry_point(self, tool_port: int = 8888) -> tuple[int, int]:
         # Use the browser's cookie-authenticated user, not the API interactor's

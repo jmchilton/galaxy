@@ -21,48 +21,27 @@ code carries a test-only disconnect primitive.
 
 from uuid import uuid4
 
-from galaxy.util.wait import wait_on
 from galaxy_test.selenium.framework import (
     managed_history,
     playwright_only,
     selenium_test,
 )
-from .framework import SeleniumIntegrationTestCase
+from ._base_sse import (
+    BaseSSESeleniumIntegration,
+    SSE_EVENT_TIMEOUT_SECONDS,
+)
 
-SSE_CONNECT_TIMEOUT_SECONDS = 30
-SSE_EVENT_TIMEOUT_SECONDS = 15
 
-
-class TestSSEReconnectSeleniumIntegration(SeleniumIntegrationTestCase):
-    ensure_registered = True
+class TestSSEReconnectSeleniumIntegration(BaseSSESeleniumIntegration):
+    # A reconnect waits out the client's backoff first.
+    sse_connect_timeout_seconds = 30
 
     @classmethod
     def handle_galaxy_config_kwds(cls, config):
         super().handle_galaxy_config_kwds(config)
         # Mirrors test_notification_sse.py — the SSE pipeline is only enabled
-        # when both notifications and the SSE flag are on, and Celery is
-        # disabled so notification dispatch goes through the synchronous path
-        # the test asserts on.
+        # when both notifications and the SSE flag (set by the base) are on.
         config["enable_notification_system"] = True
-        config["enable_sse_updates"] = True
-        config["enable_celery_tasks"] = False
-
-    def _wait_for_sse_connected(self) -> None:
-        wait_on(
-            lambda: True if self.execute_script("return window.__galaxy_sse_connected === true") else None,
-            "window.__galaxy_sse_connected === true",
-            timeout=SSE_CONNECT_TIMEOUT_SECONDS,
-        )
-
-    def _last_sse_event_ts(self) -> int:
-        return self.execute_script("return window.__galaxy_sse_last_event_ts || 0") or 0
-
-    def _wait_for_sse_event_after(self, baseline_ts: int) -> None:
-        wait_on(
-            lambda: True if self._last_sse_event_ts() > baseline_ts else None,
-            "window.__galaxy_sse_last_event_ts advanced past baseline",
-            timeout=SSE_EVENT_TIMEOUT_SECONDS,
-        )
 
     def _reconnect_attempts(self) -> int:
         return self.execute_script("return window.__galaxy_sse_reconnect_attempts || 0") or 0

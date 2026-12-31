@@ -4,30 +4,22 @@ from uuid import uuid4
 
 from galaxy.util.wait import wait_on
 from galaxy_test.selenium.framework import selenium_test
-from .framework import SeleniumIntegrationTestCase
+from ._base_sse import BaseSSESeleniumIntegration
 
-SSE_CONNECT_TIMEOUT_SECONDS = 15
 QUOTA_METER_TIMEOUT_SECONDS = 15
 
 
-class TestQuotaMeterSSESeleniumIntegration(SeleniumIntegrationTestCase):
-    ensure_registered = True
+class TestQuotaMeterSSESeleniumIntegration(BaseSSESeleniumIntegration):
 
     @classmethod
     def handle_galaxy_config_kwds(cls, config):
         super().handle_galaxy_config_kwds(config)
-        config["enable_celery_tasks"] = False
-        config["enable_sse_updates"] = True
         config["enable_quotas"] = True
 
     @selenium_test
     def test_quota_meter_updates_when_admin_assigns_quota(self):
         self.home()
-        wait_on(
-            lambda: True if self.execute_script("return window.__galaxy_sse_connected === true") else None,
-            "window.__galaxy_sse_connected === true",
-            timeout=SSE_CONNECT_TIMEOUT_SECONDS,
-        )
+        self._wait_for_sse_connected()
         meter = self.components.masthead.storage_dashboard_link
         # Without a quota the meter shows the usage only
         assert " of " not in meter.wait_for_visible().text
