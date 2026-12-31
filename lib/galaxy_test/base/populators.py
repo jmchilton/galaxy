@@ -1824,12 +1824,13 @@ class BaseDatasetPopulator(BasePopulator):
         update_response = self.galaxy_interactor.put("users/current", properties, json=True)
         return update_response
 
-    def total_disk_usage(self) -> float:
+    def _current_user(self) -> dict[str, Any]:
         response = self._get("users/current")
-        response.raise_for_status()
-        user_object = response.json()
-        assert "total_disk_usage" in user_object
-        return user_object["total_disk_usage"]
+        api_asserts.assert_status_code_is_ok(response)
+        return response.json()
+
+    def total_disk_usage(self) -> float:
+        return self._current_user()["total_disk_usage"]
 
     def recalculate_disk_usage(self) -> None:
         """Recalculate the current user's disk usage, waiting on the task."""
