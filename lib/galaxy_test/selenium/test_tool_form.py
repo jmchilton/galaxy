@@ -225,6 +225,20 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
         assert len(self.dataset_populator.history_jobs_for_tool(history_id, "multi_data_param")) == 1
 
     @selenium_test
+    def test_run_disabled_until_required_dataset_available(self):
+        self.home()
+        self.tool_open("cat1")
+        tool_form = self.components.tool_form
+        error = tool_form.parameter_error(parameter="input1")
+        assert error.wait_for_text() == "Please provide a value for this option."
+        tool_form.execute.assert_disabled()
+        self.screenshot("tool_form_run_disabled_without_required_data")
+        self.dataset_populator.new_dataset(self.current_history_id(), content="first\n", wait=True)
+        error.wait_for_absent_or_hidden()
+        self.tool_form_execute()
+        self.history_panel_wait_for_hid_ok(2)
+
+    @selenium_test
     def test_favorite_button_needs_login(self):
         self.home()
         self.tool_open("cat1")
