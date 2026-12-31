@@ -38,3 +38,14 @@ class TestInteractiveToolsHistorySeleniumIntegration(BaseInteractiveToolsSeleniu
         self._assert_stopped(entry_point)
         # The stop button stood in for Delete, which also carries the delete-btn class; Delete is back now.
         item.delete_button.wait_for_visible()
+
+    @selenium_test
+    @managed_history
+    def test_history_item_display_opens_interactive_tool(self):
+        entry_point = self._create_running_tool_with_output()
+
+        self._record_window_open()
+        self.history_panel_item_component(hid=1).display_button.wait_for_and_click()
+        address, target = self._wait_for_window_open()
+        self._assert_entry_point_address(address, entry_point)
+        assert target == "_blank"
