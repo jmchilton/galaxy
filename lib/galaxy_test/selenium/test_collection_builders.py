@@ -191,6 +191,9 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
         assert columns_width > grid_width, (columns_width, grid_width)
         self.screenshot("collection_builder_paired_list_narrow_grid")
 
+        # a click on a column's resize handle changes no width, so the columns are still fitted
+        grid = self.components.collection_builders.list_wizard.grid._
+        grid.column_resize_handle(column_identifier="datasets").wait_for_and_click()
         self.upload_activity_close()
         self._assert_builder_columns_fill_grid(wider_than=grid_width)
         self.screenshot("collection_builder_paired_list_columns_refitted")

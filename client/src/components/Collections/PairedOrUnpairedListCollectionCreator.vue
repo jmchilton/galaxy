@@ -65,7 +65,7 @@ interface Props {
 
 const props = defineProps<Props>();
 
-const { gridApi, AgGridVue, onGridReady, resize, theme } = useAgGrid(undefined, { refitOnResize: true });
+const { gridApi, AgGridVue, onGridReady, refit, theme } = useAgGrid(undefined, { refitOnResize: true });
 
 const { updateIdentifierIfUnchanged } = useUpdateIdentifiersForRemoveExtensions(props);
 
@@ -657,7 +657,7 @@ async function attemptCreate() {
     onCollectionCreate(props.collectionType, listIdentifiers);
 }
 
-defineExpose({ attemptCreate, redraw: resize });
+defineExpose({ attemptCreate, redraw: refit });
 
 function applyFilters(forwardFilter: string, reverseFilter: string) {
     currentForwardFilter.value = forwardFilter;

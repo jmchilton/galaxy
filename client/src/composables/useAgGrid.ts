@@ -42,26 +42,31 @@ export function useAgGrid(forceGridSize?: () => void, { refitOnResize = false }:
 
     function onGridReady(params: GridReadyEvent) {
         gridApi.value = params.api;
+        userSizedAColumn = false;
         resize();
         if (refitOnResize) {
-            params.api.addEventListener("gridSizeChanged", onGridSizeChanged);
+            params.api.addEventListener("gridSizeChanged", refit);
             params.api.addEventListener("columnResized", onColumnResized);
         }
     }
 
     let userSizedAColumn = false;
 
-    function onGridSizeChanged() {
+    /** Size the grid again, unless that would reset a column width the user chose. */
+    function refit() {
         if (!userSizedAColumn) {
             resize();
         }
     }
 
     function onColumnResized(event: ColumnResizedEvent) {
-        if (event.source === "uiColumnResized") {
+        // While a resize handle is dragged the grid sends an unfinished event for each change in width. Its
+        // finished event follows even when nothing changed, as after a click on the handle.
+        const dragged = event.source === "uiColumnResized" && !event.finished;
+        if (dragged || event.source === "autosizeColumns") {
             userSizedAColumn = true;
         }
     }
 
-    return { AgGridVue, gridApi, resize, resizeOnNextTick, onGridReady, theme };
+    return { AgGridVue, gridApi, refit, resize, resizeOnNextTick, onGridReady, theme };
 }
