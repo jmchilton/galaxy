@@ -22,41 +22,32 @@ const AgGridVue = Object.assign(
 export const READABLE_COLUMN_MIN_WIDTH = 125;
 
 interface UseAgGridOptions {
+    /** Sizes the grid's columns. Defaults to fitting them to the grid's width. */
+    forceGridSize?: () => void;
     /**
      * Size the grid again when its own size changes, as when a side panel opens or closes. Fitting resets
-     * every column's width, so this stops once the user has dragged a column to a width of their own.
+     * every column's width, so `resize` does nothing once the user has dragged a column to a width of their own.
      */
     refitOnResize?: boolean;
 }
 
-/** `forceGridSize` defaults to fitting the columns to the grid's width. */
-export function useAgGrid(forceGridSize?: () => void, { refitOnResize = false }: UseAgGridOptions = {}) {
+export function useAgGrid({ forceGridSize, refitOnResize = false }: UseAgGridOptions = {}) {
     const gridApi = ref<GridApi | null>(null);
     const theme = "ag-theme-alpine";
 
-    const resize = forceGridSize ?? (() => gridApi.value?.sizeColumnsToFit());
+    const sizeColumns = forceGridSize ?? (() => gridApi.value?.sizeColumnsToFit());
+
+    // Only `refitOnResize` tracks this, so without it `resize` always sizes the columns.
+    let userSizedAColumn = false;
+
+    function resize() {
+        if (!userSizedAColumn) {
+            sizeColumns();
+        }
+    }
 
     function resizeOnNextTick() {
         nextTick(resize);
-    }
-
-    function onGridReady(params: GridReadyEvent) {
-        gridApi.value = params.api;
-        userSizedAColumn = false;
-        resize();
-        if (refitOnResize) {
-            params.api.addEventListener("gridSizeChanged", refit);
-            params.api.addEventListener("columnResized", onColumnResized);
-        }
-    }
-
-    let userSizedAColumn = false;
-
-    /** Size the grid again, unless that would reset a column width the user chose. */
-    function refit() {
-        if (!userSizedAColumn) {
-            resize();
-        }
     }
 
     function onColumnResized(event: ColumnResizedEvent) {
@@ -68,5 +59,15 @@ export function useAgGrid(forceGridSize?: () => void, { refitOnResize = false }:
         }
     }
 
-    return { AgGridVue, gridApi, refit, resize, resizeOnNextTick, onGridReady, theme };
+    function onGridReady(params: GridReadyEvent) {
+        gridApi.value = params.api;
+        userSizedAColumn = false;
+        resize();
+        if (refitOnResize) {
+            params.api.addEventListener("gridSizeChanged", resize);
+            params.api.addEventListener("columnResized", onColumnResized);
+        }
+    }
+
+    return { AgGridVue, gridApi, resize, resizeOnNextTick, onGridReady, theme };
 }

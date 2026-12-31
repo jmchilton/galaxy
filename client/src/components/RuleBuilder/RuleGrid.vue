@@ -88,7 +88,7 @@ function resize() {
     }
 }
 
-const { gridApi, AgGridVue, onGridReady, resizeOnNextTick, theme } = useAgGrid(resize);
+const { gridApi, AgGridVue, onGridReady, resizeOnNextTick, theme } = useAgGrid({ forceGridSize: resize });
 
 watch(() => props.colHeaders, resizeOnNextTick);
 </script>
