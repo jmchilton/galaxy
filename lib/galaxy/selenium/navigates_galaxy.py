@@ -3600,6 +3600,26 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         """Replace the history panel's filter text with ``text``, e.g. ``deleted:true``."""
         self.components.history_panel.search.wait_for_and_clear_and_send_keys(text)
 
+    def interactive_tools_panel_open(self) -> None:
+        """Open the Activity Bar's Interactive Tools panel, unless it is already open."""
+        interactive_tools = self.components.interactive_tools
+        self._ensure_panel_open(interactive_tools.panel._, interactive_tools.activity.wait_for_and_click)
+
+    def interactive_tools_panel_active_tool(self, name: str) -> SmartTarget:
+        """The Interactive Tools panel's entry for active tool ``name``, with its parts as children."""
+        return self.components.interactive_tools.panel.active_tool._(name=css_attribute_value(name))
+
+    def interactive_tool_wait_running(self, name: str) -> None:
+        """Wait until the Interactive Tools panel lists active tool ``name`` as Running."""
+        running = self.interactive_tools_panel_active_tool(name).running
+        running.wait_for_visible(wait_type=WAIT_TYPES.GIE_SPAWN)
+
+    def interactive_tool_stop(self, name: str) -> None:
+        """Stop active interactive tool ``name`` with its panel stop button; waits for it to leave the list."""
+        active_tool = self.interactive_tools_panel_active_tool(name)
+        active_tool.stop.wait_for_and_click()
+        active_tool.wait_for_absent()
+
     def open_history_multi_view(self):
         """Open History Multiview from the history panel's histories menu."""
         self.components.history_panel.histories_operation_menu.wait_for_and_click()

@@ -154,6 +154,21 @@ custom_builds:
       type: xpath
       selector: '//table[contains(@class, "g-table")]//tr[td[1][normalize-space(.)="${name}"]]//button[@data-title="Delete build"]'
 
+interactive_tools:
+  selectors:
+    activity: '#activity-interactivetools'
+
+  panel:
+    selectors:
+      _: ".activity-panel[data-description='Interactive Tools']"
+
+    active_tool:
+      selectors:
+        _: ".activity-panel[data-description='Interactive Tools'] .active-tool-item[data-entry-point-name='${name}']"
+        running: '${_}[data-state="running"]'
+        open_in_new_tab: '${_} [data-description="open interactive tool in new tab"]'
+        stop: '${_} [data-description="stop interactive tool"]'
+
 object_store_instances:
   index:
     selectors:
