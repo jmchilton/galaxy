@@ -2463,14 +2463,6 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         workflow = self.workflow_card_element(workflow_index=workflow_index)
         return workflow.find_element(By.CSS_SELECTOR, '[id^="g-card-title-"] a').text
 
-    def select_dropdown_item(self, option_title):
-        menu_element = self.wait_for_selector_visible(".dropdown-menu.show")
-        menu_options = menu_element.find_elements(By.CSS_SELECTOR, "a.dropdown-item")
-        for menu_option in menu_options:
-            if option_title in menu_option.text:
-                menu_option.click()
-                return True
-
     def workflow_share_click(self):
         self.components.workflows.share_button.wait_for_and_click()
 
