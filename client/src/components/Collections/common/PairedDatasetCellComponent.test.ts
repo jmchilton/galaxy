@@ -37,6 +37,15 @@ function lineParts(wrapper: VueWrapper) {
         .map((line) => line.findAll(".direction, .dataset-hid, .dataset-name").map((part) => part.text()));
 }
 
+/** The lines of the cell that show a dataset. */
+function datasetLines(wrapper: VueWrapper) {
+    return wrapper.findAll(".text-container > *").filter((line) => line.find(".dataset-name").exists());
+}
+
+function datasetLineTitles(wrapper: VueWrapper) {
+    return datasetLines(wrapper).map((line) => line.attributes("title"));
+}
+
 describe("PairedDatasetCellComponent", () => {
     it("labels a pair's forward and reverse datasets", () => {
         const { wrapper } = mountPairedCell();
@@ -54,16 +63,16 @@ describe("PairedDatasetCellComponent", () => {
     });
 
     it("gives each line the dataset's full name as a tooltip, since a narrow column cuts the line short", () => {
-        const { wrapper } = mountPairedCell();
-        const titles = wrapper.findAll(".text-container .dataset-line").map((line) => line.attributes("title"));
-        expect(titles).toEqual(["reads_1.fastq", "reads_2.fastq"]);
-        expect(mountUnpairedCell().find(".dataset-line").attributes("title")).toBe("leftover.fastq");
+        expect(datasetLineTitles(mountPairedCell().wrapper)).toEqual(["reads_1.fastq", "reads_2.fastq"]);
+        expect(datasetLineTitles(mountUnpairedCell())).toEqual(["leftover.fastq"]);
     });
 
     it("adds the extension to an unpaired dataset's tooltip when the cell shows it", () => {
         const wrapper = mountUnpairedCell({ showExtension: true });
-        expect(wrapper.find(".dataset-line").text().replace(/\s+/g, " ")).toContain("(fastqsanger)");
-        expect(wrapper.find(".dataset-line").attributes("title")).toBe("leftover.fastq (fastqsanger)");
+        expect(datasetLines(wrapper).map((line) => line.text().replace(/\s+/g, " "))).toEqual([
+            "3: leftover.fastq (fastqsanger)",
+        ]);
+        expect(datasetLineTitles(wrapper)).toEqual(["leftover.fastq (fastqsanger)"]);
     });
 
     it("swaps the pair from the swap button", async () => {
