@@ -1068,6 +1068,69 @@ class TestDatasetCollectionsApi(ApiTestCase):
             assert element0["element_identifier"] == "sample1"
             assert element0["columns"][0] == 42
 
+    def test_upload_list_paired_with_bad_checksum_fails(self):
+        md5_of_forward = hashlib.md5(b"forward\n").hexdigest()
+        pair = [
+            {
+                "src": "url",
+                "url": self.dataset_populator.base64_url_for_string(content),
+                "name": name,
+                "ext": "txt",
+                "MD5": md5_of_forward,  # wrong for reverse
+            }
+            for name, content in [("forward", "forward\n"), ("reverse", "reverse\n")]
+        ]
+        with self.dataset_populator.test_history() as history_id:
+            target = {
+                "destination": {"type": "hdca"},
+                "elements": [{"name": "sample1", "elements": pair}],
+                "collection_type": "list:paired",
+            }
+            payload = {"history_id": history_id, "targets": [target]}
+            self.dataset_populator.fetch(payload, assert_ok=False, wait=True)
+            hdca = assert_one_collection_created_in_history(self.dataset_populator, history_id, assert_ok=False)
+            assert hdca["populated"] is False, hdca
+            message = hdca["populated_state_message"]
+            assert "- sample1:reverse: Failed to validate upload with [MD5]" in message, message
+            assert "sample1:forward" not in message, message
+
+    def test_upload_collection_allow_failed_download(self):
+        with self.dataset_populator.test_history() as history_id:
+            elements = [
+                {"src": "url", "url": self.dataset_populator.base64_url_for_string("1.2.3"), "name": "good"},
+                {"src": "url", "url": "base64://x", "name": "bad"},  # not valid base64, so it can't be fetched
+            ]
+            payload = {
+                "history_id": history_id,
+                "targets": [{"destination": {"type": "hdca"}, "elements": elements, "collection_type": "list"}],
+                "allow_failed_collections": True,
+            }
+            self.dataset_populator.fetch(payload, assert_ok=False, wait=True)
+            hdca = assert_one_collection_created_in_history(self.dataset_populator, history_id, assert_ok=False)
+            objects = {element["element_identifier"]: element["object"] for element in hdca["elements"]}
+            assert {name: hda["state"] for name, hda in objects.items()} == {"good": "ok", "bad": "error"}, objects
+            details = self.dataset_populator.get_history_dataset_details(
+                history_id, dataset_id=objects["bad"]["id"], assert_ok=False
+            )
+            assert "Failed to fetch url" in details["misc_info"], details
+
+    def test_upload_collection_from_uploaded_archive_validates_hash(self):
+        archive = BytesIO()
+        with zipfile.ZipFile(archive, "w") as zip_file:
+            zip_file.writestr("a.txt", "a\n")
+        with self.dataset_populator.test_history() as history_id:
+            element = {"src": "files", "name": "archive", "elements_from": "archive", "MD5": "invalidhash"}
+            target = {"destination": {"type": "hdca"}, "elements": [element], "collection_type": "list:list"}
+            payload = {
+                "history_id": history_id,
+                "targets": [target],
+                "__files": {"files_0|file_data": BytesIO(archive.getvalue())},
+            }
+            self.dataset_populator.fetch(payload, assert_ok=False, wait=True)
+            hdca = assert_one_collection_created_in_history(self.dataset_populator, history_id)
+            assert hdca["populated"] is False, hdca
+            assert "Failed to validate upload" in hdca["populated_state_message"], hdca
+
     def _assert_one_collection_created_in_history(self, history_id: str):
         contents = self.dataset_populator.get_history_contents_of_type(history_id, "dataset_collections")
         assert len(contents) == 1
