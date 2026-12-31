@@ -56,3 +56,12 @@ class TestInteractiveToolsLaunchSeleniumIntegration(BaseInteractiveToolsSelenium
         card.open.wait_for_absent()
         assert "0 active" in card.counter.wait_for_text()
         self._assert_stopped(entry_point)
+
+    @selenium_test
+    @managed_history
+    def test_launched_interactive_tool_card_links_to_list(self):
+        entry_point = self._launch_sleeping_tool()
+        self.components.interactive_tools.card.all_interactive_tools.wait_for_and_click()
+        tools = self.components.interactive_tools.list
+        assert entry_point.name in tools.link(id=entry_point.id).wait_for_text()
+        tools.starting(id=entry_point.id).wait_for_visible()
