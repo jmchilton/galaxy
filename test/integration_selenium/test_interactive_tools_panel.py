@@ -3,6 +3,7 @@ from contextlib import contextmanager
 
 from galaxy_test.selenium.framework import selenium_test
 from ._base_interactive_tools import BaseInteractiveToolsSeleniumIntegration
+from ._base_sse import BaseSSESeleniumIntegration
 
 
 class BaseInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsSeleniumIntegration):
@@ -161,3 +162,17 @@ class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsPanelSele
         simple.wait_for_and_click()
         self.components.tool_form.execute.wait_for_visible()
         assert "tool_id=interactivetool_simple" in self.current_url
+
+
+class TestInteractiveToolsPanelSSESeleniumIntegration(
+    BaseSSESeleniumIntegration, TestInteractiveToolsPanelLiveUpdatesSeleniumIntegration
+):
+    """The live update tests again with polling off, checking that a pushed event came with each change."""
+
+    @contextmanager
+    def _live_update(self) -> Iterator[None]:
+        with super()._live_update():
+            self._wait_for_sse_connected()
+            baseline_ts = self._last_sse_event_ts()
+            yield
+            self._wait_for_sse_event_after(baseline_ts)
