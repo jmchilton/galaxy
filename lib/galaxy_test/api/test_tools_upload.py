@@ -1170,6 +1170,20 @@ class TestToolsUpload(ApiTestCase):
         assert archive["state"] == "error", archive
         assert "It holds no files" in archive["misc_info"], archive
 
+    def test_upload_and_validate_extra_files_hash_invalid(self, history_id):
+        extra_files = {"src": "files", "items_from": "archive", "MD5": "invalidhash"}
+        item = {"src": "pasted", "paste_content": "Test123\n", "ext": "txt", "extra_files": extra_files}
+        with open(self.test_data_resolver.get_filename("testdir.tar"), "rb") as tar_f:
+            payload = {
+                "history_id": history_id,
+                "targets": [{"destination": {"type": "hdas"}, "items": [item]}],
+                "__files": {"files_0|file_data": tar_f},
+            }
+            (output,) = self.dataset_populator.fetch(payload).json()["outputs"]
+        details = self.dataset_populator.get_history_dataset_details(history_id, dataset=output, assert_ok=False)
+        assert details["state"] == "error", details
+        assert "Failed to validate upload with [MD5]" in details["misc_info"], details
+
     def _fetch_1_2_3_with(self, history_id, hash_fields):
         item = {"src": "url", "url": URI_FOR_1_2_3, **hash_fields}
         payload = {"history_id": history_id, "targets": [{"destination": {"type": "hdas"}, "items": [item]}]}

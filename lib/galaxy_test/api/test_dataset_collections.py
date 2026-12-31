@@ -1149,6 +1149,35 @@ class TestDatasetCollectionsApi(ApiTestCase):
             assert hdca["populated"] is False, hdca
             assert "Failed to validate upload" in hdca["populated_state_message"], hdca
 
+    def test_upload_collection_from_archive_target_validates_hash(self):
+        with self.dataset_populator.test_history() as history_id:
+            target = {
+                "destination": {"type": "hdca"},
+                "collection_type": "list",
+                "src": "url",
+                "url": self.dataset_populator.base64_url_for_test_file("4.bed.zip"),
+                "elements_from": "archive",
+                "SHA-1": "invalidhash",
+            }
+            self.dataset_populator.fetch({"history_id": history_id, "targets": [target]}, assert_ok=False, wait=True)
+            hdca = assert_one_collection_created_in_history(self.dataset_populator, history_id)
+            assert hdca["populated"] is False, hdca
+            assert "Failed to validate upload with [SHA-1]" in hdca["populated_state_message"], hdca
+
+    def test_upload_collection_allow_failed_uploaded_files(self):
+        with self.dataset_populator.test_history() as history_id:
+            extra_files = {"src": "files", "items_from": "archive"}
+            elements: list[dict[str, Any]] = [
+                {"src": "files", "name": "good", "ext": "txt"},
+                {"src": "files", "name": "bad checksum", "ext": "txt", "MD5": "invalidhash"},
+                {"src": "pasted", "paste_content": "1.2.3", "name": "bad extra files", "extra_files": extra_files},
+            ]
+            contents = [b"good\n", b"bad\n", b"not an archive\n"]
+            files = {f"files_{i}|file_data": BytesIO(content) for i, content in enumerate(contents)}
+            hdca = self._fetch_allowing_failures(history_id, elements, files=files)
+            states = {element["element_identifier"]: element["object"]["state"] for element in hdca["elements"]}
+            assert states == {"good": "ok", "bad checksum": "error", "bad extra files": "error"}, hdca
+
     def _assert_one_collection_created_in_history(self, history_id: str):
         contents = self.dataset_populator.get_history_contents_of_type(history_id, "dataset_collections")
         assert len(contents) == 1
