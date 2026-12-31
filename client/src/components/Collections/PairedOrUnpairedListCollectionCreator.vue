@@ -142,8 +142,8 @@ const columnDefs = computed(() => {
             field: "datasets",
             editable: false,
             cellRenderer: "PairedDatasetCellComponent",
-            minWidth: PAIRED_DATASET_CELL_MIN_WIDTH,
             rowDrag: true,
+            minWidth: PAIRED_DATASET_CELL_MIN_WIDTH,
         };
     } else {
         datasets = {
