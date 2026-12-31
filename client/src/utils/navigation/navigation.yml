@@ -633,6 +633,9 @@ collection_builders:
       created_alert: '[data-description="list wizard created alert"]'
       # the switch's input is hidden, so click its label
       remove_extensions: 'input[name="remove-extensions"] + label'
+      column_header: '.ag-header-cell[col-id="${column_identifier}"]'
+      column_headers: '.ag-header-cell'
+      columns_viewport: '.ag-center-cols-viewport'
       cell: '[aria-rowindex="${row_index}"] [col-id="${column_identifier}"]'
       cell_input: '[aria-rowindex="${row_index}"] [col-id="${column_identifier}"] input'
       element_name: '[data-description="list dataset collection element"][data-hid="${hid}"] .click-to-edit-label'

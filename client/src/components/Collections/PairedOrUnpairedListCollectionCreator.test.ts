@@ -22,7 +22,8 @@ const toastWarning = vi.mocked(Toast.warning);
 
 const localVue = getLocalVue(true);
 
-vi.mock("@/composables/useAgGrid", () => ({
+vi.mock("@/composables/useAgGrid", async (importOriginal) => ({
+    ...((await importOriginal()) as object),
     useAgGrid: () => ({
         gridApi: ref(null),
         AgGridVue: {

@@ -3,6 +3,8 @@ import { mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { describe, expect, it, vi } from "vitest";
 
+import { usePairingDatasetTargetsStore } from "@/stores/collectionBuilderItemsStore";
+
 import PairedDatasetCellComponent from "./PairedDatasetCellComponent.vue";
 
 function mountPairedCell() {
@@ -18,9 +20,10 @@ function mountPairedCell() {
     return { wrapper, context, value };
 }
 
-function mountUnpairedCell() {
+function mountUnpairedCell({ showExtension = false } = {}) {
     const pinia = createPinia();
-    const value = { unpaired: { id: "u", hid: 3, name: "leftover.fastq" } };
+    usePairingDatasetTargetsStore(pinia).setShowElementExtension(() => showExtension);
+    const value = { unpaired: { id: "u", hid: 3, name: "leftover.fastq", extension: "fastqsanger" } };
     return mount(PairedDatasetCellComponent as object, {
         props: { params: { context: { pinia }, value } },
         global: getLocalVue(),
@@ -48,6 +51,19 @@ describe("PairedDatasetCellComponent", () => {
     it("labels an unpaired dataset", () => {
         const wrapper = mountUnpairedCell();
         expect(lineParts(wrapper)).toEqual([["UNPAIRED"], ["3:", "leftover.fastq"]]);
+    });
+
+    it("gives each line the dataset's full name as a tooltip, since a narrow column cuts the line short", () => {
+        const { wrapper } = mountPairedCell();
+        const titles = wrapper.findAll(".text-container .dataset-line").map((line) => line.attributes("title"));
+        expect(titles).toEqual(["reads_1.fastq", "reads_2.fastq"]);
+        expect(mountUnpairedCell().find(".dataset-line").attributes("title")).toBe("leftover.fastq");
+    });
+
+    it("adds the extension to an unpaired dataset's tooltip when the cell shows it", () => {
+        const wrapper = mountUnpairedCell({ showExtension: true });
+        expect(wrapper.find(".dataset-line").text().replace(/\s+/g, " ")).toContain("(fastqsanger)");
+        expect(wrapper.find(".dataset-line").attributes("title")).toBe("leftover.fastq (fastqsanger)");
     });
 
     it("swaps the pair from the swap button", async () => {

@@ -9,7 +9,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import type { components, CreateNewCollectionPayload, HDASummary, HistoryItemSummary } from "@/api";
 import { useConfirmDialog } from "@/composables/confirmDialog";
 import { useToast } from "@/composables/toast";
-import { useAgGrid } from "@/composables/useAgGrid";
+import { READABLE_COLUMN_MIN_WIDTH, useAgGrid } from "@/composables/useAgGrid";
 import { usePairingDatasetTargetsStore } from "@/stores/collectionBuilderItemsStore";
 import localize from "@/utils/localization";
 
@@ -33,6 +33,7 @@ import {
 } from "./pairing";
 
 import AutoPairing from "./common/AutoPairing.vue";
+import { PAIRED_DATASET_CELL_MIN_WIDTH } from "./common/PairedDatasetCellComponent.vue";
 import PairedOrUnpairedListCreatorHelp from "./PairedOrUnpairedListCreatorHelp.vue";
 import GAlert from "@/components/BaseComponents/GAlert.vue";
 import GButton from "@/components/BaseComponents/GButton.vue";
@@ -64,7 +65,7 @@ interface Props {
 
 const props = defineProps<Props>();
 
-const { gridApi, AgGridVue, onGridReady, resize, theme } = useAgGrid();
+const { gridApi, AgGridVue, onGridReady, resize, theme } = useAgGrid(undefined, { refitOnWidthChange: true });
 
 const { updateIdentifierIfUnchanged } = useUpdateIdentifiersForRemoveExtensions(props);
 
@@ -116,6 +117,7 @@ const defaultColDef = ref<ColDef>({
     sortable: false,
     filter: false,
     resizable: true,
+    minWidth: READABLE_COLUMN_MIN_WIDTH,
 });
 
 type StatusType = "ok" | "duplicate" | "requires_pairing";
@@ -140,6 +142,7 @@ const columnDefs = computed(() => {
             field: "datasets",
             editable: false,
             cellRenderer: "PairedDatasetCellComponent",
+            minWidth: PAIRED_DATASET_CELL_MIN_WIDTH,
             rowDrag: true,
         };
     } else {
@@ -185,6 +188,7 @@ const columnDefs = computed(() => {
         editable: false,
         cellRenderer: "CellDiscardComponent",
         width: 65,
+        minWidth: 65,
     };
     const status: ColDef = {
         headerName: "Status",
@@ -192,6 +196,7 @@ const columnDefs = computed(() => {
         editable: false,
         cellRenderer: "CellStatusComponent",
         width: 65,
+        minWidth: 65,
     };
     return [datasets, ...identifierColumns, discard, status];
 });

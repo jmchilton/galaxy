@@ -12,6 +12,12 @@ import GButton from "@/components/BaseComponents/GButton.vue";
 
 type StoreType = ReturnType<typeof usePairingDatasetTargetsStore>;
 
+/**
+ * A `minWidth` for the column this cell renders in. A pair's row drag handle, two buttons and direction
+ * label take about 200px, so this leaves a little over 100px for each dataset name.
+ */
+export const PAIRED_DATASET_CELL_MIN_WIDTH = 330;
+
 export default defineComponent({
     components: {
         FontAwesomeIcon,
@@ -47,6 +53,10 @@ export default defineComponent({
         },
         dropOver() {
             return this.pairingTargetsStore().dropTargetId == this.params.value.unpaired?.id;
+        },
+        unpairedTitle(): string {
+            const unpaired = this.params.value.unpaired;
+            return this.showElementExtension ? `${unpaired.name} (${unpaired.extension})` : unpaired.name;
         },
         showElementExtension() {
             const unpaired = this.params?.value.unpaired;
@@ -122,14 +132,14 @@ export default defineComponent({
                 <FontAwesomeIcon size="2x" :icon="faUnlink" class="paired-action-icon" />
             </GButton>
             <div class="text-container">
-                <span>
+                <span class="dataset-line" :title="params.value.forward.name">
                     <span class="direction">FORWARD</span>
                     <span v-if="showHid" class="dataset-hid">{{ params.value.forward.hid }}: </span>
                     <span class="dataset-name" data-description="forward dataset name">{{
                         params.value.forward.name
                     }}</span>
                 </span>
-                <span>
+                <span class="dataset-line" :title="params.value.reverse.name">
                     <span class="direction">REVERSE</span>
                     <span v-if="showHid" class="dataset-hid">{{ params.value.reverse.hid }}: </span>
                     <span class="dataset-name" data-description="reverse dataset name">{{
@@ -158,7 +168,7 @@ export default defineComponent({
             </div>
             <div class="text-container">
                 <div><span class="direction">UNPAIRED</span></div>
-                <div>
+                <div class="dataset-line" :title="unpairedTitle">
                     <span v-if="showHid" class="dataset-hid">{{ params.value.unpaired.hid }}: </span>
                     <span class="dataset-name">{{ params.value.unpaired.name }}</span>
                     <span v-if="showElementExtension" class="dataset-extension-wrapper">
@@ -189,6 +199,7 @@ export default defineComponent({
 
 /* The button's padding and border already add 6px around the icon. */
 .paired-datasets-cell .paired-action-button {
+    flex-shrink: 0;
     margin-right: 4px;
 
     .paired-action-icon {
@@ -214,6 +225,7 @@ export default defineComponent({
     display: flex; /* Ensure the wrapper uses flex layout */
     align-items: center; /* Center the icon within the wrapper */
     justify-content: center; /* Center horizontally for safety */
+    flex-shrink: 0;
     margin: 0; /* Remove any default margins */
     padding: 0; /* Remove any default padding */
 }
@@ -235,8 +247,14 @@ export default defineComponent({
     flex-direction: column; /* Stack lines vertically */
     justify-content: center; /* Center the text vertically within its area */
     line-height: 1.2; /* Adjust spacing between lines */
-    overflow: hidden; /* Prevent overflow if text is too long */
+    min-width: 0; /* Let the lines shrink to the cell instead of running past it */
     white-space: nowrap; /* Prevent wrapping if needed */
-    text-overflow: ellipsis; /* Add ellipsis for long text */
+}
+
+/* The ellipsis goes on each line: text-overflow has no effect on a flex container's children. */
+.paired-datasets-cell .dataset-line {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 </style>
