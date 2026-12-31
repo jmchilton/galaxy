@@ -38,6 +38,24 @@ class TestInteractiveToolsPanelLiveUpdatesSeleniumIntegration(BaseInteractiveToo
             self.interactive_tools_panel_wait_for_running(first.name)
         self.screenshot("interactive_tools_panel_two_tools")
 
+    @selenium_test
+    def test_interactive_tools_panel_starting_then_running(self):
+        entry_point = self._create_it_job_with_entry_point()
+
+        self.home()
+        self.interactive_tools_panel_open()
+        active_tool = self.interactive_tools_panel_active_tool(entry_point.name)
+        active_tool.starting.wait_for_visible()
+        assert "Starting" in active_tool.wait_for_text()
+        # There is nowhere to go until the tool's port is routed.
+        active_tool.open_in_new_tab.assert_absent()
+        self.screenshot("interactive_tools_panel_starting")
+
+        with self._live_update():
+            self._configure_entry_points(entry_point)
+            self.interactive_tools_panel_wait_for_running(entry_point.name)
+            active_tool.open_in_new_tab.wait_for_visible()
+
 
 class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsPanelSeleniumIntegration):
     @selenium_test
