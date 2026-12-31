@@ -21,36 +21,17 @@ export interface RowT {
 
 /** The elements of a list:list: one inner list for each outer identifier. */
 export function flatListIdentifiers(rows: RowT[]): CollectionElementIdentifier[] {
-    const outerIdentifiers: Record<string, RowT[]> = {};
+    const rowsByOuterIdentifier: Record<string, RowT[]> = {};
     for (const row of rows) {
-        const outerIdentifier = row.outerIdentifier || "";
-        if (!(outerIdentifier in outerIdentifiers)) {
-            outerIdentifiers[outerIdentifier] = [];
-        }
-        outerIdentifiers[outerIdentifier]?.push(row);
+        (rowsByOuterIdentifier[row.outerIdentifier || ""] ??= []).push(row);
     }
-    const listIdentifiers: CollectionElementIdentifier[] = [];
-    for (const outerIdentifier of Object.keys(outerIdentifiers)) {
-        const outerIdentifierElements = [];
-        for (const innerRowData of outerIdentifiers[outerIdentifier] ?? []) {
-            const unpaired = unpairedDataset(innerRowData);
-            const innerElement = {
-                name: innerRowData.identifier,
-                id: unpaired.id as string,
-                src: ("src" in unpaired ? unpaired.src : "hda") as CollectionSourceType,
-            };
-            outerIdentifierElements.push(innerElement);
-        }
-
-        listIdentifiers.push({
-            collection_type: "list",
-            src: "new_collection" as CollectionSourceType,
-            name: outerIdentifier,
-            element_identifiers: outerIdentifierElements,
-        });
-    }
-
-    return listIdentifiers;
+    return Object.entries(rowsByOuterIdentifier).map(([outerIdentifier, innerRows]) =>
+        newCollection(
+            "list",
+            outerIdentifier,
+            innerRows.map((row) => datasetElement(row.identifier, unpairedDataset(row))),
+        ),
+    );
 }
 
 /** The elements of a list of pairs. A list:paired leaves out the rows that are still unpaired. */
@@ -59,52 +40,31 @@ export function pairedListIdentifiers(
     collectionType: SupportedPairedOrPairedBuilderCollectionTypes,
 ): CollectionElementIdentifier[] {
     const strictPairs = collectionType.endsWith(":paired");
-    if (strictPairs) {
-        rows = rows.filter((value) => !("unpaired" in value.datasets));
-    }
-    return rows.map((v) => {
-        const isPaired = "forward" in v.datasets;
-        function toElementIdentifierObject(
-            collectionType: "paired" | "paired_or_unpaired",
-            identifiers: CollectionElementIdentifier[],
-        ) {
-            return {
-                collection_type: collectionType,
-                src: "new_collection" as CollectionSourceType,
-                name: v.identifier as string,
-                element_identifiers: identifiers,
-            };
-        }
-        if (isPaired) {
-            const pair = v.datasets as GenericPair<HistoryItemSummary>;
-            const identifiers: CollectionElementIdentifier[] = [
-                {
-                    name: "forward",
-                    id: pair.forward.id as string,
-                    src: ("src" in pair.forward ? pair.forward.src : "hda") as CollectionSourceType,
-                },
-                {
-                    name: "reverse",
-                    id: pair.reverse.id as string,
-                    src: ("src" in pair.reverse ? pair.reverse.src : "hda") as CollectionSourceType,
-                },
-            ];
-            return toElementIdentifierObject(
-                collectionType == "list:paired" ? "paired" : "paired_or_unpaired",
-                identifiers,
-            );
-        } else {
-            const unpaired = unpairedDataset(v);
-            const identifiers = [
-                {
-                    name: "unpaired",
-                    id: unpaired.id as string,
-                    src: ("src" in unpaired ? unpaired.src : "hda") as CollectionSourceType,
-                },
-            ];
-            return toElementIdentifierObject(strictPairs ? "paired" : "paired_or_unpaired", identifiers);
-        }
-    });
+    const elementType = collectionType == "list:paired" ? "paired" : "paired_or_unpaired";
+    return rows
+        .filter((row) => !(strictPairs && "unpaired" in row.datasets))
+        .map(({ identifier, datasets }) =>
+            newCollection(
+                elementType,
+                identifier,
+                "forward" in datasets
+                    ? [datasetElement("forward", datasets.forward), datasetElement("reverse", datasets.reverse)]
+                    : [datasetElement("unpaired", datasets.unpaired)],
+            ),
+        );
+}
+
+function newCollection(
+    collectionType: string,
+    name: string,
+    elements: CollectionElementIdentifier[],
+): CollectionElementIdentifier {
+    return { collection_type: collectionType, src: "new_collection", name, element_identifiers: elements };
+}
+
+/** A dataset from the history's selection says where it came from; any other is in the history. */
+function datasetElement(name: string, dataset: HistoryItemSummary): CollectionElementIdentifier {
+    return { name, id: dataset.id, src: "src" in dataset ? (dataset.src as CollectionSourceType) : "hda" };
 }
 
 function unpairedDataset(row: RowT): HistoryItemSummary {
