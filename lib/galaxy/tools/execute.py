@@ -1029,7 +1029,7 @@ class ToolExecutionTracker(ExecutionTracker):
         for job_index, (
             param_combination,
             validated_param_combination,
-            (dataset_collection_elements, _when_value),
+            dataset_collection_elements,
         ) in enumerate(
             zip(self.param_combinations, self.validated_param_combinations, self.walk_implicit_collections())
         ):
@@ -1072,7 +1072,7 @@ class WorkflowStepExecutionTracker(ExecutionTracker):
         for job_index, (
             param_combination,
             validated_param_combination,
-            (dataset_collection_elements, _when_value),
+            dataset_collection_elements,
         ) in enumerate(
             zip(self.param_combinations, self.validated_param_combinations, self.walk_implicit_collections())
         ):

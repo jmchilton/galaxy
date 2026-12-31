@@ -1,5 +1,6 @@
 """Module for reasoning about structure of and matching hierarchical collections of data."""
 
+from collections.abc import Iterator
 from typing import (
     TYPE_CHECKING,
     TypeAlias,
@@ -15,6 +16,9 @@ if TYPE_CHECKING:
     from .type_description import CollectionTypeDescription
 
     CollectionLike: TypeAlias = DatasetCollectionElement | HistoryDatasetCollectionAssociation
+
+# The position of a leaf in a structure, one index per level: (1, 0) is the first element of the second element.
+Coordinate: TypeAlias = tuple[int, ...]
 
 
 class Leaf:
@@ -44,8 +48,13 @@ leaf = Leaf()
 
 
 class BaseTree:
-    def __init__(self, collection_type_description):
+    def __init__(self, collection_type_description: "CollectionTypeDescription") -> None:
         self.collection_type_description = collection_type_description
+
+    @property
+    def rank(self) -> int:
+        """Number of collection levels, e.g. 2 for ``list:paired``."""
+        return self.collection_type_description.dimension - 1
 
 
 class UninitializedTree(BaseTree):
@@ -75,12 +84,9 @@ class UninitializedTree(BaseTree):
 class Tree(BaseTree):
     children_known = True
 
-    def __init__(
-        self, children, collection_type_description, when_values=None, columns_metadata=None, column_definitions=None
-    ):
+    def __init__(self, children, collection_type_description, columns_metadata=None, column_definitions=None):
         super().__init__(collection_type_description)
         self.children = children
-        self.when_values = when_values
         # columns_metadata is a dict mapping element_identifier to columns data
         self.columns_metadata = columns_metadata or {}
         self.column_definitions = column_definitions
@@ -111,28 +117,29 @@ class Tree(BaseTree):
             column_definitions=dataset_collection.column_definitions,
         )
 
-    def walk_collections(self, collection_dict):
-        return self._walk_collections(collection_dict)
-
-    def _walk_collections(self, collection_dict):
+    def walk_coordinates(self) -> Iterator[Coordinate]:
+        """Yield the coordinate of every leaf, in collection order."""
         for index, (_identifier, substructure) in enumerate(self.children):
-
-            def get_element(collection):
-                return collection[index]  # noqa: B023
-
-            when_value = None
-            if self.when_values:
-                if len(self.when_values) == 1:
-                    when_value = self.when_values[0]
-                else:
-                    when_value = self.when_values[index]
-
             if substructure.is_leaf:
-                yield dict_map(get_element, collection_dict), when_value
+                yield (index,)
             else:
-                sub_collections = dict_map(lambda collection: get_element(collection).child_collection, collection_dict)
-                for element, _when_value in substructure._walk_collections(sub_collections):
-                    yield element, when_value
+                for coordinate in substructure.walk_coordinates():
+                    yield (index, *coordinate)
+
+    def walk_collections(
+        self, collections: dict[str, "DatasetCollection"]
+    ) -> Iterator[dict[str, DatasetCollectionElement]]:
+        """Yield the element that each collection has at every leaf, in the order of ``walk_coordinates``."""
+        for index, (_identifier, substructure) in enumerate(self.children):
+            elements = {name: collection[index] for name, collection in collections.items()}
+            if substructure.is_leaf:
+                yield elements
+            else:
+                # Select the child collections once and not per leaf. A commit between two leaves expires
+                # the outer collection, and selecting from it again would reload all of its elements.
+                yield from substructure.walk_collections(
+                    {name: element.child_collection for name, element in elements.items()}
+                )
 
     @property
     def is_leaf(self):
@@ -226,10 +233,6 @@ def tool_output_to_structure(get_sliced_input_collection_structure, tool_output,
         # a paired tree for the known structure here.
         pass
     return tree
-
-
-def dict_map(func, input_dict):
-    return {k: func(v) for k, v in input_dict.items()}
 
 
 def get_collection(

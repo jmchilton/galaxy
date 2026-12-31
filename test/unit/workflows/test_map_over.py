@@ -121,6 +121,15 @@ def test_when_value_covers_every_deeper_element(trans: ProvidesHistoryContext):
     assert _when_values_of_step(trans, subworkflow, _nested_list(2, 0, 3)) == [True, True, False, False, False]
 
 
+def test_when_value_of_nested_dataset_covers_every_deeper_element(trans: ProvidesHistoryContext):
+    subworkflow = _map_subworkflow_over(trans, _nested_list(2, 1), [True, False, True])
+    split = _hdca(
+        "list:list:list",
+        {"outer0": {"element0": _elements(2), "element1": _elements(1)}, "outer1": {"element0": _elements(2)}},
+    )
+    assert _when_values_of_step(trans, subworkflow, split) == [True, True, False, True, True]
+
+
 # The next three tests record what Galaxy does today, not what it should do. The step's executions have no
 # counterpart among the subworkflow's, so their values are looked up by position in the outermost list.
 
