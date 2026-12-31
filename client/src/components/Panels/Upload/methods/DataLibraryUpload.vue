@@ -532,6 +532,7 @@ const libraryFields: TableField[] = [
         label: "Name",
         sortable: true,
         align: "left",
+        rowButton: true,
     },
     {
         key: "synopsis",
@@ -546,7 +547,7 @@ const libraryFields: TableField[] = [
     },
 ];
 
-// Browser table fields
+// Browser table fields. Files have a checkbox, so only folders need a row button.
 const browserFields: TableField[] = [
     {
         key: "select",
@@ -576,6 +577,7 @@ const browserFields: TableField[] = [
         sortable: true,
         width: "200px",
         align: "center",
+        rowButton: (item: SelectionItem) => !item.isLeaf,
     },
     {
         key: "size",

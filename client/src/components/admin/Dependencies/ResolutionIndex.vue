@@ -174,9 +174,10 @@ export default {
             const selected = { key: "selected", label: "" };
             const requirement = { key: "requirement", label: "Requirement" };
             const resolution = { key: "resolution", label: "Resolution" };
+            // The button goes on the column that tells the rows apart
             return this.expandToolIds
-                ? [selected, { key: "tool", label: "Tool" }, requirement, resolution]
-                : [selected, requirement, resolution, { key: "tools", label: "Tools" }];
+                ? [selected, { key: "tool", label: "Tool", rowButton: true }, requirement, resolution]
+                : [selected, { ...requirement, rowButton: true }, resolution, { key: "tools", label: "Tools" }];
         },
         items: function () {
             let items = this.requirements

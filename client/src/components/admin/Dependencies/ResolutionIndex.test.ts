@@ -89,6 +89,22 @@ describe("ResolutionIndex", () => {
         ]);
     });
 
+    it("puts each row's button on the column that tells the rows apart", async () => {
+        vi.mocked(getToolboxDependencies).mockResolvedValue([
+            { ...REQUIREMENTS[0], tool_ids: ["bwa_tool", "bwa_mem_tool"] },
+        ]);
+        const wrapper = await mountIndex();
+        const buttonCells = () =>
+            wrapper
+                .findAll("#g-table-requirements-table tbody td")
+                .filter((cell) => cell.find("button").exists())
+                .map((cell) => cell.text());
+        expect(buttonCells()).toEqual([expect.stringContaining("bwa")]);
+
+        await clickButton(wrapper, "Expand Tools");
+        expect(buttonCells()).toEqual(["bwa_tool", "bwa_mem_tool"]);
+    });
+
     it("installs only the ticked requirement", async () => {
         const wrapper = await mountIndex();
         await wrapper.find('#g-table-requirements-table tbody input[type="checkbox"]').setValue(true);

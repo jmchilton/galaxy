@@ -2,7 +2,7 @@ import type { TableField } from "@/components/Common/GTable.types";
 import localize from "@/utils/localization";
 
 /** Columns of the table that browses remote file sources. A function, because labels can't be localized before the app has started */
-export function remoteFileBrowserFields(): TableField[] {
+export function remoteFileBrowserFields(rowButton?: TableField["rowButton"]): TableField[] {
     return [
         {
             key: "select",
@@ -23,6 +23,7 @@ export function remoteFileBrowserFields(): TableField[] {
             label: "Name",
             sortable: false,
             align: "center",
+            rowButton,
         },
         {
             key: "details",

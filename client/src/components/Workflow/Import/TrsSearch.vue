@@ -39,7 +39,7 @@ type TrsSearchRow = {
 const { renderMarkdown } = useMarkdown({ openLinksInNewPage: true });
 
 const fields: TableField[] = [
-    { key: "name", label: "Name" },
+    { key: "name", label: "Name", rowButton: true },
     { key: "description", label: "Description" },
     { key: "organization", label: "Organization" },
 ];

@@ -457,8 +457,8 @@ function createNewFileSource() {
     router.push("/file_source_instances/create");
 }
 
-// Browser table fields
-const browserFields = remoteFileBrowserFields();
+// Browser table fields. Files have a checkbox, so only sources and folders need a row button.
+const browserFields = remoteFileBrowserFields((item: SelectionItem) => !item.isLeaf);
 
 // File list table fields
 const tableFields = computed<TableField[]>(() => [

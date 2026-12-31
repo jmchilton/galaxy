@@ -1,5 +1,5 @@
 export const commonJobFields = [
-    { key: "id", label: "Encoded Job ID", sortable: true },
+    { key: "id", label: "Encoded Job ID", sortable: true, rowButton: true },
     { key: "decoded_job_id", label: "Decoded Job ID", sortable: true },
     { key: "user_email", label: "User Email", sortable: true },
     { key: "tool_id", label: "Tool", tdClass: ["break-word"] },

@@ -43,7 +43,7 @@ const runtimeByJobId = computed(() => invocationStore.getInvocationJobRuntimeByI
 const showModal = ref(false);
 
 const fields: TableField[] = [
-    { key: "id", label: "Job ID" },
+    { key: "id", label: "Job ID", rowButton: true },
     { key: "link", label: "View Job in New Tab", hideLabel: true },
     { key: "update_time", label: "Updated", sortable: true },
     { key: "duration", label: "Runtime (Wall Clock)" },

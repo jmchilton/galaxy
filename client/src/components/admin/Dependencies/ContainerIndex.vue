@@ -159,7 +159,7 @@ export default {
             loading: true,
             fields: [
                 { key: "selected", label: "" },
-                { key: "tool", label: "Tool" },
+                { key: "tool", label: "Tool", rowButton: true },
                 { key: "requirement", label: "Requirements" },
                 { key: "resolution", label: "Resolution" },
                 { key: "resolver", label: "Resolver" },
