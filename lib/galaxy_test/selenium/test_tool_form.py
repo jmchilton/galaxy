@@ -400,6 +400,25 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
         self.tool_form_wait_for_version(version)
 
     @selenium_test
+    def test_newer_version_badge_switches_to_latest(self):
+        self.home()
+        self.tool_open("multiple_versions")
+        newer_version = self.components.tool_form.newer_version
+        latest = self.tool_form_version()
+        newer_version.assert_absent()
+        self.tool_form_select_version("0.1")
+        newer_version.wait_for_visible()
+        self.screenshot("tool_form_newer_version_available")
+        # Click the badge on a rerun's form: after a switch from the versions menu it does nothing.
+        self.tool_form_execute()
+        self.history_panel_wait_for_hid_ok(1)
+        self.hda_click_primary_action_button(1, "rerun")
+        self.tool_form_wait_for_version("0.1")
+        newer_version.wait_for_and_click()
+        self.tool_form_wait_for_version(latest)
+        newer_version.wait_for_absent()
+
+    @selenium_test
     def test_rerun_deleted_dataset(self):
         # upload a first dataset that should not become selected on re-run
         test_path = self.get_filename("1.tabular")
