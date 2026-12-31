@@ -38,11 +38,7 @@ function toggleAdvanced() {
                     :selected="value === 'rules'"
                     title="Rule Builder"
                     title-class="h-sm mb-1"
-                    role="button"
-                    tabindex="0"
-                    @select="emit('onChange', 'rules')"
-                    @keydown.enter="emit('onChange', 'rules')"
-                    @keydown.space.prevent="emit('onChange', 'rules')">
+                    @select="emit('onChange', 'rules')">
                     <div class="mt-3">
                         The rule builder allows building arbitrarily nested collections of data with reproducible
                         metadata parsing and other advanced features.

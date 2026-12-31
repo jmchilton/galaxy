@@ -15,9 +15,9 @@ function cardTitles(wrapper: VueWrapper) {
 }
 
 describe("CollectionTypeCards", () => {
-    it.each(["click", "keydown.enter", "keydown.space"])("picks a collection type on %s", async (event) => {
+    it.each(["", " button"])("picks a collection type by a click on its card%s", async (target) => {
         const wrapper = mountWithValue();
-        await wrapper.find("[data-collection-type='list:paired']").trigger(event);
+        await wrapper.get(`[data-collection-type='list:paired']${target}`).trigger("click");
         expect(wrapper.emitted("select")).toEqual([["list:paired"]]);
     });
 

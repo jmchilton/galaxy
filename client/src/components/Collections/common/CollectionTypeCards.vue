@@ -42,11 +42,7 @@ const sections = computed<{ group?: string; types: KnownCollectionType[] }[]>(()
                     :selected="value === known.collectionType"
                     :title="known.label"
                     title-class="h-sm mb-1"
-                    role="button"
-                    tabindex="0"
-                    @select="emit('select', known.collectionType)"
-                    @keydown.enter="emit('select', known.collectionType)"
-                    @keydown.space.prevent="emit('select', known.collectionType)">
+                    @select="emit('select', known.collectionType)">
                     <!-- break long types like sample_sheet:paired_or_unpaired after a colon, not mid-word -->
                     <code v-if="!hideType" class="collection-type-card-type"
                         ><span v-for="(part, index) in known.collectionType.split(':')" :key="index"
@@ -122,8 +118,7 @@ const sections = computed<{ group?: string; types: KnownCollectionType[] }[]>(()
 .collection-type-card {
     border-width: 3px;
 
-    &:hover,
-    &:focus {
+    &:hover {
         border-color: lighten($brand-primary, 20%);
     }
 }

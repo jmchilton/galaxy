@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { BCard, BCardTitle } from "bootstrap-vue";
 
+import { useUid } from "@/composables/utils/uid";
+import { composedPartialPath, isClickable } from "@/utils/dom";
+
 withDefaults(
     defineProps<{
         title: string;
@@ -19,6 +22,15 @@ withDefaults(
 const emit = defineEmits<{
     (e: "select"): void;
 }>();
+
+const descriptionId = useUid("selectable-card-description-");
+
+function onCardClick(event: MouseEvent) {
+    // Links in the card keep their own clicks.
+    if (!composedPartialPath(event).some((target) => isClickable(target as Element))) {
+        emit("select");
+    }
+}
 </script>
 
 <template>
@@ -28,16 +40,43 @@ const emit = defineEmits<{
         :header="titleInHeader ? title : undefined"
         :header-bg-variant="selected ? 'primary' : 'default'"
         :header-text-variant="selected ? 'white' : 'default'"
-        @click="emit('select')">
+        @click="onCardClick">
+        <!-- Beside the content, because a button must not contain the card's links. The mouse passes through it.
+             aria-pressed is a string, because an element in a BCard loses an attribute that is false. -->
+        <button
+            type="button"
+            class="selectable-card-button"
+            :aria-label="title"
+            :aria-describedby="descriptionId"
+            :aria-pressed="selected?.toString()"
+            @click.stop="emit('select')" />
         <BCardTitle v-if="!titleInHeader" :class="titleClass">
             <b>{{ title }}</b>
         </BCardTitle>
-        <slot />
+        <div :id="descriptionId">
+            <slot />
+        </div>
     </BCard>
 </template>
 
 <style scoped lang="scss">
+@import "@/style/scss/theme/blue.scss";
+
 .selectable-card {
     cursor: pointer;
+}
+
+.selectable-card-button {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    pointer-events: none;
+
+    &:focus-visible {
+        outline: 3px solid lighten($brand-primary, 20%);
+        outline-offset: 4px;
+    }
 }
 </style>
