@@ -52,7 +52,7 @@ onMounted(async () => {
         <div v-if="loading" class="d-flex justify-content-center align-items-center h-100">
             <LoadingSpan message="Loading interactive tool" />
         </div>
-        <div v-else-if="error" class="alert alert-danger m-3">
+        <div v-else-if="error" class="alert alert-danger m-3" data-description="interactive tool frame error">
             {{ error }}
         </div>
         <iframe
@@ -64,7 +64,9 @@ onMounted(async () => {
             title="galaxy interactive tool frame"
             width="100%"
             height="100%" />
-        <div v-else class="alert alert-danger m-3">No URL available for this interactive tool.</div>
+        <div v-else class="alert alert-danger m-3" data-description="interactive tool frame no url">
+            No URL available for this interactive tool.
+        </div>
     </div>
 </template>
 

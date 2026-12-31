@@ -84,10 +84,19 @@ function openInteractiveTool(toolId: string) {
         <div v-if="entryPoints.length > 0" class="active-tools-section mb-3">
             <h6 class="mt-2 mb-2">Active Interactive Tools</h6>
             <div class="active-tools-list">
-                <div v-for="tool in entryPoints" :key="tool.id" class="active-tool-item">
+                <div
+                    v-for="tool in entryPoints"
+                    :key="tool.id"
+                    class="active-tool-item"
+                    :data-entry-point-name="tool.name"
+                    :data-entry-point-state="tool.active ? 'running' : 'starting'">
                     <div class="d-flex justify-content-between align-items-center">
                         <div>
-                            <a :href="tool.target" class="tool-link" @click.prevent="openInteractiveTool(tool.id)">
+                            <a
+                                :href="tool.target"
+                                class="tool-link"
+                                data-description="open interactive tool"
+                                @click.prevent="openInteractiveTool(tool.id)">
                                 {{ tool.name }}
                             </a>
                             <div class="text-muted small">
@@ -102,11 +111,13 @@ function openInteractiveTool(toolId: string) {
                                 :href="tool.target"
                                 target="_blank"
                                 class="btn btn-sm btn-link text-muted me-1"
+                                data-description="open interactive tool in new tab"
                                 title="Open in new tab">
                                 <FontAwesomeIcon :icon="faExternalLinkAlt" />
                             </a>
                             <button
                                 class="btn btn-sm btn-link text-danger"
+                                data-description="stop interactive tool"
                                 title="Stop this interactive tool"
                                 @click="stopInteractiveTool(tool.id, tool.name)">
                                 <FontAwesomeIcon :icon="faStop" />
@@ -123,13 +134,14 @@ function openInteractiveTool(toolId: string) {
                 <LoadingSpan message="Loading interactive tools" />
             </div>
             <div v-else-if="filteredTools.length === 0" class="p-3 text-center">
-                <p>No matching interactive tools found</p>
+                <p data-description="no matching interactive tools">No matching interactive tools found</p>
             </div>
             <div v-else>
                 <button
                     v-for="tool in filteredTools"
                     :key="tool.id"
                     class="tool-item"
+                    :data-tool-id="tool.id"
                     @click="onToolClick(tool, $event)">
                     <div class="d-flex">
                         <div class="tool-icon mr-2">

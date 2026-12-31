@@ -154,6 +154,49 @@ custom_builds:
       type: xpath
       selector: '//table[contains(@class, "g-table")]//tr[td[1][normalize-space(.)="${name}"]]//button[@data-title="Delete build"]'
 
+interactive_tools:
+  selectors:
+    activity: '#activity-interactivetools'
+    activity_indicator: '#activity-interactivetools [data-description="activity indicator"]'
+    activity_indicator_count:
+      type: xpath
+      selector: '//*[@id="activity-interactivetools"]//*[@data-description="activity indicator"][normalize-space(.)="${count}"]'
+
+  panel:
+    selectors:
+      _: ".activity-panel[data-description='Interactive Tools']"
+      search: ".activity-panel[data-description='Interactive Tools'] [data-description='filter text input']"
+      tool: ".activity-panel[data-description='Interactive Tools'] .tool-item[data-tool-id='${tool_id}']"
+      no_matching_tools: ".activity-panel[data-description='Interactive Tools'] [data-description='no matching interactive tools']"
+
+    active_tool:
+      selectors:
+        _: ".activity-panel[data-description='Interactive Tools'] .active-tool-item[data-entry-point-name='${name}']"
+        running: '${_}[data-entry-point-state="running"]'
+        starting: '${_}[data-entry-point-state="starting"]'
+        open: '${_} [data-description="open interactive tool"]'
+        open_in_new_tab: '${_} [data-description="open interactive tool in new tab"]'
+        stop: '${_} [data-description="stop interactive tool"]'
+
+  # The center panel's display of one running tool.
+  frame:
+    selectors:
+      _: 'iframe#galaxy_interactive_tool'
+      # Shown in place of the frame when the tool is not among the user's active ones.
+      error: '[data-description="interactive tool frame error"]'
+
+  # The center panel's list of active tools; rows are addressed by entry point id.
+  list:
+    selectors:
+      _: '#g-table-interactive-tool-table'
+      search: '#interactivetool-search'
+      link: '#link-${id}'
+      open_in_new_tab: '#external-link-${id}'
+      running: '#status-${id}[data-entry-point-state="running"]'
+      stop: '#stop-${id}'
+      no_active_tools: '#g-table-interactive-tool-table [data-description="no active interactive tools"]'
+      no_matching_tools: '#g-table-interactive-tool-table [data-description="no matching interactive tools"]'
+
 object_store_instances:
   index:
     selectors:
@@ -345,6 +388,7 @@ history_panel:
       display_button: '${_} .display-btn'
       edit_button: '${_} .edit-btn'
       delete_button: '${_} .delete-btn'
+      stop_interactive_tool_button: '${_} [data-description="stop interactive tool"]'
       delete_with_elements_option: '${_} [data-description="delete collection and elements"]'
       undelete_button: '${_} .undelete-btn'
       unhide_button: '${_} .unhide-btn'
