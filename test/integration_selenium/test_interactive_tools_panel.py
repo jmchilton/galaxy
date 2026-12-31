@@ -84,3 +84,19 @@ class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsPanelSele
             self._stop_entry_point(stopped)
             self.interactive_tools_panel_active_tool(stopped.name).wait_for_absent(wait_type=self.wait_types.GIE_SPAWN)
             self.interactive_tools_panel_wait_for_running(kept.name)
+
+    @selenium_test
+    def test_interactive_tools_activity_counts_tools(self):
+        self.home()
+        self.interactive_tools_activity_wait_for_count(0)
+
+        running = self._create_active_entry_point()
+        self.interactive_tools_activity_wait_for_count(1)
+        # A tool counts as soon as it is starting.
+        self._create_it_job_with_entry_point()
+        self.interactive_tools_activity_wait_for_count(2)
+        self.screenshot("interactive_tools_activity_count")
+
+        self.interactive_tools_panel_open()
+        self.interactive_tools_panel_stop_tool(running.name)
+        self.interactive_tools_activity_wait_for_count(1)
