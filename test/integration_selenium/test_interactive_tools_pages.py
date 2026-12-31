@@ -90,3 +90,18 @@ class TestInteractiveToolsPagesSeleniumIntegration(BaseInteractiveToolsSeleniumI
             tools.running(id=entry_point.id).wait_for_visible(wait_type=self.wait_types.GIE_SPAWN)
             new_tab_url = tools.open_in_new_tab(id=entry_point.id).wait_for_visible().get_attribute("href")
         self._assert_entry_point_address(new_tab_url, entry_point)
+
+    @selenium_test
+    def test_interactive_tool_display_starting_then_running(self):
+        entry_point = self._create_it_job_with_entry_point()
+
+        self.get(f"interactivetool_entry_points/{entry_point.id}/display")
+        frame = self.components.interactive_tools.frame
+        # The tool is found but has no address to frame yet.
+        frame.starting.wait_for_visible()
+        frame._.assert_absent()
+
+        with self._live_update():
+            self._configure_entry_points(entry_point)
+            frame_url = frame._.wait_for_visible(wait_type=self.wait_types.GIE_SPAWN).get_attribute("src")
+        self._assert_entry_point_address(frame_url, entry_point)
