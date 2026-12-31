@@ -983,7 +983,7 @@ export default {
                             {{ localize("Reset") }}
                         </GButton>
                     </div>
-                    <div :style="style" :class="theme">
+                    <div :style="style" :class="theme" data-description="paired or unpaired list grid">
                         <!-- ag-grid animates rows by default since 31; a removed row would linger at its old index. -->
                         <AgGridVue
                             :animate-rows="false"

@@ -189,9 +189,11 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
         # beside the Upload panel the grid is narrower than its columns' minimum widths, so it scrolls
         columns_width, grid_width = self._builder_columns_and_grid_width()
         assert columns_width > grid_width, (columns_width, grid_width)
+        self.screenshot("collection_builder_paired_list_narrow_grid")
 
         self.upload_activity_close()
         self._assert_builder_columns_fill_grid(wider_than=grid_width)
+        self.screenshot("collection_builder_paired_list_columns_refitted")
 
     @selenium_test
     @managed_history
@@ -200,7 +202,7 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
         self.history_panel_build_list_of_pairs()
         _, grid_width = self._builder_columns_and_grid_width()
         fitted_width = self._builder_column_width("datasets")
-        resize_handle = self.components.collection_builders.list_wizard.column_resize_handle
+        resize_handle = self.components.collection_builders.list_wizard.grid._.column_resize_handle
         self.mouse_drag(resize_handle(column_identifier="datasets").wait_for_visible(), to_offset=(100, 0))
         dragged_width = self._builder_column_width("datasets")
         assert dragged_width > fitted_width + 50, (fitted_width, dragged_width)
@@ -208,6 +210,7 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
         # fitting the columns to the wider grid would reset the width the user chose
         self.upload_activity_close()
         self._assert_builder_column_width_kept("datasets", dragged_width, grid_wider_than=grid_width)
+        self.screenshot("collection_builder_paired_list_dragged_column_width_kept")
 
     @selenium_test
     @managed_history
@@ -293,21 +296,22 @@ class TestCollectionBuilders(SeleniumTestCase, UsesUploadActivity):
 
     def _builder_columns_and_grid_width(self) -> tuple[float, float]:
         """The summed width of the builder grid's columns, and the width the grid has to show them in."""
-        list_wizard = self.components.collection_builders.list_wizard
-        list_wizard.column_header(column_identifier="datasets").wait_for_visible()
+        grid = self.components.collection_builders.list_wizard.grid._
+        grid.column_header(column_identifier="datasets").wait_for_visible()
         columns_width, grid_width = self.execute_script(
             """
             const headers = Array.from(document.querySelectorAll(arguments[0]));
             const columnsWidth = headers.reduce((sum, header) => sum + header.getBoundingClientRect().width, 0);
             return [columnsWidth, document.querySelector(arguments[1]).clientWidth];
             """,
-            list_wizard.column_headers.selector,
-            list_wizard.columns_viewport.selector,
+            grid.column_headers.selector,
+            grid.columns_viewport.selector,
         )
         return columns_width, grid_width
 
     def _builder_column_width(self, column_identifier: str) -> float:
-        header = self.components.collection_builders.list_wizard.column_header(column_identifier=column_identifier)
+        grid = self.components.collection_builders.list_wizard.grid._
+        header = grid.column_header(column_identifier=column_identifier)
         return self.execute_script("return arguments[0].getBoundingClientRect().width;", header.wait_for_visible())
 
     @retry_assertion_during_transitions
