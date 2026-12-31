@@ -1,8 +1,40 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from galaxy_test.selenium.framework import selenium_test
 from ._base_interactive_tools import BaseInteractiveToolsSeleniumIntegration
 
 
-class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsSeleniumIntegration):
+class BaseInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsSeleniumIntegration):
+    @contextmanager
+    def _live_update(self) -> Iterator[None]:
+        """A live update of the open panel; enter with the panel showing what it should."""
+        # The panel fetches the active tools once more after its launch list loads. Let that
+        # request go out first, or it could deliver the change in place of a live update.
+        self.components.interactive_tools.panel.tool(tool_id="interactivetool_simple").wait_for_visible()
+        with super()._live_update():
+            yield
+
+
+class TestInteractiveToolsPanelLiveUpdatesSeleniumIntegration(BaseInteractiveToolsPanelSeleniumIntegration):
+    """The open panel following new and changed tools; the client hears of them by polling."""
+
+    @selenium_test
+    def test_interactive_tools_panel_shows_second_tool(self):
+        first = self._create_active_entry_point()
+
+        self.home()
+        self.interactive_tools_panel_open()
+        self.interactive_tools_panel_wait_for_running(first.name)
+
+        with self._live_update():
+            second = self._create_active_entry_point()
+            self.interactive_tools_panel_wait_for_running(second.name)
+            self.interactive_tools_panel_wait_for_running(first.name)
+        self.screenshot("interactive_tools_panel_two_tools")
+
+
+class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsPanelSeleniumIntegration):
     @selenium_test
     def test_interactive_tools_panel_running_and_stop(self):
         entry_point = self._create_active_entry_point()
