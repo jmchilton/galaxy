@@ -31,3 +31,21 @@ class TestInteractiveToolsListSeleniumIntegration(BaseInteractiveToolsSeleniumIn
         # The side panel listed the tool too and shares the list's store; the server has to have stopped it too.
         self.interactive_tools_panel_active_tool(entry_point.name).wait_for_absent()
         self._assert_stopped(entry_point)
+
+    @selenium_test
+    def test_interactive_tools_list_search(self):
+        found, other = (self._create_active_entry_point() for _ in range(2))
+
+        self._open_list()
+        tools = self.components.interactive_tools.list
+        tools.link(id=found.id).wait_for_visible()
+        tools.link(id=other.id).wait_for_visible()
+
+        tools.search.wait_for_and_send_keys(found.name)
+        tools.link(id=other.id).wait_for_absent()
+        tools.link(id=found.id).wait_for_visible()
+
+        tools.search.wait_for_and_clear_and_send_keys("no such interactive tool")
+        tools.no_matching_tools.wait_for_visible()
+        tools.link(id=found.id).assert_absent()
+        self.screenshot("interactive_tools_list_no_match")
