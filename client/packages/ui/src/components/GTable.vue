@@ -912,6 +912,20 @@ defineExpose({
                                         {{ " " }}
                                     </template>
 
+                                    <!-- Beside the content, so its text can be selected. The mouse passes through it,
+                                         and its own click reaches the row's handler. -->
+                                    <button
+                                        v-if="props.clickableRows && rowValue(field.rowButton, item, false)"
+                                        type="button"
+                                        class="g-table-row-button"
+                                        :aria-labelledby="
+                                            getCellId(props.id, field.key, getGlobalIndex(paginatedIndex))
+                                        "
+                                        :aria-expanded="
+                                            $slots['row-details']
+                                                ? `${isRowExpanded(item, getGlobalIndex(paginatedIndex))}`
+                                                : undefined
+                                        " />
                                     <slot
                                         :name="`cell(${field.key})`"
                                         :value="item[field.key]"
@@ -994,6 +1008,7 @@ defineExpose({
 </template>
 
 <style scoped lang="scss">
+@use "../styles/focus-ring" as *;
 @use "../styles/visually-hidden" as *;
 
 // Copies of the client's _breakpoints.scss; container queries can't read CSS variables
@@ -1154,6 +1169,25 @@ $breakpoint-xl: 1200px;
             td {
                 padding: 0.75rem;
                 vertical-align: middle;
+            }
+
+            td:has(> .g-table-row-button) {
+                position: relative;
+            }
+
+            .g-table-row-button {
+                position: absolute;
+                inset: 0;
+                padding: 0;
+                border: 0;
+                background: transparent;
+                pointer-events: none;
+
+                &:focus-visible {
+                    @include focus-ring($halo: false);
+                    // Inside the cell, or the container clips it
+                    outline-offset: -2px;
+                }
             }
         }
 

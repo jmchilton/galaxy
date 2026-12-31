@@ -60,6 +60,11 @@ export interface TableField {
     hideOnSmall?: boolean;
     /** Custom formatter function for cell values */
     formatter?: (value: any, key: string, item: any) => string;
+    /**
+     * Give the cell a button that clicks the row, so the keyboard can too; for every row or per row.
+     * The button is named after the cell's content.
+     */
+    rowButton?: boolean | ((item: any) => boolean);
 }
 
 /** Sort change event payload */

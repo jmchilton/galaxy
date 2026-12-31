@@ -4,6 +4,8 @@ import { faCheck } from "@fortawesome/free-solid-svg-icons";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { TableField } from "./GTable.types";
+
 import GTable from "./GTable.vue";
 
 enableAutoUnmount(afterEach);
@@ -334,6 +336,53 @@ describe("GTable row actions", () => {
                 { id: "c", label: "C", title: "C", groupId: "danger" },
             ]),
         ).toEqual(["a", "|", "c"]);
+    });
+});
+
+describe("GTable row buttons", () => {
+    function mountClickable(rowButton: TableField["rowButton"], slots: Record<string, string> = {}) {
+        return mount(GTable as object, {
+            props: { items, fields: [{ key: "name", rowButton }], clickableRows: true },
+            slots,
+            attachTo: document.body,
+        });
+    }
+
+    it("clicks the row once from a button named after the cell", async () => {
+        const wrapper = mountClickable(true, {
+            "cell(name)": `<template #default="{ value }">{{ value }}!</template>`,
+        });
+
+        const button = wrapper.findAll("tbody button")[1]!;
+        expect(button.element).toHaveAccessibleName("second!");
+        await button.trigger("click");
+
+        expect(wrapper.emitted("row-click")).toEqual([[expect.objectContaining({ item: items[1], index: 1 })]]);
+        expect(button.attributes("aria-expanded")).toBeUndefined();
+    });
+
+    it("gives buttons only to the rows the field picks", () => {
+        const rowsWithButton = (rowButton: TableField["rowButton"]) =>
+            mountClickable(rowButton)
+                .findAll("tbody tr")
+                .map((row) => row.find("button").exists());
+
+        expect(rowsWithButton(undefined)).toEqual(items.map(() => false));
+        expect(rowsWithButton((item: (typeof items)[number]) => item.id === 2)).toEqual(
+            items.map((item) => item.id === 2),
+        );
+    });
+
+    it("says whether the row's details are shown", async () => {
+        const wrapper = mountClickable(true, { "row-details": "details" });
+        const button = wrapper.get("tbody button");
+        expect(button.attributes("aria-expanded")).toBe("false");
+
+        await button.trigger("click");
+        wrapper.emitted<[{ toggleDetails: () => void }]>("row-click")![0]![0].toggleDetails();
+        await wrapper.vm.$nextTick();
+
+        expect(button.attributes("aria-expanded")).toBe("true");
     });
 });
 
