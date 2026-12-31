@@ -22,3 +22,19 @@ class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsSeleniumI
         self.screenshot("interactive_tools_panel_stopped")
         # The panel drops the entry locally; check that the server won't list it again on the next refresh.
         assert name not in self._running_entry_points()
+
+    @selenium_test
+    def test_interactive_tools_panel_shows_second_tool(self):
+        first, second = (self._get_random_name(prefix="panel entry ") for _ in range(2))
+        self._create_active_entry_point(name=first)
+
+        self.home()
+        self.interactive_tools_panel_open()
+        self.interactive_tool_wait_running(first)
+        self._mark_page()
+
+        self._create_active_entry_point(name=second)
+        self.interactive_tool_wait_running(second)
+        self.interactive_tool_wait_running(first)
+        self._assert_page_not_reloaded()
+        self.screenshot("interactive_tools_panel_two_tools")
