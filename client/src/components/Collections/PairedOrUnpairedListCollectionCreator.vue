@@ -26,6 +26,13 @@ import {
 } from "./common/useElementReconciliation";
 import { usePairingSummary } from "./common/usePairingSummary";
 import {
+    flatListIdentifiers,
+    pairedListIdentifiers,
+    type RowT,
+    type StatusType,
+    type UnpairedDataset,
+} from "./pairedOrUnpairedRows";
+import {
     type AutoPairingResult,
     autoPairWithCommonFilters,
     guessNameForPair,
@@ -40,7 +47,6 @@ import GButton from "@/components/BaseComponents/GButton.vue";
 import CollectionCreator from "@/components/Collections/common/CollectionCreator.vue";
 
 type CollectionElementIdentifier = components["schemas"]["CollectionElementIdentifier"];
-type CollectionSourceType = components["schemas"]["CollectionSourceType"];
 
 const { confirm } = useConfirmDialog();
 
@@ -119,18 +125,6 @@ const defaultColDef = ref<ColDef>({
     resizable: true,
     minWidth: READABLE_COLUMN_MIN_WIDTH,
 });
-
-type StatusType = "ok" | "duplicate" | "requires_pairing";
-
-type UnpairedDataset = { unpaired: HistoryItemSummary };
-
-interface RowT {
-    id: string;
-    datasets: GenericPair<HistoryItemSummary> | UnpairedDataset;
-    identifier: string;
-    outerIdentifier?: string;
-    status: StatusType;
-}
 
 const rowData = ref<RowT[]>([]);
 
@@ -541,98 +535,6 @@ function removeExtensionsToggle() {
     gridApi.value?.redrawRows();
 }
 
-function flatListIdentifiers(): CollectionElementIdentifier[] {
-    const outerIdentifiers: Record<string, RowT[]> = {};
-    for (const row of rowData.value) {
-        const outerIdentifier = row.outerIdentifier || "";
-        if (!(outerIdentifier in outerIdentifiers)) {
-            outerIdentifiers[outerIdentifier] = [];
-        }
-        outerIdentifiers[outerIdentifier]?.push(row);
-    }
-    const listIdentifiers: CollectionElementIdentifier[] = [];
-    for (const outerIdentifier of Object.keys(outerIdentifiers)) {
-        const outerIdentifierElements = [];
-        for (const innerRowData of outerIdentifiers[outerIdentifier] ?? []) {
-            const unpaired = unpairedDataset(innerRowData);
-            const innerElement = {
-                name: innerRowData.identifier,
-                id: unpaired.id as string,
-                src: ("src" in unpaired ? unpaired.src : "hda") as CollectionSourceType,
-            };
-            outerIdentifierElements.push(innerElement);
-        }
-
-        listIdentifiers.push({
-            collection_type: "list",
-            src: "new_collection" as CollectionSourceType,
-            name: outerIdentifier,
-            element_identifiers: outerIdentifierElements,
-        });
-    }
-
-    return listIdentifiers;
-}
-
-function pairedListIdentifiers(): CollectionElementIdentifier[] {
-    let rows = rowData.value || [];
-    const strictPairs = props.collectionType.endsWith(":paired");
-    if (strictPairs) {
-        rows = rows.filter((value) => !("unpaired" in value.datasets));
-    }
-    return rows.map((v) => {
-        const isPaired = "forward" in v.datasets;
-        function toElementIdentifierObject(
-            collectionType: "paired" | "paired_or_unpaired",
-            identifiers: CollectionElementIdentifier[],
-        ) {
-            return {
-                collection_type: collectionType,
-                src: "new_collection" as CollectionSourceType,
-                name: v.identifier as string,
-                element_identifiers: identifiers,
-            };
-        }
-        if (isPaired) {
-            const pair = v.datasets as GenericPair<HistoryItemSummary>;
-            const identifiers: CollectionElementIdentifier[] = [
-                {
-                    name: "forward",
-                    id: pair.forward.id as string,
-                    src: ("src" in pair.forward ? pair.forward.src : "hda") as CollectionSourceType,
-                },
-                {
-                    name: "reverse",
-                    id: pair.reverse.id as string,
-                    src: ("src" in pair.reverse ? pair.reverse.src : "hda") as CollectionSourceType,
-                },
-            ];
-            return toElementIdentifierObject(
-                props.collectionType == "list:paired" ? "paired" : "paired_or_unpaired",
-                identifiers,
-            );
-        } else {
-            const unpaired = unpairedDataset(v);
-            const identifiers = [
-                {
-                    name: "unpaired",
-                    id: unpaired.id as string,
-                    src: ("src" in unpaired ? unpaired.src : "hda") as CollectionSourceType,
-                },
-            ];
-            return toElementIdentifierObject(strictPairs ? "paired" : "paired_or_unpaired", identifiers);
-        }
-    });
-}
-
-function unpairedDataset(row: RowT): HistoryItemSummary {
-    if ("unpaired" in row.datasets) {
-        return row.datasets.unpaired;
-    } else {
-        throw Error("Unknown data encountered, logic bug in Galaxy's client.");
-    }
-}
-
 async function attemptCreate() {
     if (checkForDuplicates(true)) {
         return;
@@ -640,9 +542,9 @@ async function attemptCreate() {
 
     let listIdentifiers: CollectionElementIdentifier[];
     if (props.collectionType == "list:list") {
-        listIdentifiers = flatListIdentifiers();
+        listIdentifiers = flatListIdentifiers(rowData.value);
     } else {
-        listIdentifiers = pairedListIdentifiers();
+        listIdentifiers = pairedListIdentifiers(rowData.value, props.collectionType);
     }
     if (listIdentifiers.length == 0) {
         const confirmed = await confirm("Are you sure you want to create a list with no entries?", {
