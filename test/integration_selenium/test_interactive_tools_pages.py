@@ -105,3 +105,17 @@ class TestInteractiveToolsPagesSeleniumIntegration(BaseInteractiveToolsSeleniumI
             self._configure_entry_points(entry_point)
             frame_url = frame._.wait_for_visible(wait_type=self.wait_types.GIE_SPAWN).get_attribute("src")
         self._assert_entry_point_address(frame_url, entry_point)
+
+    @selenium_test
+    def test_interactive_tool_display_of_tool_stopped_from_panel(self):
+        entry_point = self._create_active_entry_point()
+
+        self.home()
+        self.interactive_tools_panel_open()
+        self.interactive_tools_panel_wait_for_running(entry_point.name)
+        self.interactive_tools_panel_open_tool(entry_point.name)
+
+        self.interactive_tools_panel_stop_tool(entry_point.name)
+        # The stopped tool's server is going away; its page must not keep it framed.
+        self.components.interactive_tools.frame._.wait_for_absent()
+        self._assert_stopped(entry_point)
