@@ -188,22 +188,12 @@ function resetCreator() {
     createdCollection.value = null;
 }
 
-const creator = ref();
-
-function redrawCreator() {
-    if (creator.value) {
-        creator.value.redraw();
-    }
-}
-
 const sampleSheetType = computed<SampleSheetCollectionType | null>(() => {
     if (!props.collectionType.startsWith("sample_sheet")) {
         return null;
     }
     return props.collectionType as SampleSheetCollectionType;
 });
-
-defineExpose({ redrawCreator });
 </script>
 
 <template>
@@ -275,7 +265,6 @@ defineExpose({ redrawCreator });
             @on-cancel="hideCreator" />
         <PairedOrUnpairedListCollectionCreator
             v-else-if="pairedOrUnpairedSupportedCollectionType"
-            ref="creator"
             :history-id="props.historyId"
             :initial-elements="creatorItems || []"
             :default-hide-source-items="props.defaultHideSourceItems"
