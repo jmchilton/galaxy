@@ -606,6 +606,7 @@ tool_panel:
     tool_box: '[data-description="panel toolbox"]'
     tool_link: 'a.tool-link[data-tool-id="${tool_id}"][href$$="&version=latest"]'
     outer_tool_link: '.toolTitle a.tool-link[data-tool-id="${tool_id}"][href$$="&version=latest"]'
+    favorite_tool_button: '.tool-favorite-button[data-tool-id="${tool_id}"]'
     favorite_tool_button_in_state: '.tool-favorite-button[data-tool-id="${tool_id}"][data-favorite="${favorite}"]'
     # The aria-label matches servers without the data-description.
     show_favorites: '#toolbox-panel :is([data-description="show favorites"], [aria-label="Show favorite tools"])'
