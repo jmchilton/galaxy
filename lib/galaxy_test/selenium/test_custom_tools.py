@@ -1,7 +1,5 @@
 """Selenium tests for custom tool creation and management."""
 
-import platform
-
 from galaxy.selenium.keys import Key
 from .framework import (
     selenium_test,
@@ -170,9 +168,7 @@ from_work_dir: output.txt
         editor_container.click()
         self.sleep_for(self.wait_types.UX_RENDER)  # Allow editor to focus
 
-        select_all = Key.META if platform.system() == "Darwin" else Key.CONTROL
-
-        self.press("a", modifiers=[select_all])
+        self.press("a", modifiers=[self.platform_modifier_key()])
         self.press(Key.DELETE)
 
         # yaml is split in funky was to accomodate guided yaml text input in monaco
