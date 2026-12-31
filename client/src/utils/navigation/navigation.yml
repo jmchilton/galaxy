@@ -838,7 +838,9 @@ history_export_tasks:
     export_button: '.go-next-btn.btn-primary'
     # Click the card title: until the RO-Crate logo loads, the card's centre is its "Learn more" link.
     select_format: '[data-export-format="${format}"] .card-title'
+    selected_format: '[data-export-format="${format}"] [aria-pressed="true"]'
     select_destination: '[data-history-export-destination="${destination}"]'
+    selected_destination: '[data-history-export-destination="${destination}"] [aria-pressed="true"]'
     exported_file_name: '#exported-file-name'
 
 last_export_record:
@@ -1303,6 +1305,7 @@ workflow_run:
       selectors:
         _: '.sample-sheet-collection-creator'
         data_import_source_from: '[data-import-source-from="${source}"]'
+        data_import_source_selected: '[data-import-source-from="${source}"] [aria-pressed="true"]'
         paste_table_textarea: '.paste-data textarea'
         wizard_next_button: '.wizard-actions .go-next-btn'
         grid_cell: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"]'
@@ -1320,6 +1323,7 @@ workflow_run:
           type: xpath
           selector: '//div[contains(@class, "ag-popup-child")]//div[contains(@class, "ag-list-item")]//span[text()[contains(., "${item}")]]'
         select_collection: '[data-description="selection collection card"]'
+        collection_dialog: '.selection-dialog-modal[open]'
         collection_selection: .selection-dialog-modal tr[data-pk="${id}"]
 
   form_element:
