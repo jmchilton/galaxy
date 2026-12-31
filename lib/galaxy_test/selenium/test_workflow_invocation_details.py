@@ -63,12 +63,17 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
         datatype = invocations.step_output_collection_element_datatype(order_index="1").wait_for_text()
         assert datatype == "txt"
 
+    @retry_assertion_during_transitions
+    def assert_progress_jobs_note_is(self, text: str):
+        assert self.components.invocations.progress_jobs_note.wait_for_visible().text == text
+
     @selenium_test
     @managed_history  # failed job messes with some history wait code we probably shouldn't be using
     def test_invocation_step_jobs_with_failed_jobs(self):
         """Test invocation step jobs view with mixed successful and failed jobs.
 
         This test verifies:
+        - The jobs progress bar says how many jobs failed
         - Job state counters (ok and error) display correctly for steps with mixed job states
         - Filtering by failed jobs works correctly
         - Debug tab shows only failed steps
@@ -85,8 +90,12 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
         # Open the first invocation
         self.invocation_open_latest()
 
-        # Navigate to Steps tab
         invocations = self.components.invocations
+        self.assert_progress_jobs_note_is("1 failed, 4 of 4 jobs finished.")
+        invocations.graph.wait_for_visible()
+        self.screenshot("invocation_progress_with_failed_jobs")
+
+        # Navigate to Steps tab
         invocations.invocation_tab(label="Steps").wait_for_and_click()
 
         # Click on a step with multiple mixed failed and successful jobs

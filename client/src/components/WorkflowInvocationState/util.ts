@@ -50,6 +50,18 @@ export function okCount(jobSummary: InvocationJobsSummary): number {
     return countStates(jobSummary, ["ok", "skipped"]);
 }
 
+/** The `ERROR_STATES` of jobs that were cancelled, for example with the invocation */
+const DELETED_STATES = ERROR_STATES.filter((state) => ["deleted", "deleting"].includes(state));
+
+export function deletedCount(jobSummary: InvocationJobsSummary): number {
+    return countStates(jobSummary, DELETED_STATES);
+}
+
+/** The jobs in `errorCount` that weren't deleted */
+export function failedCount(jobSummary: InvocationJobsSummary): number {
+    return errorCount(jobSummary) - deletedCount(jobSummary);
+}
+
 export function runningCount(jobSummary: InvocationJobsSummary): number {
     return countStates(jobSummary, ["running"]);
 }
