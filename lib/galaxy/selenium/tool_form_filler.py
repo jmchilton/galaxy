@@ -79,7 +79,6 @@ class ToolFormFiller:
                 self._select_data(key, value)
 
     def _select_data_by_hid(self, path: str, hid: int) -> None:
-        label = f"{hid}: "
         if hid in self._collection_hids:
             self.enter_collection_mode(path)
         multiple = not self._tool_form.parameter_form_selection(parameter=path).is_absent
@@ -97,8 +96,8 @@ class ToolFormFiller:
         if multiple:
             self._navigator.send_escape(search)
         self._tool_form.parameter_data_select(parameter=path).wait_for_visible()
-        selected = [e.text for e in self._tool_form.parameter_data_selected(parameter=path).all()]
-        assert any(text.startswith(label) for text in selected), f"{path} shows {selected}, not hid {hid}"
+        selected = self._navigator.tool_form_selected_data(path)
+        assert any(label.startswith(f"{hid}: ") for label in selected), f"{path} shows {selected}, not hid {hid}"
 
     def _select_data(self, path: str, label: str) -> None:
         multiple = not self._tool_form.parameter_form_selection(parameter=path).is_absent

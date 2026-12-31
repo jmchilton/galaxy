@@ -2945,6 +2945,12 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         """Set the open tool form's "Attempt to re-use jobs with identical parameters?" switch."""
         self.tool_form_set_switch("use_cached_job", value)
 
+    @retry_during_transitions
+    def tool_form_selected_data(self, parameter: str) -> list[str]:
+        """The labels of the datasets and collections the data parameter shows as selected, in order."""
+        selected = self.components.tool_form.parameter_data_selected(parameter=parameter)
+        return [element.text.strip() for element in selected.all()]
+
     def tool_form_select_data(self, parameter: str, value: str, multiple: bool = False):
         select_field = self.components.tool_form.parameter_data_select(parameter=parameter)
         self.select_set_value(select_field, value, multiple=multiple)
