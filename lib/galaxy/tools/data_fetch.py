@@ -33,6 +33,7 @@ from galaxy.util import (
 from galaxy.util.bunch import Bunch
 from galaxy.util.compression_utils import CompressedFile
 from galaxy.util.hash_util import (
+    HASH_NAME_ALIAS,
     HASH_NAMES,
     HashFunctionNameEnum,
     verify_hash,
@@ -550,12 +551,6 @@ def _has_src_to_path(
             except Exception as e:
                 raise Exception(f"Failed to fetch url {url}. {str(e)}")
 
-            if not is_dataset:
-                # Actual target dataset will validate and put results in dict
-                # that gets passed back to Galaxy.
-                for hash_dict in item.get("hashes") or []:
-                    _handle_hash_validation(hash_dict["hash_function"], hash_dict["hash_value"], path)
-
         if name is None:
             name = url.split("/")[-1]
     elif src == "pasted":
@@ -567,15 +562,24 @@ def _has_src_to_path(
         path = item["path"]
         if name is None:
             name = os.path.basename(path)
+
+    if not is_dataset:
+        # Actual target dataset will validate and put results in dict
+        # that gets passed back to Galaxy.
+        for hash_dict in _item_hashes(item):
+            _handle_hash_validation(hash_dict["hash_function"], hash_dict["hash_value"], path)
     return name, path, is_link
 
 
 def _item_hashes(item: dict[str, Any]) -> list[dict[str, Any]]:
-    """Collect the checksums in an item's ``hashes`` list and in its MD5 and SHA keys."""
-    hashes = item.get("hashes", [])
-    for key in HASH_NAMES:
+    """Collect the checksums in an item's ``hashes`` list and in its MD5 and SHA keys.
+
+    The API's request model writes ``SHA-1`` as ``SHA1``, so look for both spellings.
+    """
+    hashes = list(item.get("hashes") or [])
+    for key in (*HASH_NAMES, *HASH_NAME_ALIAS):
         if hash_value := item.get(key):
-            hashes.append({"hash_function": key, "hash_value": hash_value})
+            hashes.append({"hash_function": HASH_NAME_ALIAS.get(key, key), "hash_value": hash_value})
     return hashes
 
 
