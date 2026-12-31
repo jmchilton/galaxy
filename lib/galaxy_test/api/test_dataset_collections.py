@@ -1008,10 +1008,10 @@ class TestDatasetCollectionsApi(ApiTestCase):
 
     def _fetch_archive_with(self, content: bytes, hash_fields: dict[str, str]):
         with self.dataset_populator.test_history() as history_id:
+            # It has no name, so its element is named after the URL.
             archive = {
                 "src": "url",
                 "url": self.dataset_populator.base64_url_for_bytes(content),
-                "name": "archive",
                 "elements_from": "archive",
                 **hash_fields,
             }
@@ -1111,6 +1111,16 @@ class TestDatasetCollectionsApi(ApiTestCase):
                 history_id, dataset_id=objects["bad"]["id"], assert_ok=False
             )
             assert "Failed to fetch url" in details["misc_info"], details
+
+    def test_upload_collection_allow_failed_still_fails_on_nested_archive(self):
+        with self.dataset_populator.test_history() as history_id:
+            elements: list[dict[str, Any]] = [
+                {"name": "good", "elements": [{"src": "pasted", "paste_content": "1.2.3", "name": "a"}]},
+                {"name": "bad", "src": "url", "url": "base64://MS4yLjMK", "elements_from": "archive"},
+            ]
+            hdca = self._fetch_allowing_failures(history_id, elements, collection_type="list:list")
+            assert hdca["populated"] is False, hdca
+            assert "- bad: Error expanding elements" in hdca["populated_state_message"], hdca
 
     def _fetch_allowing_failures(
         self,

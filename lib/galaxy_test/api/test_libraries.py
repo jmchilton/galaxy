@@ -489,6 +489,24 @@ class TestLibrariesApi(ApiTestCase):
         assert dataset["state"] == "error", dataset
 
     @requires_new_library
+    def test_fetch_failed_archive_keeps_the_files_beside_it(self):
+        library = self.library_populator.new_private_library("FetchFailedArchive")
+        nested_items = [
+            {"src": "url", "url": "base64://MS4yLjMK", "name": "bad", "elements_from": "archive"},
+            {"src": "pasted", "paste_content": "1 2 3", "ext": "txt", "name": "good"},
+        ]
+        self.library_populator.fetch_to_folder(
+            library["root_folder_id"], [{"name": "Nested", "elements": nested_items}]
+        )
+        contents = {c["name"] for c in self.library_populator.get_library_contents(library["id"])}
+        assert {"/Nested/bad", "/Nested/good"} <= contents, contents
+        bad = self.library_populator.get_library_contents_with_path(library["id"], "/Nested/bad")
+        assert bad["state"] == "error", bad
+        assert "Error expanding elements" in bad["misc_info"], bad
+        good = self.library_populator.get_library_contents_with_path(library["id"], "/Nested/good")
+        assert good["state"] == "ok", good
+
+    @requires_new_library
     def test_fetch_url_archive_to_folder(self, mock_http_server):
         history_id, library, destination = self._setup_fetch_to_folder("single_url")
         url = mock_http_server.get_url(
