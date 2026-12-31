@@ -70,3 +70,17 @@ class TestInteractiveToolsPanelSeleniumIntegration(BaseInteractiveToolsPanelSele
         self.screenshot("interactive_tools_panel_stopped")
         # The panel drops the entry locally; the server has to have stopped it too.
         self._assert_stopped(entry_point)
+
+    @selenium_test
+    def test_interactive_tools_panel_drops_tool_stopped_elsewhere(self):
+        stopped, kept = (self._create_active_entry_point() for _ in range(2))
+
+        self.home()
+        self.interactive_tools_panel_open()
+        self.interactive_tools_panel_wait_for_running(stopped.name)
+        self.interactive_tools_panel_wait_for_running(kept.name)
+
+        with self._live_update():
+            self._stop_entry_point(stopped)
+            self.interactive_tools_panel_active_tool(stopped.name).wait_for_absent(wait_type=self.wait_types.GIE_SPAWN)
+            self.interactive_tools_panel_wait_for_running(kept.name)
