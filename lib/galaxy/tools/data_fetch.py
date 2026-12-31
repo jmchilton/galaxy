@@ -276,17 +276,11 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
         source_dict = {"source_uri": url}
         if url:
             sources.append(source_dict)
-        hashes = item.get("hashes", [])
-        for hash_function in HASH_NAMES:
-            hash_value = item.get(hash_function)
-            if hash_value:
-                hashes.append({"hash_function": hash_function, "hash_value": hash_value})
+        hashes = _item_hashes(item)
         if path:
             for hash_dict in hashes:
-                hash_function = hash_dict.get("hash_function")
-                hash_value = hash_dict.get("hash_value")
                 try:
-                    _handle_hash_validation(hash_function, hash_value, path)
+                    _handle_hash_validation(hash_dict["hash_function"], hash_dict["hash_value"], path)
                 except Exception as e:
                     error_message = str(e)
                     item["error_message"] = error_message
@@ -575,6 +569,15 @@ def _has_src_to_path(
         if name is None:
             name = os.path.basename(path)
     return name, path, is_link
+
+
+def _item_hashes(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """Collect the checksums in an item's ``hashes`` list and in its MD5 and SHA keys."""
+    hashes = item.get("hashes", [])
+    for key in HASH_NAMES:
+        if hash_value := item.get(key):
+            hashes.append({"hash_function": key, "hash_value": hash_value})
+    return hashes
 
 
 def _handle_hash_validation(hash_function: HashFunctionNameEnum, hash_value: str, path: str):
