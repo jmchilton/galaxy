@@ -358,13 +358,7 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
         self._run_multiple_version_test_tool(version)
         self.history_panel_wait_for_hid_ok(1)
         self.hda_click_primary_action_button(1, "rerun")
-        self.components.tool_form.tool_version_button.wait_for_and_click()
-        menu_element = self.wait_for_selector_visible(".dropdown-menu.show")
-        menu_options = menu_element.find_elements(By.CSS_SELECTOR, "a.dropdown-item")
-        for menu_option in menu_options:
-            if f"Selected {version}" in menu_option.text:
-                return
-        raise Exception("Tool version does not match job version")
+        self.tool_form_wait_for_version(version)
 
     @selenium_test
     def test_rerun_deleted_dataset(self):

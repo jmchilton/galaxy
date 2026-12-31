@@ -1097,6 +1097,7 @@ tool_form:
   selectors:
     tool_version: '[data-description="galaxy tool version"]'
     tool_version_is: '[data-description="galaxy tool version"][data-version="${version}"]'
+    newer_version: '[data-description="newer tool version"]'
     credentials_manage: '[data-description="manage tool credentials"]'
     favorite_button: '.tool-card-buttons #favorite-tool'
     favorite_button_in_state: '.tool-card-buttons #favorite-tool[data-favorite="${favorite}"]'
