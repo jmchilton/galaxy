@@ -40,4 +40,9 @@ describe("wizard cards", () => {
         await wrapper.get(".wizard-selection-card").trigger("click");
         expect(dataDialog).toHaveBeenCalledTimes(2);
     });
+
+    it("doesn't present a card that only opens a dialog as a toggle", () => {
+        const button = mountCard(SelectDataset).get(".wizard-selection-card.border-primary button");
+        expect(button.attributes("aria-pressed")).toBeUndefined();
+    });
 });
