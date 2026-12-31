@@ -165,24 +165,18 @@ export default {
             loading: true,
             resolverType: null,
             resolverTypeOptions: RESOLVER_TYPE_OPTIONS,
-            baseFields: [
-                { key: "selected", label: "" },
-                { key: "requirement", label: "Requirement" },
-                { key: "resolution", label: "Resolution" },
-            ],
             filterResolution: null,
             requirements: [],
         };
     },
     computed: {
         fields: function () {
-            const fields = this.baseFields.slice();
-            if (this.expandToolIds) {
-                fields.splice(1, 0, { key: "tool", label: "Tool" });
-            } else {
-                fields.splice(3, 0, { key: "tools", label: "Tools" });
-            }
-            return fields;
+            const selected = { key: "selected", label: "" };
+            const requirement = { key: "requirement", label: "Requirement" };
+            const resolution = { key: "resolution", label: "Resolution" };
+            return this.expandToolIds
+                ? [selected, { key: "tool", label: "Tool" }, requirement, resolution]
+                : [selected, requirement, resolution, { key: "tools", label: "Tools" }];
         },
         items: function () {
             let items = this.requirements

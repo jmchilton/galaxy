@@ -511,14 +511,14 @@ const allSelected = computed(() => {
     return props.selectable && localItems.value.length > 0 && props.selectedItems.length === localItems.value.length;
 });
 
-/** An action's `title`, `visible` or `disabled` for one row, which may be set per row */
-function actionValue<V>(value: V | ((item: T) => V) | undefined, item: T, fallback: V): V {
+/** The value for one row of an option that may be set per row, such as an action's `title` */
+function rowValue<V>(value: V | ((item: T) => V) | undefined, item: T, fallback: V): V {
     return typeof value === "function" ? (value as (item: T) => V)(item) : (value ?? fallback);
 }
 
 /** The actions shown in a row's menu, each marking whether a divider goes before it (a new group) */
 function rowActions(item: T): { action: TableAction<T>; divided: boolean }[] {
-    const visible = (props.actions ?? []).filter((action) => actionValue(action.visible, item, true));
+    const visible = (props.actions ?? []).filter((action) => rowValue(action.visible, item, true));
     return visible.map((action, index) => ({
         action,
         divided: index > 0 && action.groupId !== visible[index - 1]!.groupId,
@@ -942,11 +942,11 @@ defineExpose({
                                                 <GDropdownDivider v-if="divided" />
                                                 <GDropdownItem
                                                     :id="ac.id"
-                                                    :disabled="actionValue(ac.disabled, item, false)"
+                                                    :disabled="rowValue(ac.disabled, item, false)"
                                                     :size="ac.size || 'sm'"
                                                     :variant="ac.variant || 'link'"
                                                     :to="ac.to"
-                                                    :title="actionValue(ac.title, item, '')"
+                                                    :title="rowValue(ac.title, item, '')"
                                                     :href="ac.href"
                                                     :target="ac.externalLink ? '_blank' : undefined"
                                                     @click.stop="

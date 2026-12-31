@@ -44,6 +44,7 @@ const showModal = ref(false);
 
 const fields: TableField[] = [
     { key: "id", label: "Job ID" },
+    { key: "link", label: "View Job in New Tab", hideLabel: true },
     { key: "update_time", label: "Updated", sortable: true },
     { key: "duration", label: "Runtime (Wall Clock)" },
     { key: "state", label: "State" },
@@ -160,21 +161,19 @@ watch(
             @row-click="jobClicked($event)"
             @sort-changed="onSort">
             <template v-slot:cell(id)="data">
-                <div
-                    class="d-flex flex-gapx-1 align-items-center"
-                    :class="{ 'font-weight-bold': data.item.id === viewedJob?.id }">
-                    <span>{{ data.item.id }}</span>
+                <span :class="{ 'font-weight-bold': data.item.id === viewedJob?.id }">{{ data.item.id }}</span>
+            </template>
 
-                    <GButton
-                        icon-only
-                        size="small"
-                        title="View Job in New Tab"
-                        :href="`/jobs/${data.item.id}/view`"
-                        target="_blank"
-                        rel="noopener">
-                        <FontAwesomeIcon :icon="faExternalLinkAlt" />
-                    </GButton>
-                </div>
+            <template v-slot:cell(link)="data">
+                <GButton
+                    icon-only
+                    size="small"
+                    title="View Job in New Tab"
+                    :href="`/jobs/${data.item.id}/view`"
+                    target="_blank"
+                    rel="noopener">
+                    <FontAwesomeIcon :icon="faExternalLinkAlt" />
+                </GButton>
             </template>
 
             <template v-slot:cell(update_time)="data">
