@@ -419,6 +419,30 @@ class TestToolForm(SeleniumTestCase, UsesHistoryItemAssertions):
         newer_version.wait_for_absent()
 
     @selenium_test
+    def test_rerun_restores_multiple_datasets(self):
+        history_id = self.current_history_id()
+        first, second, third = self._new_datasets("first\n", "second\n", "third\n")
+        inputs = {
+            "f1": [{"src": "hda", "id": first["id"]}, {"src": "hda", "id": second["id"]}],
+            "f2": {"src": "hda", "id": third["id"]},
+        }
+        self.dataset_populator.run_tool("multi_data_param", inputs, history_id)
+        self.dataset_populator.wait_for_history(history_id, assert_ok=True)
+        self.home()
+        self.history_panel_wait_for_hid_ok(4)
+        self.hda_click_primary_action_button(4, "rerun")
+
+        def restored():
+            hids = [label.split(":")[0] for label in self.tool_form_selected_data("f1")]
+            return hids == [str(first["hid"]), str(second["hid"])]
+
+        self._wait_on(restored, "the rerun form to select both of the job's f1 datasets")
+        self.screenshot("tool_form_rerun_multiple_datasets")
+        self.tool_form_execute()
+        self.history_panel_wait_for_hid_ok(7)
+        assert self.dataset_populator.get_history_dataset_content(history_id, hid=6) == "first\nsecond\n"
+
+    @selenium_test
     def test_rerun_deleted_dataset(self):
         # upload a first dataset that should not become selected on re-run
         test_path = self.get_filename("1.tabular")
