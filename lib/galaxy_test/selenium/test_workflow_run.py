@@ -522,6 +522,46 @@ steps:
         contents = self.dataset_populator.get_history_dataset_content(history_id, hid=4)
         assert contents.splitlines() == ["sample1\ttreatment", "sample2\ttreatment"], contents
 
+    @selenium_test
+    @managed_history
+    def test_collection_input_sample_sheet_columns_follow_grid_width(self):
+        workflow_id = self.workflow_populator.upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: sample_sheet
+    column_definitions:
+    - type: string
+      name: condition
+      default_value: treatment
+      optional: false
+steps:
+  as_table:
+    tool_id: __SAMPLE_SHEET_TO_TABULAR__
+    in:
+      input: input1
+""")
+        self.workflow_run_with_id(workflow_id)
+        # the run form opens without the tool panel
+        self.open_toolbox()
+        workflow_run = self.components.workflow_run
+        workflow_run.input._(label="input1").upload.wait_for_and_click()
+        sample_sheet = workflow_run.input.sample_sheet
+        sample_sheet._.wait_for_present()
+        sample_sheet.data_import_source_from(source="pasted_table").wait_for_and_click()
+        sample_sheet.wizard_next_button.wait_for_and_click()
+        sample_sheet.paste_table_textarea.wait_for_and_send_keys("https://example.org/sample1.txt")
+        sample_sheet.wizard_next_button.wait_for_and_click()
+        grid = sample_sheet._
+        width = self.ag_grid_widths(grid).viewport
+        self.screenshot("workflow_run_sample_sheet_columns_with_tool_panel")
+
+        # closing the tool panel leaves the sheet more room
+        self.close_toolbox()
+        self.assert_ag_grid_columns_fill_width(grid, wider_than=width)
+        self.screenshot("workflow_run_sample_sheet_columns_without_tool_panel")
+
     def _expect_chipseq_table(self, history_id: str, hid: int):
         self.history_panel_wait_for_hid_ok(hid)
         contents = self.dataset_populator.get_history_dataset_content(history_id, hid=hid)
