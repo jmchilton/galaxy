@@ -120,7 +120,8 @@ def _resume_dependent_jobs(old_job: Job, current_job: Job, replacements: Replace
 
 
 def _take_over_output_collections(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
-    for jtodc in old_job.output_dataset_collection_instances:
+    # Each association leaves the relationship as its job is changed, so go through a copy.
+    for jtodc in list(old_job.output_dataset_collection_instances):
         jtodc.job = current_job
         hdca = jtodc.dataset_collection_instance
         hdca.collection.replace_failed_elements(replacements)
