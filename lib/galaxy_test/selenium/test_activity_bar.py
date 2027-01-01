@@ -35,3 +35,25 @@ class TestActivityBar(SeleniumTestCase):
         self.wait_for_path("rules")
         activity_bar.active_item(id="rules").wait_for_visible()
         self.screenshot("activity_bar_rules_shown_and_active")
+
+    @selenium_test
+    def test_open_activity_from_more_panel(self):
+        self.home_and_wait_for_user()
+        activity_bar = self.components.activity_bar
+        self.activity_bar_open_more()
+        self.screenshot("activity_bar_more_panel")
+
+        # an activity with a route opens in the center, and the bar stays as it was
+        activity_bar.more_panel.open_activity(id="rules").wait_for_and_click()
+        self.wait_for_path("rules")
+        activity_bar.more_panel._.wait_for_visible()
+        activity_bar.item(id="rules").assert_absent()
+
+        # an activity with a panel takes over the side panel
+        activity_bar.more_panel.open_activity(id="visualizations").wait_for_and_click()
+        activity_bar.active_item(id="visualizations").wait_for_visible()
+        activity_bar.more_panel._.wait_for_absent_or_hidden()
+        activity_bar.panel_for(id="visualizations").wait_for_visible()
+        self.components.visualization.show_all_button.wait_for_visible()
+        self.wait_for_loading_messages_to_clear()
+        self.screenshot("activity_bar_visualizations_panel")
