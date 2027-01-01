@@ -5,6 +5,7 @@ import { getLocalVue } from "tests/jest/helpers";
 
 import { HttpResponse, useServerMock } from "@/api/client/__mocks__";
 import type { SampleSheetCollectionType } from "@/api/datasetCollections";
+import { Toast } from "@/composables/toast";
 
 import SampleSheetWizard from "./SampleSheetWizard.vue";
 
@@ -17,11 +18,17 @@ const { server, http } = useServerMock();
 const BASE = "https://example.org";
 
 describe("SampleSheetWizard identifiers", () => {
+    const onImport = jest.fn();
+
     beforeEach(() => {
         server.use(
             http.get("/api/configuration", ({ response }) => response(200).json({})),
             http.get("/api/datatypes", ({ response }) => response(200).json([])),
             http.get("/api/genomes", ({ response }) => response(200).json([])),
+            http.post("/api/tools/fetch", ({ response }) => {
+                onImport();
+                return response.untyped(HttpResponse.json({ jobs: [{ id: "job-1" }] }));
+            }),
         );
     });
 
@@ -223,5 +230,33 @@ describe("SampleSheetWizard identifiers", () => {
         }
         expect(sheetRows(wrapper)).toEqual([row]);
         expect(sheetRows(wrapper)).not.toBe(pastedRows); // The grid doesn't notice changes inside of its array.
+    });
+
+    it("imports nothing until each sample has its own identifier", async () => {
+        const showError = jest.spyOn(Toast, "error");
+        const wrapper = await pasteIntoSheet("sample_sheet", [
+            [`${BASE}/1.sf`, "a"],
+            [`${BASE}/2.sf`, "a"],
+            [`${BASE}/3.sf`, "a"],
+            [`${BASE}/4.sf`, "b"],
+            [`${BASE}/5.sf`, "b"],
+        ]);
+        const rows = sheetRows(wrapper);
+
+        rows[3]!["list_identifiers"] = " ";
+        await clickNext(wrapper);
+        expect(showError).toHaveBeenLastCalledWith(`"Element identifier" is missing for ${BASE}/4.sf.`);
+
+        rows[3]!["list_identifiers"] = "b";
+        await clickNext(wrapper);
+        expect(showError).toHaveBeenLastCalledWith(
+            `"Element identifier" must be unique, but "a" is used for ${BASE}/1.sf, ${BASE}/2.sf and 1 more. Also repeated: "b".`,
+        );
+        expect(onImport).not.toHaveBeenCalled();
+
+        rows.forEach((row, index) => (row["list_identifiers"] = `sample ${index}`));
+        await clickNext(wrapper);
+        expect(onImport).toHaveBeenCalledTimes(1);
+        expect(showError).toHaveBeenCalledTimes(2);
     });
 });
