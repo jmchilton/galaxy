@@ -52,6 +52,40 @@ class TestPanels(SeleniumTestCase):
         self.home_and_wait_for_user()
         self._wait_for_left_panel_width(wider)
 
+    @selenium_test
+    def test_hide_panels_and_masthead(self):
+        about = self.components.about._
+        masthead = self.components.masthead._
+        activity_bar = self.components.activity_bar._
+        history_panel = self.components._.right_panel
+
+        # both together, as a window of the window manager is loaded
+        self.get("about?hide_panels=true&hide_masthead=true")
+        about.wait_for_visible()
+        masthead.assert_absent()
+        activity_bar.assert_absent()
+        history_panel.assert_absent()
+        self.wait_for_loading_messages_to_clear()
+        self.screenshot("about_without_panels_and_masthead")
+
+        self.get("about?hide_panels=true")
+        about.wait_for_visible()
+        masthead.wait_for_visible()
+        activity_bar.assert_absent()
+        history_panel.assert_absent()
+        self.wait_for_loading_messages_to_clear()
+        self.screenshot("about_without_panels")
+
+        self.get("about?hide_masthead=true")
+        about.wait_for_visible()
+        activity_bar.wait_for_visible()
+        history_panel.wait_for_visible()
+        masthead.assert_absent()
+        # the page has to render before the accessibility check that ends every test
+        self.components.history_panel._.wait_for_visible()
+        self.wait_for_loading_messages_to_clear()
+        self.screenshot("about_without_masthead")
+
     def _left_panel_width(self) -> float:
         """The rendered width in pixels of the left panel, the Activity Bar's side panel."""
         width = self.components._.left_panel.wait_for_visible().value_of_css_property("width")

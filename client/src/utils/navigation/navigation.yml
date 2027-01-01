@@ -20,6 +20,7 @@ _:  # global stuff
     left_panel: '#left'
     left_panel_drag: '.flex-panel.left .drag-handle'
     left_panel_collapse: '.collapse-button.left'
+    right_panel: '#right'
     right_panel_drag: '.flex-panel.right .drag-handle'
     right_panel_collapse: '.collapse-button.right'
     history_panel_expand: '.flex-panel-closed.right .history-expand-button'
@@ -94,8 +95,13 @@ command_palette:
     option_title: '[data-description="palette option"] .item-title'
     section: '[data-description="palette section ${section}"]'
 
+about:
+  selectors:
+    _: '.about-galaxy'
+
 activity_bar:
   selectors:
+    _: '[data-description="activity bar"]'
     item: '#activity-${id}'
     active_item: '.activity-item.nav-item-active #activity-${id}'
     close_panel: '[data-description="close activity panel"]'
