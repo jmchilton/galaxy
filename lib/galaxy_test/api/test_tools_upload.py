@@ -1185,8 +1185,9 @@ class TestToolsUpload(ApiTestCase):
         assert archive["state"] == "error", archive
         assert "It holds no files" in archive["misc_info"], archive
 
-    def test_upload_and_validate_extra_files_hash_invalid(self, history_id):
-        extra_files = {"src": "files", "items_from": "archive", "MD5": "invalidhash"}
+    @pytest.mark.parametrize("items_from_key", ["items_from", "elements_from"])
+    def test_upload_and_validate_extra_files_hash_invalid(self, history_id, items_from_key):
+        extra_files = {"src": "files", items_from_key: "archive", "MD5": "invalidhash"}
         item = {"src": "pasted", "paste_content": "Test123\n", "ext": "txt", "extra_files": extra_files}
         with open(self.test_data_resolver.get_filename("testdir.tar"), "rb") as tar_f:
             payload = {
