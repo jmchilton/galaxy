@@ -727,6 +727,17 @@ describe("buildCollectionUploadPayload", () => {
         expect(pair2.name).toBe("s2");
     });
 
+    test("numbers pairs that get the same name", () => {
+        const items = ["s1/reads_R1.fq", "s1/reads_R2.fq", "s2/reads_R1.fq", "s2/reads_R2.fq"].map((path) =>
+            createUrlUploadItem(`http://example.com/${path}`, "historyId"),
+        );
+
+        const result = buildCollectionUploadPayload(items, { collectionName: "Pairs", collectionType: "list:paired" });
+
+        const target = result.targets[0] as HdcaUploadTarget;
+        expect(target.elements.map((element) => element.name)).toEqual(["reads", "reads_1"]);
+    });
+
     test("files array order matches depth-first element traversal for list:paired", () => {
         const file1 = createMockFile("s1_R1.fastq");
         const file2 = createMockFile("s1_R2.fastq");
