@@ -52,8 +52,8 @@ export function _guessNameForPair(
     reverseFilter: RegExp,
     willRemoveExtensions: boolean,
 ) {
-    let fwdName = fwd.name;
-    let revName = rev.name;
+    const fwdName = fwd.name;
+    const revName = rev.name;
     const fwdNameFilter = fwdName?.replace(forwardFilter, "");
     const revNameFilter = revName?.replace(reverseFilter, "");
     if (!fwdNameFilter || !revNameFilter || !fwdName || !revName) {
@@ -78,8 +78,6 @@ export function _guessNameForPair(
                 }
             }
             lcs = lcs.replace(extension, "");
-            fwdName = fwdName.replace(extension, "");
-            revName = revName.replace(extension, "");
         }
     }
     if (lcs.endsWith(".") || lcs.endsWith("_")) {
@@ -145,147 +143,6 @@ export function createPair<T extends HasName>(fwd: T, rev: T, name: string): { f
     return { forward: fwd, reverse: rev, name: name };
 }
 
-/* This abstraction describes scoring function to attempt to auto match pairs with. */
-export type MatchingFunction = (params: {
-    matchTo: string;
-    possible: string;
-    index: number;
-    bestMatch: { score: number; index: number };
-}) => { score: number; index: number };
-
-export const matchOnlyIfExact: MatchingFunction = (params) => {
-    params = params || {};
-    if (params.matchTo === params.possible) {
-        return {
-            index: params.index,
-            score: 1.0,
-        };
-    }
-    return params.bestMatch;
-};
-
-export const matchOnPercentOfStartingAndEndingLCS: MatchingFunction = (params) => {
-    params = params || {};
-    const match = naiveStartingAndEndingLCS(params.matchTo, params.possible).length;
-    const score = match / Math.max(params.matchTo.length, params.possible.length);
-    if (score > params.bestMatch.score) {
-        return {
-            index: params.index,
-            score: score,
-        };
-    }
-    return params.bestMatch;
-};
-
-// take in a matching function and return a function that will take two lists
-// and yield all the pairs, the PairedListCollectionBuilder did stuff with state
-// deep in body of the function. This version just modifies the given lists and
-// returns pairs
-export function statelessAutoPairFnBuilder<T extends HasName>(
-    match: MatchingFunction,
-    scoreThreshold: number,
-    forwardFilter: string,
-    reverseFilter: string,
-    willRemoveExtensions: boolean,
-) {
-    function splicePairOutOfSuppliedLists(params: {
-        listA: T[];
-        indexA: number;
-        listB: T[];
-        indexB: number;
-    }): { forward: T; reverse: T; name: string } | undefined {
-        const a = params.listA.splice(params.indexA, 1)[0] as T;
-        const b = params.listB.splice(params.indexB, 1)[0] as T;
-        if (!a || !b) {
-            return undefined;
-        }
-        const aInBIndex = params.listB.indexOf(a);
-        const bInAIndex = params.listA.indexOf(b);
-        if (aInBIndex !== -1) {
-            params.listB.splice(aInBIndex, 1);
-        }
-        if (bInAIndex !== -1) {
-            params.listA.splice(bInAIndex, 1);
-        }
-        const pairName = guessNameForPair(a, b, forwardFilter, reverseFilter, willRemoveExtensions);
-        return createPair(a, b, pairName);
-    }
-
-    // compile these here outside of the loop
-    const forwardRegExp = new RegExp(forwardFilter);
-    const reverseRegExp = new RegExp(reverseFilter);
-
-    function _preprocessMatch(params: {
-        matchTo: T;
-        possible: T;
-        index: number;
-        bestMatch: { score: number; index: number };
-    }) {
-        return Object.assign(params, {
-            matchTo: params.matchTo.name?.replace(forwardRegExp || "", ""),
-            possible: params.possible.name?.replace(reverseRegExp || "", ""),
-            index: params.index,
-            bestMatch: params.bestMatch,
-        });
-    }
-
-    return function _strategy(params: { listA: T[]; listB: T[] }) {
-        params = params || {};
-        const listA = params.listA;
-        const listB = params.listB;
-        let indexA = 0;
-        let indexB;
-
-        let bestMatch = {
-            score: 0.0,
-            index: -1,
-        };
-
-        const paired = [];
-        while (indexA < listA.length) {
-            const matchTo = listA[indexA];
-            bestMatch.score = 0.0;
-
-            if (!matchTo) {
-                continue;
-            }
-            for (indexB = 0; indexB < listB.length; indexB++) {
-                const possible = listB[indexB] as T;
-                if (listA[indexA] !== listB[indexB]) {
-                    bestMatch = match(
-                        _preprocessMatch({
-                            matchTo: matchTo,
-                            possible: possible,
-                            index: indexB,
-                            bestMatch: bestMatch,
-                        }),
-                    );
-                    if (bestMatch.score === 1.0) {
-                        break;
-                    }
-                }
-            }
-            if (bestMatch.score >= scoreThreshold) {
-                const createdPair = splicePairOutOfSuppliedLists({
-                    listA: listA,
-                    indexA: indexA,
-                    listB: listB,
-                    indexB: bestMatch.index,
-                });
-                if (createdPair) {
-                    paired.push(createdPair);
-                }
-            } else {
-                indexA += 1;
-            }
-            if (!listA.length || !listB.length) {
-                return paired;
-            }
-        }
-        return paired;
-    };
-}
-
 export function splitElementsByFilter<T extends HasName>(elements: T[], forwardFilter: string, reverseFilter: string) {
     const filters = [new RegExp(forwardFilter), new RegExp(reverseFilter)];
     const split: [T[], T[]] = [[], []];
@@ -299,59 +156,78 @@ export function splitElementsByFilter<T extends HasName>(elements: T[], forwardF
     return split;
 }
 
+/** Finds the file to pair with a name. A file that isn't free has a partner already. */
+type FindPartner<T> = (name: string, isFree: (file: T) => boolean) => T | undefined;
+
+function findSameName<T>(names: Map<T, string>): FindPartner<T> {
+    const filesByName = new Map<string, T[]>();
+    names.forEach((name, file) => {
+        const files = filesByName.get(name) ?? [];
+        filesByName.set(name, files);
+        files.push(file);
+    });
+    return (name, isFree) => filesByName.get(name)?.find(isFree);
+}
+
+/** Finds the most similar name, if 99% of it is the same, counted from both ends. */
+function findSimilarName<T>(names: Map<T, string>): FindPartner<T> {
+    return (name, isFree) => {
+        let partner: T | undefined;
+        let bestScore = 0;
+        for (const [file, possible] of names) {
+            if (isFree(file)) {
+                const sameLength = naiveStartingAndEndingLCS(name, possible).length;
+                const score = sameLength / Math.max(name.length, possible.length);
+                if (score >= 0.99 && score > bestScore) {
+                    partner = file;
+                    bestScore = score;
+                }
+                if (bestScore === 1) {
+                    break;
+                }
+            }
+        }
+        return partner;
+    };
+}
+
 export function autoDetectPairs<T extends HasName>(
     listA: T[],
     listB: T[],
     forwardFilter: string,
     reverseFilter: string,
     willRemoveExtensions: boolean,
-) {
-    function autoPairSimple(params: { listA: T[]; listB: T[] }) {
-        return statelessAutoPairFnBuilder<T>(
-            matchOnlyIfExact, // will only issue 1.0 scores if exact
-            0.6,
-            forwardFilter,
-            reverseFilter,
-            willRemoveExtensions,
-        )(params);
-    }
+): GenericPair<T>[] {
+    const forwardRegExp = new RegExp(forwardFilter);
+    const reverseRegExp = new RegExp(reverseFilter);
 
-    function autoPairLCS(params: { listA: T[]; listB: T[] }) {
-        return statelessAutoPairFnBuilder<T>(
-            matchOnPercentOfStartingAndEndingLCS,
-            0.99,
-            forwardFilter,
-            reverseFilter,
-            willRemoveExtensions,
-        )(params);
-    }
-
-    const listACopy = listA.slice();
-    const listBCopy = listB.slice();
-
-    let paired: GenericPair<T>[] = [];
-    const simplePaired = autoPairSimple({
-        listA: listACopy,
-        listB: listBCopy,
-    });
-    paired = simplePaired ? simplePaired : paired;
-    for (const pair of paired) {
-        const indexA = listACopy.indexOf(pair.forward);
-        if (indexA !== -1) {
-            listACopy.splice(indexA, 1);
+    /** Pair the files that are not in `paired` yet, and add them to it. Files can be in both lists. */
+    function findPairs(partnerFinder: (names: Map<T, string>) => FindPartner<T>, paired: Set<T>) {
+        const nameWithoutFilter = ({ name }: T, filter: RegExp) => (name ?? "").replace(filter, "");
+        const unpairedB = listB.filter((file) => !paired.has(file));
+        const findPartner = partnerFinder(
+            new Map(unpairedB.map((file) => [file, nameWithoutFilter(file, reverseRegExp)])),
+        );
+        const pairs: [T, T][] = [];
+        for (const forward of listA) {
+            if (!paired.has(forward)) {
+                const isFree = (file: T) => file !== forward && !paired.has(file);
+                const reverse = findPartner(nameWithoutFilter(forward, forwardRegExp), isFree);
+                if (reverse) {
+                    pairs.push([forward, reverse]);
+                    paired.add(forward).add(reverse);
+                }
+            }
         }
-        const indexB = listBCopy.indexOf(pair.reverse);
-        if (indexB !== -1) {
-            listBCopy.splice(indexB, 1);
-        }
+        return pairs;
     }
 
-    const pairedStrategy = autoPairLCS({
-        listA: listACopy,
-        listB: listBCopy,
+    const paired = new Set<T>();
+    const pairs = [...findPairs(findSameName, paired), ...findPairs(findSimilarName, paired)];
+    return pairs.map(([forward, reverse]) => {
+        const name = guessNameForPair(forward, reverse, forwardFilter, reverseFilter, willRemoveExtensions);
+        return createPair(forward, reverse, name);
     });
-    paired = pairedStrategy ? paired.concat(pairedStrategy) : paired;
-    return paired;
 }
 
 export type AutoPairingResult<T extends HasName> = {
