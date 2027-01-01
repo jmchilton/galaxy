@@ -181,6 +181,30 @@ class TestActivityBar(SeleniumTestCase):
         activity_bar.item(id="libraries").wait_for_absent_or_hidden()
         self._wait_for_more_panel_to_list_as_hidden("libraries")
 
+    @selenium_test
+    def test_activity_with_panel_and_page(self):
+        self._home_and_wait_for_user_bar()
+        activity_bar = self.components.activity_bar
+        multiview = activity_bar.item(id="multiview")
+        multiview.wait_for_and_click()
+        self.wait_for_path("histories/view_multiple")
+        activity_bar.active_item(id="multiview").wait_for_visible()
+        self._wait_for_multiview_panel()
+        self.screenshot("activity_bar_multiview_panel_and_page")
+
+        # away from its page, a click brings the page back and keeps the panel open
+        self.components.masthead.help.wait_for_and_click()
+        self.wait_for_path("about")
+        self._wait_for_multiview_panel()
+        multiview.wait_for_and_click()
+        self.wait_for_path("histories/view_multiple")
+        self._wait_for_multiview_panel()
+
+        # on its page, a click closes the panel and leaves the page
+        multiview.wait_for_and_click()
+        activity_bar.panel.wait_for_absent_or_hidden()
+        self.wait_for_path("histories/view_multiple")
+
     def _home_and_wait_for_user_bar(self):
         self.home()
         # The bar shows its defaults until the user's own bar loads.
@@ -196,6 +220,11 @@ class TestActivityBar(SeleniumTestCase):
         self.activity_bar_open_more()
         # the row of an activity that is off the bar offers to show it
         self.components.activity_bar.more_panel.show(id=activity_id).wait_for_visible()
+
+    def _wait_for_multiview_panel(self):
+        self.components.activity_bar.panel_for(id="multiview").wait_for_visible()
+        # the user's one history, in the list only this panel renders
+        self.components.histories.multiview.history_cards.wait_for_visible()
 
     def _wait_for_listed_ids(self, ids: list[str], description: str):
         self._wait_on(lambda: self.activity_bar_more_listed_ids() == ids, f"the More panel to list {description}")
