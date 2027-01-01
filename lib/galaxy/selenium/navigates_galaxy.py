@@ -35,6 +35,7 @@ from urllib.parse import (
     quote,
     urlencode,
     urljoin,
+    urlsplit,
 )
 
 import yaml
@@ -385,6 +386,19 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
     # set to True to reload each invocation (good for interactive test building)
     _interactive_components: bool = False
     _root_component: Component = load_root_component()
+
+    def wait_for_path(self, path: str = "") -> None:
+        """Wait for the browser to be at ``path`` of this Galaxy with no query string.
+
+        For use after a click that navigates.
+        """
+        expected_path = urlsplit(self.build_url(path)).path.rstrip("/")
+
+        def at_path() -> bool:
+            current = urlsplit(self.current_url)
+            return current.path.rstrip("/") == expected_path and not current.query
+
+        self._wait_on(at_path, f"the browser to be at [{expected_path or '/'}]", wait_type=WAIT_TYPES.UX_TRANSITION)
 
     def get(self, url: str = ""):
         """Expand supplied relative URL and navigate to page using Selenium driver."""
