@@ -484,18 +484,20 @@ steps:
             assert dataset["visible"]
 
     def _run_map_over_error(self, history_id):
+        return self._run_detect_errors(history_id=history_id, inputs=self._map_over_error_inputs(history_id))
+
+    def _map_over_error_inputs(self, history_id: str) -> dict[str, Any]:
         fetch_response = self.dataset_collection_populator.create_list_in_history(
             history_id, contents=[("sample1-1", "1 2 3")]
         ).json()
         hdca1 = self.dataset_collection_populator.wait_for_fetched_collection(fetch_response)
-        inputs = {
+        return {
             "error_bool": "true",
             "dataset": {
                 "batch": True,
                 "values": [{"src": "hdca", "id": hdca1["id"]}],
             },
         }
-        return self._run_detect_errors(history_id=history_id, inputs=inputs)
 
     @skip_without_tool("detect_errors_aggressive")
     def test_no_unhide_on_error_if_mapped_over(self):
@@ -592,6 +594,21 @@ steps:
             outputs = {output["output_name"]: output["id"] for output in rerun["outputs"]}
             assert outputs.keys() == {"out_1", "out_3"}
             assert set(self._visible_contents(history_id)) == {*visible, ("dataset", outputs["out_1"])}
+
+    @skip_without_tool("detect_errors_aggressive")
+    def test_collection_follows_rerun_that_is_mapped_over(self):
+        with self.dataset_populator.test_history() as history_id:
+            inputs = self._map_over_error_inputs(history_id)
+            run = self._run_detect_errors(history_id=history_id, inputs=inputs)
+            job_id = run["jobs"][0]["id"]
+            self.dataset_populator.wait_for_job(job_id)
+            inputs.update({"error_bool": "false", "rerun_remap_job_id": job_id})
+            rerun = self._run_detect_errors(history_id=history_id, inputs=inputs)
+            self.dataset_populator.wait_for_job(rerun["jobs"][0]["id"], assert_ok=True)
+            collection_id = run["implicit_collections"][0]["id"]
+            response = self._get(f"histories/{history_id}/contents/dataset_collections/{collection_id}/jobs_summary")
+            self._assert_status_code_is(response, 200)
+            assert response.json()["states"] == {"ok": 1}
 
     @skip_without_tool("collection_creates_pair_format")
     def test_rerun_in_other_history_shows_its_output_collections(self):

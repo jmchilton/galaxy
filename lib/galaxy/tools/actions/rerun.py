@@ -167,7 +167,9 @@ def _has_same_elements(
 def _take_over_workflow_step(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
     """Make the step of a workflow run, or a tool run mapped over a collection, refer to the rerun."""
     if implicit_collection_jobs_association := old_job.implicit_collection_jobs_association:
-        implicit_collection_jobs_association.job = current_job
+        # If the rerun is itself mapped over, it later gets an association of its own. Setting `job` here would let
+        # that one clear this one.
+        implicit_collection_jobs_association.job_id = current_job.id
     if invocation_step := old_job.workflow_invocation_step:
         invocation_step.job = current_job
         invocation_step.workflow_invocation.replace_datasets(replacements)
