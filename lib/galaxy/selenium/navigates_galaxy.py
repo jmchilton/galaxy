@@ -435,8 +435,26 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         except SeleniumTimeoutException as e:
             raise ClientBuildException(e)
 
+    def home_and_wait_for_user(self) -> None:
+        """Open the root page and wait for the logged-in user's own Activity Bar and panels.
+
+        Until the user loads, the bar, its open side panel and the panel widths are the defaults.
+        """
+        self.home()
+        self.wait_for_logged_in()
+        self.components.activity_bar.more.wait_for_visible()
+
     def wait_for_masthead(self):
         self.components.masthead._.wait_for_visible()
+
+    def wait_for_loading_messages_to_clear(self) -> None:
+        """Wait until the page shows no "Loading ..." message, so that a screenshot shows it settled."""
+
+        @retry_during_transitions
+        def none_showing() -> bool:
+            return not any(message.is_displayed() for message in self.components._.loading_message.all())
+
+        self._wait_on(none_showing, "every loading message to clear")
 
     def go_to_workflow_landing(self, uuid: str, public: Literal["false", "true"], client_secret: str | None):
         path = f"workflow_landings/{uuid}?public={public}"
@@ -1901,6 +1919,42 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         self.execute_script_click(agreement)
         cleanup.confirm_enabled.wait_for_and_click()
         cleanup.success.wait_for_visible()
+
+    def activity_bar_open_more(self) -> None:
+        """Open the Activity Bar's More panel, which lists optional activities."""
+        activity_bar = self.components.activity_bar
+        self._ensure_panel_open(activity_bar.more_panel._, activity_bar.more.wait_for_and_click)
+
+    def activity_bar_hide(self, activity_id: str) -> None:
+        """Take an activity off the Activity Bar with its star in the More panel."""
+        activity_bar = self.components.activity_bar
+        self.activity_bar_open_more()
+        activity_bar.more_panel.hide(id=activity_id).wait_for_and_click()
+        activity_bar.item(id=activity_id).wait_for_absent_or_hidden()
+
+    def activity_bar_show(self, activity_id: str) -> None:
+        """Put an activity on the Activity Bar with its star in the More panel."""
+        activity_bar = self.components.activity_bar
+        self.activity_bar_open_more()
+        activity_bar.more_panel.show(id=activity_id).wait_for_and_click()
+        activity_bar.item(id=activity_id).wait_for_visible()
+
+    def activity_bar_click_reset(self) -> None:
+        """Click Reset in the More panel, which asks for confirmation."""
+        self.activity_bar_open_more()
+        self.components.activity_bar.more_panel.reset.wait_for_and_click()
+        self.components.confirm_dialog.ok_button.wait_for_visible()
+
+    def activity_bar_reset(self) -> None:
+        """Reset the Activity Bar to its defaults."""
+        self.activity_bar_click_reset()
+        self.components.confirm_dialog.ok_button.wait_for_and_click()
+        self.components.confirm_dialog._.wait_for_absent_or_hidden()
+
+    @retry_during_transitions
+    def activity_bar_more_listed_ids(self) -> list[str]:
+        """The ids of the activities the open More panel lists, in order."""
+        return [item.get_attribute("data-activity-id") for item in self.components.activity_bar.more_panel.items.all()]
 
     def navigate_to_datasets_list(self):
         """Open the Datasets list (Activity Bar > Datasets): every dataset of the user."""
