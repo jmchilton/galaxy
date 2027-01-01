@@ -13,6 +13,33 @@ interface CollectionUploadItem {
 }
 
 /**
+ * Numbers names that come up again, as Galaxy only stores one of the elements that share a name.
+ * Names that come up once stay as they are.
+ *
+ * @param names - The names in the order of the collection
+ * @param addNumber - Adds a number to a name
+ */
+export function numberRepeatedNames(names: string[], addNumber: (name: string, number: number) => string): string[] {
+    const taken = new Set(names);
+    const counts = new Map<string, number>();
+    return names.map((name) => {
+        let count = counts.get(name);
+        if (count === undefined) {
+            counts.set(name, 0);
+            return name;
+        }
+        let numberedName;
+        do {
+            count++;
+            numberedName = addNumber(name, count);
+        } while (taken.has(numberedName));
+        counts.set(name, count);
+        taken.add(numberedName);
+        return numberedName;
+    });
+}
+
+/**
  * Names the pairs that consecutive items form in a list of pairs. Each name is different.
  * Uses the shared pairing abstractions from @/components/Collections/pairing for
  * pair name extraction (synchronized with the backend via auto_pairing_spec.yml).
@@ -27,19 +54,13 @@ export function getPairNames(items: CollectionUploadItem[]): string[] {
 
     const names: string[] = [];
     for (let i = 0; i + 1 < items.length; i += 2) {
-        const baseName =
-            guessNameForPair(items[i]!, items[i + 1]!, forwardFilter, reverseFilter, true) ||
-            `pair_${names.length + 1}`;
-        let name = baseName;
-        for (let number = 1; names.includes(name); number++) {
-            name = `${baseName}_${number}`;
-        }
-        names.push(name);
+        const guessedName = guessNameForPair(items[i]!, items[i + 1]!, forwardFilter, reverseFilter, true);
+        names.push(guessedName || `pair_${names.length + 1}`);
     }
     if (items.length % 2 !== 0) {
         console.warn(`Skipping unpaired file at index ${items.length - 1}: ${items.at(-1)?.name}`);
     }
-    return names;
+    return numberRepeatedNames(names, (name, number) => `${name}_${number}`);
 }
 
 /**

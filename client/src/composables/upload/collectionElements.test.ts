@@ -41,4 +41,9 @@ describe("buildCollectionElements", () => {
         const names = ["a", "a", "a", "b"].flatMap((name) => [`${name}_R1.fq`, `${name}_R2.fq`]);
         expect(build(names, "list:paired").map(({ name }) => name)).toEqual(["a", "a_1", "a_2", "b"]);
     });
+
+    it("keeps the name of a pair that comes up once", () => {
+        const names = ["a", "a", "a_1"].flatMap((name) => [`${name}_R1.fq`, `${name}_R2.fq`]);
+        expect(build(names, "list:paired").map(({ name }) => name)).toEqual(["a", "a_2", "a_1"]);
+    });
 });
