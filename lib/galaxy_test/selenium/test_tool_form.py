@@ -919,6 +919,42 @@ class TestLoggedInToolForm(SeleniumTestCase):
         hint = self.tool_form_wait_for_batch_info("input", "one job per list")
         assert hint == "The supplied input will be mapped over this tool: one job per list."
 
+    @selenium_test
+    @managed_history
+    def test_run_apply_rules_flatten_list_list_paired_from_menus(self):
+        history_id = self.current_history_id()
+        contents = {"forward": "forward reads\n", "reverse": "reverse reads\n"}
+        pair = [{"src": "pasted", "paste_content": content, "name": name} for name, content in contents.items()]
+        samples = [{"name": "test_level_2", "elements": [{"name": "test_level_1", "elements": pair}]}]
+        fetch_response = self.dataset_collection_populator.upload_collection(
+            history_id, "list:list:paired", elements=samples, wait=True
+        )
+        hdca = fetch_response.json()["output_collections"][0]
+        self.home()
+        self._tool_open_apply_rules()
+        self.tool_set_value("input", f"{hdca['hid']}:", expected_type="data_collection")
+        self.tool_parameter_edit_rules()
+        rule_builder = self.components.rule_builder
+        rule_builder._.wait_for_visible()
+        self.rule_builder_concatenate_columns("A", "B")
+        self.rule_builder_set_mapping("paired-identifier", "C")
+        self.rule_builder_set_mapping("list-identifiers", "D")
+        self.screenshot("tool_apply_rules_flatten_list_list_paired_from_menus")
+        rule_builder.main_button_ok.wait_for_and_click()
+        self.tool_form_execute()
+        flat_hid = self.history_wait_for_new_collection(hdca["hid"])["hid"]
+        self.history_panel_wait_for_hid_ok(flat_hid)
+        flat = self.dataset_populator.get_history_collection_details(history_id, hid=flat_hid)
+        assert flat["collection_type"] == "list:paired"
+        assert [e["element_identifier"] for e in flat["elements"]] == ["test_level_2test_level_1"]
+        flat_contents = {
+            e["element_identifier"]: self.dataset_populator.get_history_dataset_content(
+                history_id, dataset_id=e["object"]["id"]
+            )
+            for e in flat["elements"][0]["object"]["elements"]
+        }
+        assert flat_contents == contents
+
     def _apply_rules_tutorial_table(self) -> str:
         rows = [
             ("treated1fb.txt", "treated_single_1"),
