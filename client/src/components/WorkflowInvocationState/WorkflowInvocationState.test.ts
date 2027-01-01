@@ -325,6 +325,20 @@ describe("WorkflowInvocationState polling for job states", () => {
         await advanceSeconds(9);
         assertJobsSummaryFetched(4);
     });
+
+    it("stops if the page is closed during a request", async () => {
+        let finishRequest = () => {};
+        mockFetchInvocationJobsSummaryForId.mockReturnValueOnce(
+            new Promise<void>((resolve) => (finishRequest = resolve)),
+        );
+        const wrapper = await mountWorkflowInvocationState("non-terminal-jobs");
+        assertJobsSummaryFetched(1);
+
+        wrapper.destroy();
+        finishRequest();
+        await advanceSeconds(9);
+        assertJobsSummaryFetched(1);
+    });
 });
 
 /** Runs the timers one second at a time, so that each poll can finish and schedule the next one */
