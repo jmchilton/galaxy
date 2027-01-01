@@ -2768,6 +2768,38 @@ test_data:
                 == "ok"
             )
 
+    @skip_without_tool("output_filter")
+    @skip_without_tool("cat")
+    def test_workflow_follows_reruns_with_other_outputs(self):
+        with self.dataset_populator.test_history() as history_id:
+            summary = self._run_workflow(
+                """
+class: GalaxyWorkflow
+inputs: {}
+steps:
+  filters:
+    tool_id: output_filter
+    state:
+      filter_text_1: foo
+  uses:
+    tool_id: cat
+    in:
+      input1: filters/out_2
+""",
+                history_id=history_id,
+            )
+            invocation = self.workflow_populator.get_invocation(summary.invocation_id)
+            job_id, using_job_id = [step["job_id"] for step in invocation["steps"]]
+            # The first rerun has an output that the job of the workflow lacks, the second one lacks it again.
+            for produce_out_1, output_names in [("true", ["out_1", "out_2"]), ("false", ["out_2"])]:
+                inputs = {"produce_out_1": produce_out_1, "filter_text_1": "foo", "rerun_remap_job_id": job_id}
+                rerun = self.dataset_populator.run_tool("output_filter", inputs, history_id)
+                outputs = {output["output_name"]: output["id"] for output in rerun["outputs"]}
+                assert sorted(outputs) == output_names
+                job_id = rerun["jobs"][0]["id"]
+                using_job = self.dataset_populator.get_job_details(using_job_id, full=True).json()
+                assert using_job["inputs"]["input1"]["id"] == outputs["out_2"]
+
     @skip_without_tool("fail_identifier")
     @skip_without_tool("cat")
     def test_workflow_not_changed_by_rerun_of_other_user(self):

@@ -43,9 +43,14 @@ def remap_job_on_rerun(trans: ProvidesHistoryContext, rerun_remap_job_id: int, c
         # Start by hiding current job outputs before taking over the old job's (implicit) outputs.
         current_job.hide_outputs(flush=False)
         _copy_actions_and_identifiers(trans, old_job, current_job)
+        # The jobs can have different outputs, if the settings of one filter them out or if the old job discovered some.
         old_outputs = {jtod.name: jtod.dataset for jtod in old_job.output_datasets}
-        replacements = {old_outputs[jtod.name]: jtod.dataset for jtod in current_job.output_datasets}
-        _resume_dependent_jobs(old_job, current_job, replacements)
+        replacements = {
+            old_outputs[jtod.name]: jtod.dataset for jtod in current_job.output_datasets if jtod.name in old_outputs
+        }
+        _resume_dependent_jobs(current_job, replacements)
+        for jtod in old_job.output_datasets:
+            jtod.dataset.visible = False
         _take_over_output_collections(old_job, current_job, replacements)
         _take_over_workflow_step(old_job, current_job)
     except Exception:
@@ -98,15 +103,13 @@ def _copy_actions_and_identifiers(trans: ProvidesHistoryContext, old_job: Job, c
             current_job.parameters.append(p.copy())
 
 
-def _resume_dependent_jobs(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
-    for jtod in old_job.output_datasets:
-        old_output = jtod.dataset
+def _resume_dependent_jobs(current_job: Job, replacements: ReplacementsT) -> None:
+    for old_output, new_output in replacements.items():
         # Each association leaves the relationship as its dataset is changed, so go through a copy.
         for jtid in list(old_output.dependent_jobs):
             dependent_job = jtid.job
             if not _has_same_owner(dependent_job, current_job):
                 continue
-            new_output = replacements[old_output]
             input_values = {p.name: json.loads(p.value) for p in dependent_job.parameters if p.value is not None}
             input_values = update_dataset_ids(input_values, {old_output.id: new_output.id}, src="hda")
             for p in dependent_job.parameters:
@@ -116,7 +119,6 @@ def _resume_dependent_jobs(old_job: Job, current_job: Job, replacements: Replace
             new_output.hid = old_output.hid
             dependent_job.resume()
             log.info(f"Job {dependent_job.id} input HDA {old_output.id} remapped to new HDA {new_output.id}")
-        old_output.visible = False
 
 
 def _take_over_output_collections(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
