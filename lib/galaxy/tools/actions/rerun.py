@@ -1,0 +1,128 @@
+"""Put the rerun of a job in the place of that job."""
+
+import json
+import logging
+
+from galaxy.exceptions import (
+    AuthenticationRequired,
+    RequestParameterInvalidException,
+)
+from galaxy.job_execution.actions.post import ActionBox
+from galaxy.managers.context import ProvidesHistoryContext
+from galaxy.model import (
+    HistoryDatasetAssociation,
+    Job,
+    WorkflowRequestInputParameter,
+)
+from galaxy.tools.job_parameters import is_element_identifier_parameter
+from galaxy.tools.parameters import update_dataset_ids
+
+log = logging.getLogger(__name__)
+
+# The output datasets of the old job with the outputs of the rerun that replace them.
+ReplacementsT = dict[HistoryDatasetAssociation, HistoryDatasetAssociation]
+
+
+def remap_job_on_rerun(trans: ProvidesHistoryContext, rerun_remap_job_id: int, current_job: Job) -> None:
+    """
+    Put a job in the place of the job it is a rerun of (because that one failed initially).
+
+    If a job fails, the user has the option to try the job again with changed parameters. Jobs that wait for the
+    outputs of the old job are resumed with the outputs of the rerun instead, and the output collections of the old
+    job follow the rerun.
+    """
+    old_job = _get_job_to_replace(trans, rerun_remap_job_id, current_job)
+    # Need to flush here so that referencing outputs by id works
+    session = trans.sa_session()
+    try:
+        session.expire_on_commit = False
+        session.commit()
+    finally:
+        session.expire_on_commit = True
+    try:
+        # Start by hiding current job outputs before taking over the old job's (implicit) outputs.
+        current_job.hide_outputs(flush=False)
+        _copy_actions_and_identifiers(trans, old_job, current_job)
+        old_outputs = {jtod.name: jtod.dataset for jtod in old_job.output_datasets}
+        replacements = {old_outputs[jtod.name]: jtod.dataset for jtod in current_job.output_datasets}
+        _resume_dependent_jobs(old_job, current_job, replacements)
+        _take_over_output_collections(old_job, current_job, replacements)
+        _take_over_workflow_step(old_job, current_job)
+    except Exception:
+        log.exception("Cannot remap rerun dependencies.")
+
+
+def _get_job_to_replace(trans: ProvidesHistoryContext, rerun_remap_job_id: int, current_job: Job) -> Job:
+    old_job = trans.sa_session.get(Job, rerun_remap_job_id)
+    if not old_job:
+        # I don't think that can really happen
+        raise RequestParameterInvalidException("rerun_remap_job_id parameter is invalid")
+    old_tool = trans.app.toolbox.get_tool(old_job.tool_id, exact=False)
+    new_tool = trans.app.toolbox.get_tool(current_job.tool_id, exact=False)
+    if old_tool and new_tool and old_tool.old_id != new_tool.old_id:
+        # If we currently only have the old or new tool installed we'll find the other tool anyway with `exact=False`.
+        # If we don't have the tool at all we'll fail anyway, no need to worry here.
+        raise RequestParameterInvalidException(
+            f"Old tool id ({old_job.tool_id}) does not match rerun tool id ({current_job.tool_id})"
+        )
+    if current_job.user_id is None and current_job.session_id is None:
+        raise AuthenticationRequired("Authentication required to remap job dependencies")
+    if not old_job.is_owned_by(current_job.user_id, current_job.session_id):
+        raise RequestParameterInvalidException("Cannot remap job dependencies for job not created by current user.")
+    return old_job
+
+
+def _copy_actions_and_identifiers(trans: ProvidesHistoryContext, old_job: Job, current_job: Job) -> None:
+    # Duplicate PJAs before remap.
+    for pjaa in old_job.post_job_actions:
+        current_job.add_post_job_action(pjaa.post_job_action)
+    if invocation_step := old_job.workflow_invocation_step:
+        replacement_dict = {
+            parameter.name: parameter.value
+            for parameter in invocation_step.workflow_invocation.input_parameters
+            if parameter.type == WorkflowRequestInputParameter.types.REPLACEMENT_PARAMETERS
+        }
+        for pja in invocation_step.workflow_step.post_job_actions:
+            # execute immediate actions here, with workflow context.
+            if pja.action_type in ActionBox.immediate_actions:
+                ActionBox.execute(trans.app, trans.sa_session, pja, current_job, replacement_dict)
+    for p in old_job.parameters:
+        if is_element_identifier_parameter(p.name):
+            current_job.parameters.append(p.copy())
+
+
+def _resume_dependent_jobs(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
+    for jtod in old_job.output_datasets:
+        old_output = jtod.dataset
+        # Each association leaves the relationship as its dataset is changed, so go through a copy.
+        for jtid in list(old_output.dependent_jobs):
+            dependent_job = jtid.job
+            if not dependent_job.is_owned_by(current_job.user_id, current_job.session_id):
+                continue
+            new_output = replacements[old_output]
+            input_values = {p.name: json.loads(p.value) for p in dependent_job.parameters if p.value is not None}
+            input_values = update_dataset_ids(input_values, {old_output.id: new_output.id}, src="hda")
+            for p in dependent_job.parameters:
+                if p.name in input_values:
+                    p.value = json.dumps(input_values[p.name])
+            jtid.dataset = new_output
+            new_output.hid = old_output.hid
+            dependent_job.resume()
+            log.info(f"Job {dependent_job.id} input HDA {old_output.id} remapped to new HDA {new_output.id}")
+        old_output.visible = False
+
+
+def _take_over_output_collections(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
+    for jtodc in old_job.output_dataset_collection_instances:
+        jtodc.job = current_job
+        hdca = jtodc.dataset_collection_instance
+        hdca.collection.replace_failed_elements(replacements)
+        hdca.update()
+    for jtoidca in old_job.output_dataset_collections:
+        jtoidca.dataset_collection.replace_failed_elements(replacements)
+
+
+def _take_over_workflow_step(old_job: Job, current_job: Job) -> None:
+    """Make a workflow step or a tool run that is mapped over a collection refer to the rerun."""
+    if implicit_collection_jobs_association := old_job.implicit_collection_jobs_association:
+        implicit_collection_jobs_association.job = current_job

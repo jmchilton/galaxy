@@ -1,4 +1,3 @@
-import json
 import logging
 import os
 from abc import abstractmethod
@@ -19,12 +18,10 @@ from pydantic import BaseModel
 
 from galaxy import model
 from galaxy.exceptions import (
-    AuthenticationRequired,
     ItemAccessibilityException,
     RequestParameterInvalidException,
     ToolInputsNotReadyException,
 )
-from galaxy.job_execution.actions.post import ActionBox
 from galaxy.job_execution.output_format import (
     get_ext_or_implicit_ext,
     resolve_format_source,
@@ -38,7 +35,6 @@ from galaxy.model import (
     Job,
     JobCredentialsContextAssociation,
     LibraryDatasetDatasetAssociation,
-    WorkflowRequestInputParameter,
 )
 from galaxy.model.dataset_collections.adapters import CollectionAdapter
 from galaxy.model.dataset_collections.builder import CollectionBuilder
@@ -49,6 +45,7 @@ from galaxy.objectstore import ObjectStorePopulator
 from galaxy.schema.credentials import CredentialsContext
 from galaxy.tool_util.parser.output_objects import tool_output_is_collection
 from galaxy.tools._types import ToolStateJobInstancePopulatedT
+from galaxy.tools.actions.rerun import remap_job_on_rerun
 from galaxy.tools.execute import (
     DatasetCollectionElementsSliceT,
     DEFAULT_DATASET_COLLECTION_ELEMENTS,
@@ -68,9 +65,7 @@ from galaxy.tools.job_parameters import (
     CHROM_INFO,
     DBKEY,
     element_identifier_parameter,
-    is_element_identifier_parameter,
 )
-from galaxy.tools.parameters import update_dataset_ids
 from galaxy.tools.parameters.basic import (
     DataCollectionToolParameter,
     DataToolParameter,
@@ -774,7 +769,7 @@ class DefaultToolAction(ToolAction):
         log.info(add_datasets_timer)
         job_setup_timer = ExecutionTimer()
         # Create the job object
-        job, galaxy_session = self._new_job_for_session(trans, tool, history)
+        job, _ = self._new_job_for_session(trans, tool, history)
         if skip:
             job.state = job.states.SKIPPED
             for output_collection in output_collections.out_collections.values():
@@ -798,13 +793,7 @@ class DefaultToolAction(ToolAction):
         # Remap any outputs if this is a rerun and the user chose to continue dependent jobs
         # This functionality requires tracking jobs in the database.
         if app.config.track_jobs_in_database and rerun_remap_job_id is not None:
-            self._remap_job_on_rerun(
-                trans=trans,
-                galaxy_session=galaxy_session,
-                rerun_remap_job_id=rerun_remap_job_id,
-                current_job=job,
-                out_data=out_data,
-            )
+            remap_job_on_rerun(trans, rerun_remap_job_id, job)
         log.info(f"Setup for job {job.log_str()} complete, ready to be enqueued {job_setup_timer}")
 
         # Some tools are not really executable, but jobs are still created for them ( for record keeping ).
@@ -835,117 +824,6 @@ class DefaultToolAction(ToolAction):
                 log.info(f"Flushed transaction for job {job.log_str()} {job_flush_timer}")
 
         return job, out_data, history
-
-    def _remap_job_on_rerun(
-        self,
-        trans: ProvidesHistoryContext,
-        galaxy_session: Optional[model.GalaxySession],
-        rerun_remap_job_id: int,
-        current_job: Job,
-        out_data,
-    ):
-        """
-        Re-connect dependent datasets for a job that is being rerun (because it failed initially).
-
-        If a job fails, the user has the option to try the job again with changed parameters.
-        To be able to resume jobs that depend on this jobs output datasets we change the dependent's job
-        input datasets to be those of the job that is being rerun.
-        """
-        old_job = trans.sa_session.get(Job, rerun_remap_job_id)
-        if not old_job:
-            # I don't think that can really happen
-            raise RequestParameterInvalidException("rerun_remap_job_id parameter is invalid")
-        old_tool = trans.app.toolbox.get_tool(old_job.tool_id, exact=False)
-        new_tool = trans.app.toolbox.get_tool(current_job.tool_id, exact=False)
-        if old_tool and new_tool and old_tool.old_id != new_tool.old_id:
-            # If we currently only have the old or new tool installed we'll find the other tool anyway with `exact=False`.
-            # If we don't have the tool at all we'll fail anyway, no need to worry here.
-            raise RequestParameterInvalidException(
-                f"Old tool id ({old_job.tool_id}) does not match rerun tool id ({current_job.tool_id})"
-            )
-        if trans.user is not None:
-            if old_job.user_id != trans.user.id:
-                raise RequestParameterInvalidException(
-                    "Cannot remap job dependencies for job not created by current user."
-                )
-        elif trans.user is None and galaxy_session:
-            if old_job.session_id != galaxy_session.id:
-                raise RequestParameterInvalidException(
-                    "Cannot remap job dependencies for job not created by current user."
-                )
-        else:
-            raise AuthenticationRequired("Authentication required to remap job dependencies")
-        # Need to flush here so that referencing outputs by id works
-        session = trans.sa_session()
-        try:
-            session.expire_on_commit = False
-            session.commit()
-        finally:
-            session.expire_on_commit = True
-        try:
-            # Start by hiding current job outputs before taking over the old job's (implicit) outputs.
-            current_job.hide_outputs(flush=False)
-            # Duplicate PJAs before remap.
-            for pjaa in old_job.post_job_actions:
-                current_job.add_post_job_action(pjaa.post_job_action)
-            if old_job.workflow_invocation_step:
-                replacement_dict = {}
-                for parameter in old_job.workflow_invocation_step.workflow_invocation.input_parameters:
-                    if parameter.type == WorkflowRequestInputParameter.types.REPLACEMENT_PARAMETERS:
-                        replacement_dict[parameter.name] = parameter.value
-                for pja in old_job.workflow_invocation_step.workflow_step.post_job_actions:
-                    # execute immediate actions here, with workflow context.
-                    if pja.action_type in ActionBox.immediate_actions:
-                        ActionBox.execute(trans.app, trans.sa_session, pja, current_job, replacement_dict)
-            for p in old_job.parameters:
-                if is_element_identifier_parameter(p.name):
-                    current_job.parameters.append(p.copy())
-            remapped_hdas = self.__remap_data_inputs(old_job=old_job, current_job=current_job)
-            for jtod in old_job.output_datasets:
-                for job_to_remap, jtid in [(jtid.job, jtid) for jtid in jtod.dataset.dependent_jobs]:
-                    if (trans.user is not None and job_to_remap.user_id == trans.user.id) or (
-                        trans.user is None and galaxy_session and job_to_remap.session_id == galaxy_session.id
-                    ):
-                        self.__remap_parameters(job_to_remap, jtid, jtod, out_data)
-                        trans.sa_session.add(job_to_remap)
-                        trans.sa_session.add(jtid)
-                        job_to_remap.resume()
-                jtod.dataset.visible = False
-                trans.sa_session.add(jtod)
-            for jtodc in old_job.output_dataset_collection_instances:
-                # Update JobToOutputDatasetCollectionAssociation to the current job
-                jtodc.job = current_job
-                hdca = jtodc.dataset_collection_instance
-                hdca.collection.replace_failed_elements(remapped_hdas)
-                if hdca.implicit_collection_jobs:
-                    for job in hdca.implicit_collection_jobs.jobs:
-                        if job.job_id == old_job.id:
-                            job.job_id = current_job.id
-                hdca.update()
-            for jtoidca in old_job.output_dataset_collections:
-                jtoidca.dataset_collection.replace_failed_elements(remapped_hdas)
-        except Exception:
-            log.exception("Cannot remap rerun dependencies.")
-
-    def __remap_data_inputs(self, old_job, current_job):
-        """Record output datasets from old_job and build a dictionary that maps the old output HDAs to the new output HDAs."""
-        remapped_hdas = {}
-        old_output_datasets = {jtod.name: jtod.dataset for jtod in old_job.output_datasets}
-        for jtod in current_job.output_datasets:
-            remapped_hdas[old_output_datasets[jtod.name]] = jtod.dataset
-        return remapped_hdas
-
-    def __remap_parameters(self, job_to_remap, jtid, jtod, out_data):
-        input_values = {p.name: json.loads(p.value) for p in job_to_remap.parameters if p.value is not None}
-        old_dataset_id = jtod.dataset_id
-        new_dataset_id = out_data[jtod.name].id
-        input_values = update_dataset_ids(input_values, {old_dataset_id: new_dataset_id}, src="hda")
-        for p in job_to_remap.parameters:
-            if p.name in input_values:
-                p.value = json.dumps(input_values[p.name])
-        jtid.dataset = out_data[jtod.name]
-        jtid.dataset.hid = jtod.dataset.hid
-        log.info(f"Job {job_to_remap.id} input HDA {jtod.dataset.id} remapped to new HDA {jtid.dataset.id}")
 
     def _wrapped_params(
         self,

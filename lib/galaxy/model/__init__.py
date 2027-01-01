@@ -2547,6 +2547,12 @@ class Job(Base, JobLike, UsesCreateAndUpdateTime, Dictifiable, Serializable):
         for statement in statements:
             sa_session.execute(statement, params)
 
+    def is_owned_by(self, user_id: Optional[int], session_id: Optional[int]) -> bool:
+        """Whether the job belongs to the user, or to the session if the user is anonymous."""
+        if user_id is not None:
+            return self.user_id == user_id
+        return session_id is not None and self.session_id == session_id
+
     def remappable(self):
         """
         Check whether job is remappable when rerun
