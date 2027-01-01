@@ -424,8 +424,12 @@ function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeInd
                 urlElement.ext = extraValue || extension.value || "auto";
             } else if (extraColumnType == "name" && extraValue) {
                 urlElement.name = extraValue;
-            } else if (extraColumnType == "tags" && extraValue) {
-                urlElement.tags = extraValue.split(",").map((tag) => tag.trim());
+            } else if (extraColumnType == "tags") {
+                const cell = row[columnToRowKey(extraColumn)] as string | undefined;
+                if (cell) {
+                    const tags = cell.split(",").map((tag) => tag.trim());
+                    urlElement.tags = [...(urlElement.tags ?? []), ...tags];
+                }
             } else if (extraColumnType == "info") {
                 urlElement.info = extraValue;
             }

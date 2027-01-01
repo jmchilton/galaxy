@@ -101,4 +101,17 @@ describe("SampleSheetGrid metadata", () => {
             { name: "reverse", MD5: "def" },
         ]);
     });
+
+    it("sends the tags of every tag column", async () => {
+        const wrapper = await mountGrid(
+            { url: "https://example.org/a.txt", list_identifiers: "a", tags: "treated, batch1", tags_1: "liver" },
+            [
+                { title: "Tags 1", type: "tags", type_index: 0 },
+                { title: "Tags 2", type: "tags", type_index: 1 },
+            ],
+            "sample_sheet",
+        );
+
+        expect((requestedElement(wrapper) as UrlDataElement).tags).toEqual(["treated", "batch1", "liver"]);
+    });
 });
