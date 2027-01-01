@@ -210,7 +210,6 @@ function onRuleState(newRuleState: boolean) {
 }
 
 function onRuleCreate() {
-    // axios response data for job currently sent, not really used but wanted to document what is available.
     emit("created");
 }
 
