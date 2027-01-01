@@ -38,7 +38,8 @@ class TestRegistration(SeleniumTestCase):
         self.logout_if_needed()
         assert not self.is_logged_in()
         self.home()
-        self.components.masthead.username.assert_absent_or_hidden()
+        self.components.masthead.logged_out_only.wait_for_visible()
+        self.components.masthead.user.assert_absent()
 
     @selenium_test
     def test_reregister_email_fails(self):
