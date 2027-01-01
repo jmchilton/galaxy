@@ -1161,6 +1161,10 @@ export default {
             const requiresLink = ["ftp", "raw", "remote_files"].includes(this.elementsType);
             return !requiresLink || this.linkMappings.length > 0;
         },
+        mappedColumnsExist() {
+            const mappedColumns = this.mapping.flatMap(({ columns }) => columns);
+            return !mappedColumns.some((column) => column >= this.colHeaders.length);
+        },
         validIdentifierColumns() {
             let valid = true;
             const identifierColumns = this.identifierColumns();
@@ -1171,13 +1175,7 @@ export default {
             return valid;
         },
         validInput() {
-            return (
-                this.validName &&
-                this.validRules &&
-                this.validOnlyOnePath &&
-                this.validSourceColumn &&
-                this.validIdentifierColumns
-            );
+            return this.validityErrorMessages.length == 0;
         },
         validityErrorMessages() {
             const messages = [];
@@ -1186,6 +1184,8 @@ export default {
             }
             if (!this.validRules) {
                 messages.push("There is an error with one of your rules.");
+            } else if (!this.mappedColumnsExist) {
+                messages.push("You have undefined columns in your rules.");
             }
             if (!this.validOnlyOnePath) {
                 messages.push("Only specify either an FTP Path or a URL.");
@@ -1513,12 +1513,6 @@ export default {
                 rules: this.rules,
                 mapping: this.mapping,
             };
-            var arrayOfColumns = this.mapping.flatMap((m) => m.columns);
-            if (arrayOfColumns.some((m) => m >= this.colHeaders.length)) {
-                this.errorMessage = "You have undefined columns in your rules.";
-                this.state = "error";
-                return;
-            }
             this.saveSession(JSON.stringify(asJson));
             this.state = "wait";
             const { collectionName: name, collectionType, hideSourceItems } = this;
