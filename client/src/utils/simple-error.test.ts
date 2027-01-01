@@ -8,6 +8,7 @@ import {
     ApiError,
     apiErrorFromResponse,
     errorMessageAsString,
+    isRetryableApiError,
     rethrowSimpleWithStatus,
     RETRY_BACKOFF_CAP_MS,
     retryBackoffMs,
@@ -94,6 +95,20 @@ describe("apiErrorFromResponse", () => {
         const error = apiErrorFromResponse({ err_msg: "boom" });
         expect(error.status).toBe(undefined);
         expect(error.retryAfterMs).toBe(undefined);
+    });
+});
+
+describe("isRetryableApiError", () => {
+    it.each([
+        [408, true],
+        [429, true],
+        [500, true],
+        [522, true],
+        [400, false],
+        [403, false],
+        [404, false],
+    ])("tells whether a %s may pass (%s)", (status, retryable) => {
+        expect(isRetryableApiError(new ApiError("failed", status))).toBe(retryable);
     });
 });
 
