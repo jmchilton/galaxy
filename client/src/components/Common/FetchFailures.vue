@@ -17,7 +17,10 @@ const unlistedCount = computed(() => props.failedFetch.failures.length - listed.
 
 <template>
     <div data-description="fetch failures">
-        <div v-if="listed.length === 0" class="reason">Error importing data: {{ failedFetch.reason }}</div>
+        <div v-if="listed.length === 0" class="reason">
+            <!-- If there may be data, the import can't be checked. It didn't necessarily fail. -->
+            {{ failedFetch.mayHaveData ? failedFetch.reason : `Error importing data: ${failedFetch.reason}` }}
+        </div>
         <template v-else>
             <p v-if="failedFetch.mayHaveData">
                 Some of the data could not be imported. The rest is in your history.

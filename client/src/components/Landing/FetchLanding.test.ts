@@ -179,6 +179,7 @@ describe("FetchLanding", () => {
         );
         const wrapper = await mountAndImport();
         expect(wrapper.text()).toContain("look for the data in your history. You are not logged in");
+        expect(wrapper.text()).not.toContain("Error importing data");
         expect(wrapper.find("#execute").attributes("aria-disabled")).toBe("true");
     });
 

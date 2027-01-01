@@ -436,6 +436,7 @@ const isSimpleSampleSheet = computed(() => {
 });
 
 const waitingOnCollectionCreateApi = ref<boolean>(false);
+const COLLECTION_CREATE_FAILED = "Failed to create sample sheet collection for supplied input.";
 const collectionCreateError = ref<string | undefined>(undefined);
 const collectionCreated = ref<boolean>(false);
 const importingCollection = ref<HDCASummary | undefined>(undefined);
@@ -462,11 +463,13 @@ watch(fetchState, (state) => {
     if (state.status === "imported") {
         collectionCreated.value = true;
     } else if (state.status === "failed") {
-        collectionCreateError.value = state.reason;
-        if (importingCollection.value) {
+        // Without failures there may still be data if the import can't be checked. The collection may be good then.
+        const uncheckable = state.mayHaveData && state.failures.length === 0;
+        collectionCreateError.value = uncheckable ? state.reason : `${COLLECTION_CREATE_FAILED} ${state.reason}`;
+        if (importingCollection.value && !uncheckable) {
             emit("failed-collection", importingCollection.value.id);
-            importingCollection.value = undefined;
         }
+        importingCollection.value = undefined;
     }
 });
 
@@ -478,7 +481,7 @@ async function onCollectionCreatePayload(payload: CreateNewCollectionPayload) {
         collectionCreated.value = true;
         emit("created-collection", collection);
     } catch (error) {
-        collectionCreateError.value = errorMessageAsString(error);
+        collectionCreateError.value = `${COLLECTION_CREATE_FAILED} ${errorMessageAsString(error)}`;
     }
     waitingOnCollectionCreateApi.value = false;
 }
@@ -575,7 +578,7 @@ async function download() {
                 show
                 dismissible
                 @dismissed="collectionCreateError = undefined"
-                >Failed to create sample sheet collection for supplied input. {{ collectionCreateError }}</GAlert
+                >{{ collectionCreateError }}</GAlert
             >
             <div v-if="collectionCreated">
                 <GAlert variant="success" data-description="collection created" show

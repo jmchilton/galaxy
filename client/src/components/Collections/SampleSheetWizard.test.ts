@@ -170,6 +170,25 @@ describe("SampleSheetWizard", () => {
         expect(wrapper.text()).toContain("Failed to create sample sheet collection");
     });
 
+    it("doesn't say that the import failed if it may not check it", async () => {
+        serveFetchJobs("ok");
+        server.use(
+            http.get("/api/histories/{history_id}/contents", ({ response }) =>
+                response("4XX").json({ err_msg: "You are not logged in", err_code: 0 }, { status: 403 }),
+            ),
+        );
+        const wrapper = await mountAtFillGrid();
+
+        await wrapper.find(".grid-import").trigger("click");
+        await flushPromises();
+
+        const message = wrapper.find('[data-description="collection failed"]').text();
+        expect(message).toContain("look for the data in your history. You are not logged in");
+        expect(message).not.toContain("Failed to create");
+        // The collection may be good, so the workflow input keeps it.
+        expect(wrapper.emitted("failed-collection")).toBeUndefined();
+    });
+
     it("keeps the importing collection when one status poll of its job fails", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         try {

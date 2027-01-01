@@ -841,7 +841,7 @@ export default {
             ruleSource: "",
             ruleSourceJson: null,
             ruleSourceError: null,
-            // Of the builder itself. If it is empty in the state "error", the import failed.
+            // An error of the builder itself. If it is empty in the state "error", the import failed.
             errorMessage: "",
             jaggedData: false,
             titleReset: _l("Undo all reordering and discards"),
