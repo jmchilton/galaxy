@@ -27,7 +27,7 @@ import {
     initialValue,
 } from "@/components/Collections/sheet/workbooks";
 import type { InitialElements, ParsedFetchWorkbookColumn } from "@/components/Collections/wizard/types";
-import { enforceColumnUniqueness, useGridHelpers } from "@/components/Landing/gridHelpers";
+import { enforceColumnUniqueness, makeUrlColumn, useGridHelpers } from "@/components/Landing/gridHelpers";
 import { Toast } from "@/composables/toast";
 import { useUploadConfigurations } from "@/composables/uploadConfigurations";
 import { useAgGrid } from "@/composables/useAgGrid";
@@ -96,6 +96,7 @@ function initialColumnValues(): Record<string, SampleSheetColumnValueT | null> {
 interface UriColumn {
     headerName: string;
     field: "url" | "url_1";
+    optional?: boolean;
 }
 
 const URI_COLUMNS: Partial<Record<SampleSheetCollectionType, UriColumn[]>> = {
@@ -106,7 +107,7 @@ const URI_COLUMNS: Partial<Record<SampleSheetCollectionType, UriColumn[]>> = {
     ],
     "sample_sheet:paired_or_unpaired": [
         { headerName: "URI 1 (Forward)", field: "url" },
-        { headerName: "URI 2 (Optional/Reverse)", field: "url_1" },
+        { headerName: "URI 2 (Optional/Reverse)", field: "url_1", optional: true },
     ],
 };
 
@@ -150,6 +151,12 @@ function elementIdentifierFromRow(row: AgRowData): string {
 
 const elementIdentifiers = computed<string[]>(() => rowData.value.map(elementIdentifierFromRow).filter(Boolean));
 
+function uriColumnDefinition({ headerName, field, optional }: UriColumn): ColDef {
+    const column: ColDef = { headerName, field, editable: true };
+    makeUrlColumn(column, { optional });
+    return column;
+}
+
 function leadingColumns(): ColDef[] {
     if (mode.value === "model_objects") {
         return [modelObjectIdentifierColumn("Identifier (Unique Name)")];
@@ -189,7 +196,7 @@ function leadingColumns(): ColDef[] {
         params.api.refreshCells();
         return true;
     };
-    return [...uriColumns.value.map((column): ColDef => ({ ...column, editable: false })), identifierColumn];
+    return [...uriColumns.value.map(uriColumnDefinition), identifierColumn];
 }
 
 function setCellValue(params: ValueSetterParams, columnDefinition: SampleSheetColumnDefinition): boolean {
@@ -267,7 +274,9 @@ function downloadSeededWorkbook() {
     } else if ("elements" in initialElements) {
         downloadWorkbookForCollection(props.columnDefinitions, initialElements.id);
     } else {
-        downloadWorkbook(props.columnDefinitions, props.collectionType, [...initialElements]);
+        const rows = rowData.value as Record<string, string>[];
+        const prefixValues = rows.map((row) => prefixFields.value.map((field) => row[field] ?? ""));
+        downloadWorkbook(props.columnDefinitions, props.collectionType, prefixValues);
     }
 }
 

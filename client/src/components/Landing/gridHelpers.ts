@@ -23,6 +23,19 @@ export function enforceColumnUniqueness(colDef: ColDef) {
     };
 }
 
+/** Trim edited links, and refuse to empty one unless it is optional. */
+export function makeUrlColumn(colDef: ColDef, { optional = false } = {}) {
+    colDef.valueSetter = (params: ValueSetterParams) => {
+        const url = String(params.newValue ?? "").trim();
+        if (!url && !optional) {
+            Toast.error(`"${params.colDef.headerName}" can't be empty.`);
+            return false;
+        }
+        params.data[params.colDef.field!] = url;
+        return true;
+    };
+}
+
 export function useGridHelpers(uploadConfigurations = useUploadConfigurations(undefined)) {
     const { effectiveExtensions, listDbKeys } = uploadConfigurations;
 

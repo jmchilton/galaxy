@@ -320,7 +320,8 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
 
         def tab_if_element_identifier_mutable():
             if element_identifier_mutable:
-                keys.append(Keys.TAB)
+                # Past both links and the element identifier, which can all be edited.
+                keys.extend([Keys.TAB] * 3)
 
         # 0: row for SRR5680995
         keys.append("input")
@@ -484,7 +485,7 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
 
     @selenium_test
     @managed_history
-    def test_collection_input_sample_sheet_dropped_when_download_fails(self):
+    def test_collection_input_sample_sheet_corrected_after_failed_download(self):
         history_id = self.current_history_id()
         sample_sheet = self._fill_sample_sheet_in_run_form(sample2_status=404)
         self.ag_grid_edit_cell(sample_sheet, "condition", 0, "control", clear=True)
@@ -496,10 +497,22 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
         assert "Failed to fetch collection element(s)" in error, error
         sample_sheet.collection_created_message.assert_absent()
         self.components.workflow_run.input._(label="input1").selected_value.wait_for_absent_or_hidden()
-        # What was typed into the sheet is still there, to try again.
+        # What was typed into the sheet is still there.
         assert sample_sheet.cell(row_index=0, column_identifier="condition").wait_for_text() == "control"
         self.history_panel_wait_for_hid_state(1, "failed_populated_state")
         self.screenshot("workflow_run_sample_sheet_download_failed")
+
+        corrected_url = self.dataset_populator.base64_url_for_bytes(b"sample2 content\n")
+        # Import takes the corrected link even if its cell is still open, and without a space that was pasted with it.
+        self.ag_grid_edit_cell(sample_sheet, "url", 1, f" {corrected_url}", clear=True, press_enter=False)
+        self.screenshot("workflow_run_sample_sheet_link_corrected")
+        sample_sheet.wizard_next_button.wait_for_and_click()
+        sample_sheet.collection_created_message.wait_for_visible(wait_type=self.wait_types.JOB_COMPLETION)
+        sample_sheet.collection_failed_message.assert_absent()
+        self.workflow_run_submit()
+        self.history_panel_wait_for_hid_ok(5)
+        contents = self.dataset_populator.get_history_dataset_content(history_id, hid=5, assert_ok=False)
+        assert contents.splitlines() == ["sample1\tcontrol", "sample2\ttreatment"], contents
 
     def _fill_sample_sheet_in_run_form(self, sample2_status: int = 200):
         """Paste two slow URLs into the sample sheet form of a workflow input."""

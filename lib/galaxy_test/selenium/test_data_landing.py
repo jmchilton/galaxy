@@ -80,9 +80,9 @@ class TestDataLanding(SeleniumTestCase, UsesFetchFailureAssertions):
         self.assert_fetch_failures({1: "edited.txt"}, partly_imported=False)
         self.clear_tooltips()  # the button's tooltip covers part of the message
         self.screenshot("data_landing_all_downloads_failed")
-        # Import takes the corrected link even if its cell is still open.
+        # Import takes the corrected link even if its cell is still open, and without a space that was pasted with it.
         corrected_url = self.dataset_populator.base64_url_for_string("content\n")
-        self.ag_grid_edit_cell(data_landing, "url", 2, corrected_url, clear=True, press_enter=False)
+        self.ag_grid_edit_cell(data_landing, "url", 2, f" {corrected_url}", clear=True, press_enter=False)
         # The name that was typed in before the failed import is still there.
         self._import_and_assert_dataset("edited.txt", "content\n", hid=2)
 

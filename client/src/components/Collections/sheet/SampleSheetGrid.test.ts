@@ -107,6 +107,9 @@ function gridColumn(wrapper: Wrapper, field: string): ColDef {
 
 /** Run a column's `valueSetter` the way the grid does after an edit of `rowIndex`; the grid holds raw rows. */
 function setCell(column: ColDef, rows: AgRowData[], rowIndex: number, newValue: unknown): boolean {
+    if (column.editable === false) {
+        return false; // The grid doesn't open such a cell.
+    }
     const params = {
         newValue,
         data: toRaw(rows[rowIndex]),
@@ -149,6 +152,23 @@ describe("SampleSheetGrid", () => {
 
         expect(rows[0]!.list_identifiers).toBe("a");
         expect(toastError).toHaveBeenCalled();
+    });
+
+    it.each<[SampleSheetCollectionType, string, string]>([
+        ["sample_sheet", "url", "URI"],
+        ["sample_sheet:paired", "url_1", "URI 2 (Reverse)"],
+        ["sample_sheet:paired_or_unpaired", "url", "URI 1 (Forward)"],
+    ])("keeps a link of a %s that it needs (%s) when its cell is cleared", async (collectionType, field, title) => {
+        const pair = ["https://example.org/a_1.fastq", "https://example.org/a_2.fastq", "a"];
+        const wrapper = await mountGrid(collectionType === "sample_sheet" ? URIS : [pair], [], collectionType);
+        const rows = gridRows(wrapper);
+        const before = rows[0]![field];
+
+        // The grid's text editor hands over null when it is cleared.
+        expect(setCell(gridColumn(wrapper, field), rows, 0, null)).toBe(false);
+
+        expect(rows[0]![field]).toBe(before);
+        expect(toastError).toHaveBeenCalledWith(`"${title}" can't be empty.`);
     });
 
     it("accepts the booleans the grid's checkbox editor produces", async () => {
@@ -414,6 +434,37 @@ describe("SampleSheetGrid", () => {
         },
     );
 
+    it("downloads a workbook with the edited links and identifiers", async () => {
+        const wrapper = await mountGrid(
+            [
+                ["https://example.org/a_1.fq", "https://example.org/a_2.fq", "a"],
+                ["https://example.org/b.fq", "", "b"],
+            ],
+            [{ name: "condition", type: "string", optional: false }],
+            "sample_sheet:paired_or_unpaired",
+        );
+        const rows = gridRows(wrapper);
+        setCell(gridColumn(wrapper, "url_1"), rows, 0, "https://example.org/corrected.fq");
+        setCell(gridColumn(wrapper, "list_identifiers"), rows, 1, "renamed");
+        const requested = vi.fn();
+        server.use(
+            http.post("/api/sample_sheet_workbook", async ({ request }) => {
+                requested(await request.json());
+                return new HttpResponse<never>(null);
+            }),
+        );
+        const downloaded = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+        await wrapper.find(".below-grid-link a").trigger("click");
+        await vi.waitFor(() => expect(downloaded).toHaveBeenCalled());
+        downloaded.mockRestore();
+
+        expect(requested.mock.calls[0]![0].prefix_values).toEqual([
+            ["https://example.org/a_1.fq", "https://example.org/corrected.fq", "a"],
+            ["https://example.org/b.fq", "", "renamed"],
+        ]);
+    });
+
     describe("create payloads", () => {
         async function fetchTarget(wrapper: Wrapper) {
             (wrapper.vm as unknown as { attemptCreate: () => void }).attemptCreate();
@@ -470,6 +521,21 @@ describe("SampleSheetGrid", () => {
             expect(await fetchTarget(wrapper)).toMatchObject({
                 elements: [{ name: "a", elements: [{ name: "unpaired", url: "https://example.org/a.fq" }] }],
             });
+        });
+
+        it("fetches a pair as unpaired once its second link is cleared", async () => {
+            const wrapper = await mountGrid(
+                [["https://example.org/a_1.fq", "https://example.org/a_2.fq", "a"]],
+                [],
+                "sample_sheet:paired_or_unpaired",
+            );
+
+            setCell(gridColumn(wrapper, "url_1"), gridRows(wrapper), 0, null);
+
+            expect((await fetchTarget(wrapper)).elements).toMatchObject([
+                { name: "a", elements: [{ name: "unpaired", url: "https://example.org/a_1.fq" }] },
+            ]);
+            expect(toastError).not.toHaveBeenCalled();
         });
 
         it("builds a paired sample sheet from existing collection pairs", async () => {
