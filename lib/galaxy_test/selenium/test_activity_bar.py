@@ -85,5 +85,26 @@ class TestActivityBar(SeleniumTestCase):
         assert self.activity_bar_more_listed_ids() == []
         self.screenshot("activity_bar_more_no_matches")
 
+    @selenium_test
+    def test_reset_restores_default_activities(self):
+        self.home_and_wait_for_user()
+        activity_bar = self.components.activity_bar
+        libraries = activity_bar.item(id="libraries")
+        rules = activity_bar.item(id="rules")
+        self.activity_bar_hide("libraries")
+        self.activity_bar_show("rules")
+
+        self.activity_bar_click_reset()
+        self.screenshot("activity_bar_reset_confirm")
+        confirm_dialog = self.components.confirm_dialog
+        confirm_dialog.cancel_button.wait_for_and_click()
+        confirm_dialog._.wait_for_absent_or_hidden()
+        libraries.assert_absent_or_hidden()
+        rules.wait_for_visible()
+
+        self.activity_bar_reset()
+        libraries.wait_for_visible()
+        rules.wait_for_absent_or_hidden()
+
     def _wait_for_listed_ids(self, ids: list[str], description: str):
         self._wait_on(lambda: self.activity_bar_more_listed_ids() == ids, f"the More panel to list {description}")
