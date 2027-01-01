@@ -1,5 +1,6 @@
 import { createTestingPinia } from "@pinia/testing";
 import { shallowMount } from "@vue/test-utils";
+import type { ColDef } from "ag-grid-community";
 import flushPromises from "flush-promises";
 import { getLocalVue } from "tests/jest/helpers";
 
@@ -76,5 +77,28 @@ describe("SampleSheetGrid checksums", () => {
         const [forward, reverse] = (requestedElement(wrapper) as NestedElement).elements as UrlDataElement[];
         expect(forward!.MD5).toBe("abc");
         expect(reverse!.MD5).toBeUndefined();
+    });
+
+    it("shows and sends the two checksums of a pair, each with its own file", async () => {
+        const wrapper = await mountGrid(
+            { ...PAIR, hash_md5: "abc", hash_md5_1: "def" },
+            [
+                { title: "MD5 1", type: "hash_md5", type_index: 0 },
+                { title: "MD5 2", type: "hash_md5", type_index: 1 },
+            ],
+            "sample_sheet:paired",
+        );
+
+        const { rowData, columnDefs } = wrapper.findComponent({ name: "AgGridVue" }).props();
+        const shownUnder = (title: string) =>
+            rowData[0][(columnDefs as ColDef[]).find(({ headerName }) => headerName === title)!.field!];
+        expect(shownUnder("MD5 1")).toBe("abc");
+        expect(shownUnder("MD5 2")).toBe("def");
+
+        const { elements } = requestedElement(wrapper) as NestedElement;
+        expect(elements).toMatchObject([
+            { name: "forward", MD5: "abc" },
+            { name: "reverse", MD5: "def" },
+        ]);
     });
 });

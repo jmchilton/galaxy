@@ -41,7 +41,8 @@ export function forBuilder(parsedWorkbook: ParsedFetchWorkbook): ForBuilderRespo
     };
 }
 
-function columnToRowKey(column: ParsedFetchWorkbookColumn): string {
+/** The name under which the parsed rows of a workbook have the cells of a column. */
+export function columnToRowKey(column: ParsedFetchWorkbookColumn): string {
     if (column.type_index == 0) {
         return column.type;
     } else {
