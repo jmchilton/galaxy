@@ -62,6 +62,20 @@ export function failedCount(jobSummary: InvocationJobsSummary): number {
     return errorCount(jobSummary) - deletedCount(jobSummary);
 }
 
+export function pausedCount(jobSummary: InvocationJobsSummary): number {
+    return countStates(jobSummary, ["paused"]);
+}
+
+const UNSETTLED_STATES = NON_TERMINAL_STATES.filter((state) => state !== "paused");
+
+/**
+ * Whether no job goes on without outside action: all have finished, or are paused until the user resumes them.
+ * The server calls these `Job.settled_states`, and marks an invocation as completed once all its jobs are in one.
+ */
+export function isSettled(jobSummary: InvocationJobsSummary) {
+    return !isNew(jobSummary) && !anyWithStates(jobSummary, UNSETTLED_STATES);
+}
+
 export function runningCount(jobSummary: InvocationJobsSummary): number {
     return countStates(jobSummary, ["running"]);
 }

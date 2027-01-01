@@ -426,6 +426,22 @@ steps:
       input: copy_exit_code/out_file1
 """
 
+# With "1" as the input's content, fails has a failed job, which leaves waits with a paused one.
+WORKFLOW_WITH_PAUSED_JOB = """
+class: GalaxyWorkflow
+inputs:
+  exit_code: data
+steps:
+  fails:
+    tool_id: exit_code_from_file
+    in:
+      input: exit_code
+  waits:
+    tool_id: cat
+    in:
+      input1: fails/out_file1
+"""
+
 # WORKFLOW_NESTED_SIMPLE with a nested workflow output marked as an
 # output on the outer workflow.
 WORKFLOW_NESTED_OUTPUT = """

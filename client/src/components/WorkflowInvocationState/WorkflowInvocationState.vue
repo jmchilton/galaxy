@@ -12,6 +12,7 @@ import { errorMessageAsString } from "@/utils/simple-error";
 import { jobsProgressText } from "./jobsProgressText";
 import {
     errorCount as jobStatesSummaryErrorCount,
+    isSettled,
     isTerminal,
     jobCount as jobStatesSummaryJobCount,
     okCount as jobStatesSummaryOkCount,
@@ -53,8 +54,11 @@ const emit = defineEmits<{
 const invocationStore = useInvocationStore();
 
 const JOB_STATES_POLL_INTERVAL = 3000;
+/** Only to notice when the user resumes the paused jobs, so it can be slower */
+const PAUSED_JOB_STATES_POLL_INTERVAL = 10000;
 
 const stepStatesInterval = ref<any>(undefined);
+/** The timer of the next poll. Undefined while a poll is under way. */
 const jobStatesInterval = ref<any>(undefined);
 /** A request in flight must not start the next poll once the page is closed */
 let unmounted = false;
@@ -79,7 +83,7 @@ const tabsDisabled = computed(
 /** Tooltip message for the a tab when it is disabled */
 const disabledTabTooltip = computed(() => {
     const state = invocationState.value;
-    if (state != "scheduled") {
+    if (state != "scheduled" && state != "completed") {
         return `This workflow is not currently scheduled. The current state is ${state}. Disabled tabs are available if the workflow is fully scheduled and all jobs have completed.`;
     } else if (stateCounts.value && stateCounts.value.runningCount != 0) {
         return `The workflow invocation still contains ${stateCounts.value.runningCount} running job(s). Once these jobs have completed any disabled tabs will become available.`;
@@ -103,6 +107,13 @@ const invocation = computed(() => {
 });
 const invocationState = computed(() => invocation.value?.state || "new");
 const invocationAndJobTerminal = computed(() => invocationSchedulingTerminal.value && jobStatesTerminal.value);
+/**
+ * Like `invocationAndJobTerminal`, but jobs may also be paused, so nothing happens until the user resumes or cancels them.
+ * Use `invocationAndJobTerminal` for what still makes sense then: cancelling, and following the run.
+ */
+const invocationAndJobSettled = computed(
+    () => invocationSchedulingTerminal.value && jobStatesSummary.value !== null && isSettled(jobStatesSummary.value),
+);
 const invocationSchedulingTerminal = computed(() => {
     return (
         invocationState.value == "scheduled" ||
@@ -126,8 +137,11 @@ const jobStatesTerminal = computed(() => {
 });
 const jobStatesSummary = computed(() => invocationStore.getInvocationJobsSummaryById(props.invocationId));
 
-/** Whether the page expects job states to change */
-const isPolling = computed(() => !jobStatesTerminal.value);
+/** Whether the page expects job states to change. It also polls for paused jobs, but slower and without showing it. */
+const isPolling = computed(() => !jobStatesTerminal.value && !invocationAndJobSettled.value);
+const jobStatesPollDelay = computed(() =>
+    invocationAndJobSettled.value ? PAUSED_JOB_STATES_POLL_INTERVAL : JOB_STATES_POLL_INTERVAL,
+);
 
 /** The job summary for each step in the invocation */
 const stepsJobsSummary = computed(() => {
@@ -138,13 +152,19 @@ const invocationStateSuccess = computed(() => {
     return (
         (invocationState.value == "scheduled" || invocationState.value == "completed") &&
         stateCounts.value?.runningCount === 0 &&
-        invocationAndJobTerminal.value
+        invocationAndJobSettled.value
     );
 });
 
+/**
+ * The invocation whose Debug tab has been available. The tab then stays while paused jobs are resumed or cancelled,
+ * because closing it would throw away a report the user is writing.
+ */
+const debugTabInvocationId = ref<string | null>(null);
+
 const canSubmitFeedback = computed(
     () =>
-        invocationAndJobTerminal.value &&
+        (invocationAndJobSettled.value || debugTabInvocationId.value === props.invocationId) &&
         (invocationState.value === "failed" || Boolean(stateCounts.value?.errorCount)),
 );
 
@@ -199,6 +219,16 @@ const jobCount = computed<number>(() => {
 const jobStatesStr = computed(() => jobsProgressText(jobStatesSummary.value, invocationSchedulingTerminal.value));
 
 watch(
+    () => canSubmitFeedback.value && props.invocationId,
+    (id) => {
+        if (id) {
+            debugTabInvocationId.value = id;
+        }
+    },
+    { immediate: true },
+);
+
+watch(
     () => props.invocationId,
     async (id) => {
         // Prevent the page from reloading when you switch tabs. We set the boolean as soon as we know that
@@ -225,6 +255,14 @@ watch(
     { immediate: true },
 );
 
+watch(jobStatesPollDelay, (delay, previousDelay) => {
+    // When the user cancels the paused jobs, don't wait for the next slow poll.
+    // A poll that is under way schedules the next one itself.
+    if (delay < previousDelay && jobStatesInterval.value) {
+        scheduleJobStatesPoll();
+    }
+});
+
 watch(
     () => invocationSchedulingTerminal.value,
     async (newVal, oldVal) => {
@@ -249,6 +287,7 @@ async function pollStepStatesUntilTerminal() {
 }
 async function pollJobStatesUntilTerminal() {
     if (!jobStatesTerminal.value && invocation.value) {
+        jobStatesInterval.value = undefined;
         await invocationStore.fetchInvocationJobsSummaryForId({ id: props.invocationId });
         await invocationStore.fetchInvocationStepJobsSummaryForId({ id: props.invocationId });
         scheduleJobStatesPoll();
@@ -256,7 +295,8 @@ async function pollJobStatesUntilTerminal() {
 }
 function scheduleJobStatesPoll() {
     if (!unmounted) {
-        jobStatesInterval.value = setTimeout(pollJobStatesUntilTerminal, JOB_STATES_POLL_INTERVAL);
+        clearTimeout(jobStatesInterval.value);
+        jobStatesInterval.value = setTimeout(pollJobStatesUntilTerminal, jobStatesPollDelay.value);
     }
 }
 function onError(e: any) {
@@ -340,7 +380,7 @@ async function onCancel() {
                         :running-count="stateCounts.runningCount"
                         :new-count="stateCounts.newCount"
                         :error-count="stateCounts.errorCount"
-                        :loading="!invocationAndJobTerminal"
+                        :loading="!invocationAndJobSettled"
                         class="jobs-progress" />
                 </div>
             </template>
@@ -453,7 +493,7 @@ async function onCancel() {
             </div>
             <WorkflowInvocationInputOutputTabs
                 :invocation="invocation"
-                :terminal="invocationAndJobTerminal"
+                :terminal="invocationAndJobSettled"
                 :tab="props.tab" />
             <div v-if="props.tab === 'report'">
                 <BAlert v-if="isSubworkflow" variant="info" show>
@@ -475,7 +515,7 @@ async function onCancel() {
                 </div>
             </div>
             <div v-if="props.tab === 'metrics'">
-                <WorkflowInvocationMetrics :invocation-id="invocation.id" :not-terminal="!invocationAndJobTerminal" />
+                <WorkflowInvocationMetrics :invocation-id="invocation.id" :not-terminal="!invocationAndJobSettled" />
             </div>
             <div v-if="props.tab === 'debug'">
                 <BAlert v-if="!canSubmitFeedback || !stepsJobsSummary" variant="info" show>

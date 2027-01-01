@@ -3,6 +3,7 @@ from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_KEEP_SUCCESSFUL_DATASETS_TEST_DATA,
     WORKFLOW_NESTED_WITH_FAILED_JOB,
     WORKFLOW_WITH_OUTPUT_COLLECTION,
+    WORKFLOW_WITH_PAUSED_JOB,
     WORKFLOW_WITH_STEP_NEVER_STARTED,
 )
 from .framework import (
@@ -91,6 +92,25 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
         # Opening the step shows its job, not that it hasn't been scheduled
         invocations.step_details(order_index=4).wait_for_and_click()
         assert "exit_code_from_file" in invocations.step_job_information_tool_id(order_index=4).wait_for_text()
+
+    @selenium_test
+    @managed_history
+    def test_failed_run_with_paused_job(self):
+        self.open_debug_tab_of_failed_run(WORKFLOW_WITH_PAUSED_JOB, "1 failed, 1 paused, 1 of 2 jobs finished.")
+
+        invocations = self.components.invocations
+        assert "fails" in invocations.step_title(order_index=1).wait_for_visible().text
+        invocations.step_title(order_index=2).assert_absent()
+        invocations.invocation_tab_enabled(label="Report").wait_for_visible()
+        invocations.invocation_tab_enabled(label="Export").wait_for_visible()
+        self.screenshot("invocation_debug_paused_job")
+
+        # The run can still be cancelled, which deletes the paused job
+        invocations.cancel_button.wait_for_and_click()
+        invocations.cancel_button.wait_for_absent(wait_type=self.wait_types.JOB_COMPLETION)
+        self.assert_progress_jobs_note_is("1 failed, 1 deleted, 2 of 2 jobs finished.")
+        assert "waits" in invocations.step_title(order_index=2).wait_for_visible().text
+        self.screenshot("invocation_debug_cancelled_paused_job")
 
     def open_debug_tab_of_failed_run(self, workflow: str, jobs_note: str):
         """Run a workflow whose ``exit_code`` input makes jobs fail, and open its invocation's Debug tab."""

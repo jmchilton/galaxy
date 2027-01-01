@@ -4,6 +4,7 @@ import { enableAutoDestroy, shallowMount, type Wrapper } from "@vue/test-utils";
 import flushPromises from "flush-promises";
 import { PiniaVuePlugin, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reactive } from "vue";
 
 import invocationData from "../Workflow/test/json/invocation.json";
 
@@ -53,6 +54,10 @@ const invocationById = {
         ...invocationData,
         id: "paused-jobs",
     },
+    "paused-error-jobs": {
+        ...invocationData,
+        id: "paused-error-jobs",
+    },
     "paused-running-error-jobs": {
         ...invocationData,
         id: "paused-running-error-jobs",
@@ -67,7 +72,7 @@ const invocationDataJobsSummary = {
     states: {},
     populated_state: "ok",
 };
-const invocationJobsSummaryById = {
+const invocationJobsSummaryById = reactive<Record<string, unknown>>({
     [invocationData.id]: invocationDataJobsSummary,
     "not-fetched-invocation": null,
     "non-terminal-id": invocationDataJobsSummary,
@@ -102,6 +107,14 @@ const invocationJobsSummaryById = {
             paused: 1,
         },
     },
+    "paused-error-jobs": {
+        ...invocationDataJobsSummary,
+        states: {
+            ok: 1,
+            error: 1,
+            paused: 1,
+        },
+    },
     "paused-running-error-jobs": {
         ...invocationDataJobsSummary,
         states: {
@@ -110,7 +123,7 @@ const invocationJobsSummaryById = {
             paused: 1,
         },
     },
-};
+});
 
 // Mock functions that we'll export for assertions
 const mockFetchInvocationById = vi.fn().mockImplementation((fetchParams) => {
@@ -294,6 +307,19 @@ describe("WorkflowInvocationState check 'Debug' tab", () => {
     });
 });
 
+const pausedSummary = invocationJobsSummaryById["paused-error-jobs"];
+
+function resumePausedJobs() {
+    invocationJobsSummaryById["paused-error-jobs"] = {
+        ...invocationDataJobsSummary,
+        states: { ok: 1, error: 1, running: 1 },
+    };
+}
+
+afterEach(() => {
+    invocationJobsSummaryById["paused-error-jobs"] = pausedSummary;
+});
+
 describe("WorkflowInvocationState with paused jobs", () => {
     it("has no 'Debug' tab if no job failed", async () => {
         const wrapper = await mountWorkflowInvocationState("paused-jobs", true);
@@ -305,6 +331,15 @@ describe("WorkflowInvocationState with paused jobs", () => {
         expect(wrapper.find(selectors.invocationDebugTab).exists()).toBe(false);
         expect(wrapper.find(selectors.invocationReportTab).attributes("disabled")).toBe("true");
         expect(wrapper.find(selectors.invocationExportTab).attributes("disabled")).toBe("true");
+        expect(wrapper.find(selectors.invocationReportTab).attributes("title")).toContain("1 running job(s)");
+    });
+
+    it("keeps the 'Debug' tab when the user resumes the jobs, so that a report being written isn't lost", async () => {
+        const wrapper = await mountWorkflowInvocationState("paused-error-jobs", true);
+        resumePausedJobs();
+        await flushPromises();
+        expect(wrapper.find(selectors.invocationReportTab).attributes("disabled")).toBe("true");
+        expect(wrapper.find(selectors.invocationDebugTab).exists()).toBe(true);
     });
 });
 
@@ -323,6 +358,21 @@ describe("WorkflowInvocationState polling for job states", () => {
         assertJobsSummaryFetched(1);
 
         await advanceSeconds(9);
+        assertJobsSummaryFetched(4);
+    });
+
+    it("polls every 10 seconds while only paused jobs are left, and every 3 seconds once they are resumed", async () => {
+        await mountWorkflowInvocationState("paused-error-jobs");
+        assertJobsSummaryFetched(1);
+
+        await advanceSeconds(9);
+        assertJobsSummaryFetched(1);
+        await advanceSeconds(1);
+        assertJobsSummaryFetched(2);
+
+        resumePausedJobs();
+        await flushPromises();
+        await advanceSeconds(6);
         assertJobsSummaryFetched(4);
     });
 
