@@ -203,13 +203,14 @@ function reset() {
     clearStaging();
 }
 
+const uploads = computed(() => selectedFiles.value.map((item) => mapToLocalFileUpload(item, props.targetHistoryId)));
+
 function prepareUpload(): PreparedUpload | null {
     if (selectedFiles.value.length === 0) {
         return null;
     }
 
-    const uploads = selectedFiles.value.map((item) => mapToLocalFileUpload(item, props.targetHistoryId));
-    return buildPreparedUpload(uploads, buildCollectionConfig(props.targetHistoryId));
+    return buildPreparedUpload(uploads.value, buildCollectionConfig(props.targetHistoryId));
 }
 
 defineExpose<UploadMethodComponent>({ prepareUpload, reset });
@@ -324,7 +325,7 @@ defineExpose<UploadMethodComponent>({ prepareUpload, reset });
                 <CollectionCreationConfig
                     v-if="props.allowCollections !== false"
                     ref="collectionConfigComponent"
-                    :files="selectedFiles"
+                    :files="uploads"
                     @update:state="handleCollectionStateChange" />
 
                 <div class="file-list-actions mt-2">
