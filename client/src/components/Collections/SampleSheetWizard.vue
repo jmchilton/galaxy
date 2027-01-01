@@ -224,6 +224,8 @@ const importButtonLabel = computed(() => {
     }
 });
 
+const linksPerRow = computed(() => (props.collectionType === "sample_sheet" ? 1 : 2));
+
 const initialElements = computed<InitialElements>(() => {
     if (parsedWorkbook.value) {
         // just short cut all the rest - we have an upload with actual sample sheet data...
@@ -239,11 +241,11 @@ const initialElements = computed<InitialElements>(() => {
             for (const uri of uris.value) {
                 rows.push([uri.uri]);
             }
-            return withAutoListIdentifiers(rows);
+            return withAutoListIdentifiers(rows, linksPerRow.value);
         } else if (sourceFrom.value == "pasted_table") {
-            return withAutoListIdentifiers(pasteData.value);
+            return withAutoListIdentifiers(pasteData.value, linksPerRow.value);
         } else if (sourceFrom.value == "dataset_as_table") {
-            return withAutoListIdentifiers(tabularDatasetContents.value);
+            return withAutoListIdentifiers(tabularDatasetContents.value, linksPerRow.value);
         } else if (sourceFrom.value == "collection") {
             if (!targetCollection.value) {
                 console.log("LOGIC ERROR: calling initial element for collection without collection contents fetched");

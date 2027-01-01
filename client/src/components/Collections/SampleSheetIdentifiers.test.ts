@@ -3,7 +3,7 @@ import { mount } from "@vue/test-utils";
 import flushPromises from "flush-promises";
 import { getLocalVue } from "tests/jest/helpers";
 
-import { useServerMock } from "@/api/client/__mocks__";
+import { HttpResponse, useServerMock } from "@/api/client/__mocks__";
 import type { SampleSheetCollectionType } from "@/api/datasetCollections";
 
 import SampleSheetWizard from "./SampleSheetWizard.vue";
@@ -95,6 +95,72 @@ describe("SampleSheetWizard identifiers", () => {
         expect(identifiers(wrapper)).toEqual(["a"]);
     });
 
+    it.each([
+        ["with two extensions", ["s1/reads.fq.gz", "s2/reads.fq.gz"], ["reads", "reads_2"]],
+        ["that differ in their extension", ["reads.fq", "reads.bam"], ["reads", "reads_2"]],
+        [
+            "when a later file has the numbered name",
+            ["s1/quant.sf", "s2/quant.sf", "s3/quant_2.sf"],
+            ["quant", "quant_3", "quant_2"],
+        ],
+        [
+            "whose links have a query",
+            ["reads.fq.gz?download=1", "get?id=1", "get?id=2"],
+            ["reads", "get?id=1", "get?id=2"],
+        ],
+        ["whose name is only an extension", ["s1/.fastq.gz", "s2/.fastq.gz"], [".fastq.gz", ".fastq.gz_2"]],
+    ])("numbers the identifiers of files %s", async (_, files, expected) => {
+        const wrapper = await pasteIntoSheet(
+            "sample_sheet",
+            files.map((file) => [`${BASE}/${file}`]),
+        );
+
+        expect(identifiers(wrapper)).toEqual(expected);
+    });
+
+    it("keeps given names, and doesn't give them to other files", async () => {
+        const wrapper = await pasteIntoSheet("sample_sheet", [
+            [`${BASE}/s1/quant.sf`, ""],
+            [`${BASE}/s2/reads.sf`, "quant"],
+        ]);
+
+        expect(identifiers(wrapper)).toEqual(["quant_2", "quant"]);
+    });
+
+    it("keeps the columns after the identifiers for the spreadsheet to download", async () => {
+        let downloadedRows: unknown;
+        server.use(
+            http.post("/api/sample_sheet_workbook", async ({ request, response }) => {
+                downloadedRows = (await request.json()).prefix_values;
+                return response.untyped(HttpResponse.json({}, { status: 500 }));
+            }),
+        );
+        jest.spyOn(console, "error").mockImplementationOnce(() => {}); // for the download that fails
+        const wrapper = await pasteIntoSheet("sample_sheet", [
+            [`${BASE}/1.sf`, "", "treated"],
+            [`${BASE}/2.sf`, "given", "control"],
+        ]);
+
+        await wrapper.find(".below-grid-link a").trigger("click");
+        await flushPromises();
+
+        expect(downloadedRows).toEqual([
+            [`${BASE}/1.sf`, "1", "treated"],
+            [`${BASE}/2.sf`, "given", "control"],
+        ]);
+    });
+
+    it("numbers automatic pairs and left over files with the same names", async () => {
+        const files = ["s1/reads_1.fq", "s1/reads_2.fq", "s2/reads_1.fq", "s2/reads_2.fq", "s3/reads.fq"];
+        const wrapper = await pasteIntoSheet(
+            "sample_sheet:paired_or_unpaired",
+            files.map((file) => [`${BASE}/${file}`]),
+        );
+        await clickNext(wrapper); // past the step that shows the pairs
+
+        expect(identifiers(wrapper)).toEqual(["reads", "reads_2", "reads_3"]);
+    });
+
     it("names the pairs of custom filters", async () => {
         const wrapper = await pasteIntoSheet("sample_sheet:paired", [[`${BASE}/a_fwd.fq`], [`${BASE}/a_rev.fq`]]);
         const filters = wrapper.findAll("[data-description='auto pairing'] input");
@@ -106,6 +172,24 @@ describe("SampleSheetWizard identifiers", () => {
 
         await wrapper.find(".go-back-btn").trigger("click");
         expect(wrapper.find("[data-description='auto pairing']").exists()).toBe(true);
+    });
+
+    it("names pairs that are pasted in two columns after both files", async () => {
+        const wrapper = await pasteIntoSheet(
+            "sample_sheet:paired_or_unpaired",
+            [
+                ["a_1.fq", "a_2.fq"],
+                ["a_12_1.fq", "a_12_2.fq"],
+                ["b_R1.fastq.gz", "b_R2.fastq.gz"],
+                ["s1/reads_forward.fq?x=1", "s1/reads_reverse.fq?x=1"],
+                ["s2/reads_forward.fq", "s2/reads_reverse.fq"],
+                ["c_R1_L001.fq", "c_R2_L001.fq"],
+                ["SRR100.fq", "SRR200.fq"],
+                ["single.fq", ""],
+            ].map((row) => row.map((file) => file && `${BASE}/${file}`)),
+        );
+
+        expect(identifiers(wrapper)).toEqual(["a", "a_12", "b", "reads", "reads_2", "c_L001", "SRR100", "single"]);
     });
 
     it("replaces the rows with those of a sheet that is dropped on them", async () => {
