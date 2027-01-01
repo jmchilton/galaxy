@@ -93,17 +93,37 @@ function initialColumnValues(): Record<string, SampleSheetColumnValueT | null> {
     return Object.fromEntries(columnDefinitionList.value.map((colDef) => [colDef.name, initialValue(colDef)]));
 }
 
-function uriRow(initialElement: string[]): UriRow {
-    const row: UriRow = { url: initialElement[0]!, list_identifiers: "" };
-    if (isPaired.value) {
-        row["url_1"] = initialElement[1];
-        row["list_identifiers"] = initialElement[2] || "";
-    } else if (props.collectionType === "sample_sheet") {
-        row["list_identifiers"] = initialElement[1] || "";
-    } else {
+interface UriColumn {
+    headerName: string;
+    field: "url" | "url_1";
+}
+
+const URI_COLUMNS: Partial<Record<SampleSheetCollectionType, UriColumn[]>> = {
+    sample_sheet: [{ headerName: "URI", field: "url" }],
+    "sample_sheet:paired": [
+        { headerName: "URI 1 (Forward)", field: "url" },
+        { headerName: "URI 2 (Reverse)", field: "url_1" },
+    ],
+    "sample_sheet:paired_or_unpaired": [
+        { headerName: "URI 1 (Forward)", field: "url" },
+        { headerName: "URI 2 (Optional/Reverse)", field: "url_1" },
+    ],
+};
+
+const uriColumns = computed<UriColumn[]>(() => {
+    const columns = URI_COLUMNS[props.collectionType];
+    if (!columns) {
         throw new Error("Collection type not implemented yet");
     }
-    return { ...row, ...initialColumnValues() };
+    return columns;
+});
+
+/** The fields of a sheet of links in the order that pasted rows and spreadsheets have them, before its own columns. */
+const prefixFields = computed(() => [...uriColumns.value.map(({ field }) => field), "list_identifiers"]);
+
+function uriRow(cells: string[]): UriRow {
+    const prefix = Object.fromEntries(prefixFields.value.map((field, index) => [field, cells[index] ?? ""]));
+    return { ...prefix, ...initialColumnValues() } as UriRow;
 }
 
 const { rowData } = useSampleSheetGrid(() => {
@@ -130,26 +150,10 @@ function elementIdentifierFromRow(row: AgRowData): string {
 
 const elementIdentifiers = computed<string[]>(() => rowData.value.map(elementIdentifierFromRow).filter(Boolean));
 
-const URI_COLUMN_HEADERS: Partial<Record<SampleSheetCollectionType, string[]>> = {
-    sample_sheet: ["URI"],
-    "sample_sheet:paired": ["URI 1 (Forward)", "URI 2 (Reverse)"],
-    "sample_sheet:paired_or_unpaired": ["URI 1 (Forward)", "URI 2 (Optional/Reverse)"],
-};
-const URI_FIELDS = ["url", "url_1"];
-
 function leadingColumns(): ColDef[] {
     if (mode.value === "model_objects") {
         return [modelObjectIdentifierColumn("Identifier (Unique Name)")];
     }
-    const headers = URI_COLUMN_HEADERS[props.collectionType];
-    if (!headers) {
-        throw new Error("Mode not implemented yet");
-    }
-    const uriColumns: ColDef[] = headers.map((headerName, index) => ({
-        headerName,
-        field: URI_FIELDS[index],
-        editable: false,
-    }));
     const identifierColumn: ColDef = { headerName: "Element identifier", field: "list_identifiers", editable: true };
     enforceColumnUniqueness(identifierColumn);
     const setIdentifier = identifierColumn.valueSetter as (params: ValueSetterParams) => boolean;
@@ -185,7 +189,7 @@ function leadingColumns(): ColDef[] {
         params.api.refreshCells();
         return true;
     };
-    return [...uriColumns, identifierColumn];
+    return [...uriColumns.value.map((column): ColDef => ({ ...column, editable: false })), identifierColumn];
 }
 
 function setCellValue(params: ValueSetterParams, columnDefinition: SampleSheetColumnDefinition): boolean {
