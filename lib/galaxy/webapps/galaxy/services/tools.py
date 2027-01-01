@@ -52,6 +52,7 @@ from galaxy.schema.fetch_data import (
 from galaxy.schema.schema import CreateToolLandingRequestPayload
 from galaxy.security.idencoding import IdEncodingHelper
 from galaxy.tool_util_models.parameters import (
+    BaseDataRequest,
     CollectionElementCollectionRequestUri,
     CollectionElementDataRequestUri,
     DataRequestCollectionUri,
@@ -103,6 +104,22 @@ def validate_tool_for_running(trans: ProvidesHistoryContext, tool_ref: ToolRunRe
     return tool
 
 
+def _data_request_to_url_element(data_request: BaseDataRequest, name: Optional[str]) -> UrlDataElement:
+    return UrlDataElement(
+        src="url",
+        url=str(data_request.url),
+        ext=data_request.ext,
+        dbkey=data_request.dbkey,
+        name=name,
+        deferred=data_request.deferred,
+        info=data_request.info,
+        tags=data_request.tags,
+        space_to_tab=data_request.space_to_tab,
+        to_posix_lines=data_request.to_posix_lines,
+        created_from_basename=data_request.created_from_basename,
+    )
+
+
 def file_landing_payload_to_fetch_targets(data_landing_payload: CreateFileLandingPayload):
     """Convert a CreateDataLandingPayload with DataOrCollectionRequest format to FetchDataPayload with Targets format.
 
@@ -113,19 +130,7 @@ def file_landing_payload_to_fetch_targets(data_landing_payload: CreateFileLandin
     for request_item in data_landing_payload.request_state:
         if isinstance(request_item, (DataRequestUri, FileRequestUri)):
             # Convert single file/URL request to a DataElementsTarget
-            element = UrlDataElement(
-                src="url",
-                url=str(request_item.url),
-                ext=request_item.ext,
-                dbkey=request_item.dbkey,
-                name=request_item.name,
-                deferred=request_item.deferred,
-                info=request_item.info,
-                tags=request_item.tags,
-                space_to_tab=request_item.space_to_tab,
-                to_posix_lines=request_item.to_posix_lines,
-                created_from_basename=request_item.created_from_basename,
-            )
+            element = _data_request_to_url_element(request_item, request_item.name)
 
             targets.append(
                 DataElementsTarget(
@@ -140,19 +145,7 @@ def file_landing_payload_to_fetch_targets(data_landing_payload: CreateFileLandin
                 """Convert a collection element (file or nested collection) recursively."""
                 if isinstance(elem, CollectionElementDataRequestUri):
                     # This is a file element
-                    return UrlDataElement(
-                        src="url",
-                        url=str(elem.url),
-                        ext=elem.ext,
-                        dbkey=elem.dbkey,
-                        name=elem.identifier,
-                        deferred=elem.deferred,
-                        info=elem.info,
-                        tags=elem.tags,
-                        space_to_tab=elem.space_to_tab,
-                        to_posix_lines=elem.to_posix_lines,
-                        created_from_basename=elem.created_from_basename,
-                    )
+                    return _data_request_to_url_element(elem, elem.identifier)
                 elif isinstance(elem, CollectionElementCollectionRequestUri):
                     # This is a nested collection element
                     # Recursively convert its elements
