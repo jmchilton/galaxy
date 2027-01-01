@@ -23,6 +23,7 @@ from galaxy_test.base.constants import (
     ONE_TO_SIX_WITH_SPACES_ON_WINDOWS,
     ONE_TO_SIX_WITH_TABS,
     ONE_TO_SIX_WITH_TABS_NO_TRAILING_NEWLINE,
+    UNAVAILABLE_URL,
 )
 from galaxy_test.base.decorators import requires_new_history
 from galaxy_test.base.populators import (
@@ -1264,6 +1265,64 @@ class TestToolsUpload(ApiTestCase):
         )
         assert details["state"] == "deferred"
         assert details["file_ext"] == "bam"
+
+    def test_fetch_reports_failed_downloads_on_items(self, history_id):
+        """The job is ok: only what it created says that a download failed, as the import forms rely on."""
+        failing = {"src": "url", "url": UNAVAILABLE_URL, "ext": "txt"}
+        collection = {
+            "destination": {"type": "hdca"},
+            "collection_type": "list",
+            "elements": [{**failing, "name": "x"}],
+        }
+        targets = [
+            {
+                "destination": {"type": "hdas"},
+                "elements": [
+                    {**failing, "name": "listed"},
+                    {"name": "folder", "elements": [{**failing, "name": "nested"}]},
+                ],
+            },
+            {**collection, "name": "named"},
+            collection,
+            {**collection, "name": None},
+        ]
+        response = self.dataset_populator.fetch({"history_id": history_id, "targets": targets}).json()
+        job_id = response["jobs"][0]["id"]
+        assert [o["name"] for o in response["outputs"]] == ["listed", "folder", "named"]
+        assert [o["name"] for o in response["output_collections"]] == ["named"]
+        contents = self.dataset_populator.get_history_contents(
+            history_id, data={"v": "dev", "view": "summary", "keys": "creating_job,misc_info"}
+        )
+
+        datasets = [c for c in contents if c["history_content_type"] == "dataset"]
+        assert [(d["name"], d["state"], d["creating_job"]) for d in datasets] == [
+            ("listed", "error", job_id),
+            # Stands for its elements in the response, and stays empty.
+            ("folder", "ok", job_id),
+            # Only the running job creates the nested dataset, so Galaxy doesn't link the two.
+            ("Unnamed dataset", "error", None),
+        ]
+        for dataset in datasets:
+            assert dataset["state"] == "ok" or "Failed to fetch url" in dataset["misc_info"]
+        # The forms only ask for the failed datasets, and then whether there are others.
+        for state_filter, names in [
+            ("state-eq=error", ["listed", "Unnamed dataset"]),
+            ("state-in=ok,deferred,failed_metadata", ["folder"]),
+        ]:
+            q, qv = state_filter.split("=")
+            params = {"v": "dev", "q": ["history_content_type-eq", q], "qv": ["dataset", qv], "order": "hid-asc"}
+            filtered = self.dataset_populator.get_history_contents(history_id, data=params)
+            assert [d["name"] for d in filtered] == names
+
+        collections = [c for c in contents if c["history_content_type"] == "dataset_collection"]
+        assert {c["name"]: c["job_source_id"] for c in collections} == {
+            "named": job_id,
+            "unnamed collection": None,
+            None: None,
+        }
+        for hdca in collections:
+            assert hdca["populated_state"] == "failed"
+            assert "Failed to fetch url" in hdca["populated_state_message"]
 
     def test_fetch_hdca_without_collection_type_fails_the_job(self):
         # The fetch succeeds and only the collection creation fails, so the failure has
