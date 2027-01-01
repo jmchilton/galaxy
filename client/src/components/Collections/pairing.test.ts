@@ -139,9 +139,13 @@ describe("pairs of numbered samples", () => {
         }
     });
 
-    test("that lack their other file are not pairs", () => {
-        const files = ["s_12_1.fq", "s_22_1.fq"].map(mockDataset);
-        expect(autoPairWithCommonFilters(files, true).pairs).toEqual([]);
+    test.each([
+        ["s_12_1.fq", "s_22_1.fq"],
+        ["s11_1.fq", "s1_2.fq"],
+        ["SRR100_1.fastq", "SRR1000_2.fastq"],
+        [`${"long".repeat(25)}5_1.fq`, `${"long".repeat(25)}6_2.fq`],
+    ])("that lack their other file are not pairs: %s, %s", (...names) => {
+        expect(autoPairWithCommonFilters(names.map(mockDataset), true).pairs).toEqual([]);
     });
 });
 

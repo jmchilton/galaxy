@@ -192,6 +192,16 @@ describe("SampleSheetWizard identifiers", () => {
         ]);
     });
 
+    it("shows the pairs before the sheet if files of different samples are left over", async () => {
+        const files = ["s2_1.fq", "s2_2.fq", "s11_1.fq", "s1_2.fq"];
+        const wrapper = await pasteIntoSheet(
+            "sample_sheet:paired",
+            files.map((file) => [`${BASE}/${file}`]),
+        );
+
+        expect(wrapper.find("[data-description='auto pairing']").exists()).toBe(true);
+    });
+
     it("names the pairs of custom filters", async () => {
         const wrapper = await pasteIntoSheet("sample_sheet:paired", [[`${BASE}/a_fwd.fq`], [`${BASE}/a_rev.fq`]]);
         const filters = wrapper.findAll("[data-description='auto pairing'] input");
