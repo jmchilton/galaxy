@@ -281,6 +281,9 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
             hash_value = item.get(hash_function)
             if hash_value:
                 hashes.append({"hash_function": hash_function, "hash_value": hash_value})
+        for hash_dict in hashes:
+            # Galaxy compares stored hashes as text with its own, which are lowercase.
+            hash_dict["hash_value"] = hash_dict["hash_value"].lower()
         if path:
             for hash_dict in hashes:
                 hash_function = hash_dict.get("hash_function")
