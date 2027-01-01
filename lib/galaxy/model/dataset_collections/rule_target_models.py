@@ -15,6 +15,7 @@ RuleBuilderImportType = Literal["datasets", "collections"]
 RuleBuilderModes = Literal[
     "raw",
     "ftp",
+    "remote_files",
     "datasets",
     "library_datasets",
     "collection_contents",

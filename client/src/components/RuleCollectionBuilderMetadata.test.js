@@ -5,6 +5,7 @@ import { getLocalVue } from "tests/jest/helpers";
 
 import { useServerMock } from "@/api/client/__mocks__";
 
+import GButton from "./BaseComponents/GButton.vue";
 import RuleComponent from "./RuleBuilder/RuleComponent.vue";
 import RuleDisplay from "./RuleBuilder/RuleDisplay.vue";
 import RuleGrid from "./RuleBuilder/RuleGrid.vue";
@@ -23,7 +24,7 @@ async function mountBuilder(elementsType, initialElements) {
         localVue: getLocalVue(),
         pinia: createTestingPinia({ createSpy: jest.fn }),
         propsData: { elementsType, initialElements, importType: "datasets" },
-        stubs: { RuleComponent, RuleDisplay, RuleTargetComponent },
+        stubs: { GButton, RuleComponent, RuleDisplay, RuleTargetComponent },
     });
     await flushPromises();
     return wrapper;
@@ -67,5 +68,20 @@ describe("RuleCollectionBuilder metadata menu", () => {
         }
         expect(wrapper.find(".rule-error").exists()).toBe(false);
         expect(wrapper.findComponent(RuleGrid).props("data")).toEqual([Object.values(cellsByLabel)]);
+    });
+
+    it("can import remote files again after a reset", async () => {
+        const wrapper = await mountBuilder("remote_files", [{ uri: "gxfiles://test/a.txt" }]);
+        const importButton = () => wrapper.findAllComponents(GButton).wrappers.find((b) => b.classes("rule-btn-okay"));
+
+        await wrapper.find(".rule-btn-reset").trigger("click");
+        expect(importButton().props("disabled")).toBe(true);
+
+        const [url] = await openMetadataMenu(wrapper);
+        await url.setSelected();
+        await wrapper.find(".rule-editor-ok").trigger("click");
+        await wrapper.find(".rule-link-mapping").trigger("click");
+        await wrapper.find(".rule-add-mapping-url").trigger("click");
+        expect(importButton().props("disabled")).toBe(false);
     });
 });
