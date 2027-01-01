@@ -89,7 +89,12 @@ const { clear: clearStaging } = useUploadStaging<PasteContentItem>(props.method.
 
 const isSingleMode = computed(() => props.multiple === false);
 
-const hasItems = computed(() => pasteItems.value.some((item) => item.content.trim().length > 0));
+const uploads = computed(() =>
+    pasteItems.value
+        .filter((item) => item.content.trim().length > 0)
+        .map((item) => mapToPasteContentUpload(item, props.targetHistoryId)),
+);
+const hasItems = computed(() => uploads.value.length > 0);
 
 const { isNameValid, restoreOriginalName } = useUploadItemValidation();
 
@@ -289,13 +294,11 @@ onMounted(() => {
 });
 
 function prepareUpload(): PreparedUpload | null {
-    const validItems = pasteItems.value.filter((item) => item.content.trim().length > 0);
-    if (validItems.length === 0) {
+    if (!hasItems.value) {
         return null;
     }
 
-    const uploads = validItems.map((item) => mapToPasteContentUpload(item, props.targetHistoryId));
-    return buildPreparedUpload(uploads, buildCollectionConfig(props.targetHistoryId));
+    return buildPreparedUpload(uploads.value, buildCollectionConfig(props.targetHistoryId));
 }
 
 defineExpose<UploadMethodComponent>({ prepareUpload, reset });
@@ -474,7 +477,7 @@ defineExpose<UploadMethodComponent>({ prepareUpload, reset });
             <CollectionCreationConfig
                 v-if="props.allowCollections !== false"
                 ref="collectionConfigComponent"
-                :files="pasteItems"
+                :files="uploads"
                 @update:state="handleCollectionStateChange" />
 
             <div class="paste-list-actions mt-2">
