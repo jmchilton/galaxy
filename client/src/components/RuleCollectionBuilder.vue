@@ -1938,15 +1938,18 @@ export default {
                 const info = data[dataIndex][infoColumn];
                 res["info"] = info;
             }
+            const hashes = [];
             for (const [columnType, hashFunction] of Object.entries(HASH_FUNCTIONS)) {
                 if (mappingAsDict[columnType]) {
                     const hashColumn = mappingAsDict[columnType].columns[0];
-                    const hash = data[dataIndex][hashColumn];
-                    if (res.hashes === undefined) {
-                        res["hashes"] = [];
+                    const hash = data[dataIndex][hashColumn]?.trim();
+                    if (hash) {
+                        hashes.push({ hash_function: hashFunction, hash_value: hash });
                     }
-                    res["hashes"].push({ hash_function: hashFunction, hash_value: hash });
                 }
+            }
+            if (hashes.length > 0) {
+                res["hashes"] = hashes;
             }
 
             const tags = [];
