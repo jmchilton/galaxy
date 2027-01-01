@@ -6,7 +6,8 @@
                 :key="index"
                 :rule="rule"
                 :index="index"
-                :col-headers="columnData.colHeadersPerRule[index]" />
+                :col-headers="columnData.colHeadersPerRule[index]"
+                :status="columnData.ruleStatuses[index]" />
             <IdentifierDisplayPreview
                 v-for="(map, index) in mapping"
                 v-bind="map"
@@ -44,9 +45,7 @@ export default {
             return this.inputRules ? this.inputRules.rules : [];
         },
         columnData: function () {
-            const hotData = RuleDefs.applyRules([], [], [], this.rules);
-            const colHeadersPerRule = hotData.colHeadersPerRule;
-            return { colHeadersPerRule: colHeadersPerRule, columns: hotData.columns };
+            return RuleDefs.applyRules([], [], [], this.rules);
         },
         colHeaders: function () {
             const columns = this.columnData.columns;

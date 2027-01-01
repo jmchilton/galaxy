@@ -855,34 +855,25 @@ const colHeadersFor = function (data, columns) {
     }
 };
 
-const applyRules = function (data, sources, columns, rules, headersPerRule = []) {
-    const colHeadersPerRule = Array.from(headersPerRule);
-    let hasRuleError = false;
-    for (var ruleIndex in rules) {
-        colHeadersPerRule[ruleIndex] = colHeadersFor(data, columns);
-        const rule = rules[ruleIndex];
-        rule.error = null;
-        rule.warn = null;
-        if (hasRuleError) {
-            rule.warn = _l("Skipped due to previous errors.");
+const applyRules = function (data, sources, columns, rules) {
+    const colHeadersPerRule = [];
+    // What to show with each rule. The rules themselves are saved, so they don't get it.
+    const ruleStatuses = [];
+    for (const rule of rules) {
+        colHeadersPerRule.push(colHeadersFor(data, columns));
+        if (ruleStatuses.some(({ error }) => error)) {
+            ruleStatuses.push({ warn: _l("Skipped due to previous errors.") });
             continue;
         }
-        var ruleType = rule.type;
-        const ruleDef = RULES[ruleType];
-        const res = ruleDef.apply(rule, data, sources, columns);
-        if (res.error) {
-            hasRuleError = true;
-            rule.error = res.error;
-        } else {
-            if (res.warn) {
-                rule.warn = res.warn;
-            }
+        const res = RULES[rule.type].apply(rule, data, sources, columns);
+        ruleStatuses.push({ error: res.error, warn: res.warn });
+        if (!res.error) {
             data = res.data || data;
             sources = res.sources || sources;
             columns = res.columns || columns;
         }
     }
-    return { data, sources, columns, colHeadersPerRule };
+    return { data, sources, columns, colHeadersPerRule, ruleStatuses };
 };
 
 export default {
