@@ -66,4 +66,14 @@ describe("RuleCollectionBuilder checksums", () => {
 
         expect(dataset.hashes).toEqual([{ hash_function: hashFunction, hash_value: "abc" }]);
     });
+
+    it("sends no checksum for a blank cell", async () => {
+        const datasets = await requestedDatasets("hash_md5", ["abc", "", " "]);
+
+        expect(datasets.map(({ hashes }) => hashes)).toEqual([
+            [{ hash_function: "MD5", hash_value: "abc" }],
+            undefined,
+            undefined,
+        ]);
+    });
 });
