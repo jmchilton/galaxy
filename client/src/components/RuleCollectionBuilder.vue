@@ -23,7 +23,7 @@
             <b>Be sure to specify at least one column as a list identifier</b> - specify more to created nested list
             structures. Specify a column to serve as "collection name" to group datasets into multiple collections.
         </RuleModalHeader>
-        <b-alert v-if="validityErrorMessages.length != 0" class="alert-area" show variant="warning" dismissible>
+        <b-alert v-if="validityErrorMessages.length != 0" class="alert-area" show variant="warning">
             {{ validityErrorHeader }}
             <ul>
                 <li v-for="error in validityErrorMessages" :key="error">
