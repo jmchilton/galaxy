@@ -68,32 +68,31 @@ export const statePlaceholders: Record<string, string> = {
 };
 
 /** Only one job needs to be in one of these states for the graph step to be in that state */
-const SINGLE_INSTANCE_STATES = ["error", "running", "paused", "deleting"];
+const SINGLE_INSTANCE_STATES = ["error", "running", "paused"];
 /** All jobs need to be in one of these states for the graph step to be in that state */
 const ALL_INSTANCES_STATES = ["deleted", "skipped", "new", "queued"];
 
-/** Given the job states for a step, if the states fall into a single instance state
- * or all instances state, return the state of the step.
+/** Given the job states for a step, return the state of the step.
  * @param jobStates - The different states that the step's jobs are in
- * @returns The state for the graph step or `undefined` if the states don't match any
- *          single instance state or all instances state
+ * @returns The state for the graph step or `undefined` if the step has no jobs (yet), or
+ *          all of them finished without a failure and weren't all skipped
  * */
 export function getStepStateFromJobStates(jobStates: string[]): GraphStep["state"] | undefined {
     for (const state of SINGLE_INSTANCE_STATES) {
         if (jobStates.includes(state)) {
-            if (state === "deleting") {
-                return "deleted";
-            }
             return state as GraphStep["state"];
         }
     }
     for (const state of ALL_INSTANCES_STATES) {
-        if (jobStates.every((jobState) => jobState === state)) {
+        if (jobStates.length > 0 && jobStates.every((jobState) => jobState === state)) {
             return state as GraphStep["state"];
         }
     }
-    // Some jobs were deleted, and the others are done
-    if (jobStates.includes("deleted") && !jobStates.some((state) => NON_TERMINAL_STATES.includes(state))) {
+    // Some jobs still have to finish. One that is stopping early ("stop") is the only kind that has started.
+    if (jobStates.some((state) => NON_TERMINAL_STATES.includes(state))) {
+        return jobStates.includes("stop") ? "running" : "queued";
+    }
+    if (jobStates.includes("deleted") || jobStates.includes("deleting")) {
         return "deleted";
     }
     return undefined;
