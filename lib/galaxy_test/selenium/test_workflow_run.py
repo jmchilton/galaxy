@@ -482,7 +482,26 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
         contents = self.dataset_populator.get_history_dataset_content(history_id, hid=4)
         assert contents.splitlines() == ["sample1\ttreatment", "sample2\ttreatment"], contents
 
-    def _fill_sample_sheet_in_run_form(self):
+    @selenium_test
+    @managed_history
+    def test_collection_input_sample_sheet_dropped_when_download_fails(self):
+        history_id = self.current_history_id()
+        sample_sheet = self._fill_sample_sheet_in_run_form(sample2_status=404)
+        self.ag_grid_edit_cell(sample_sheet, "condition", 0, "control", clear=True)
+        sample_sheet.wizard_next_button.wait_for_and_click()
+
+        self._assert_importing_sample_sheet_selected(history_id)
+
+        error = sample_sheet.collection_failed_message.wait_for_text(wait_type=self.wait_types.JOB_COMPLETION)
+        assert "Failed to fetch collection element(s)" in error, error
+        sample_sheet.collection_created_message.assert_absent()
+        self.components.workflow_run.input._(label="input1").selected_value.wait_for_absent_or_hidden()
+        # What was typed into the sheet is still there, to try again.
+        assert sample_sheet.cell(row_index=0, column_identifier="condition").wait_for_text() == "control"
+        self.history_panel_wait_for_hid_state(1, "failed_populated_state")
+        self.screenshot("workflow_run_sample_sheet_download_failed")
+
+    def _fill_sample_sheet_in_run_form(self, sample2_status: int = 200):
         """Paste two slow URLs into the sample sheet form of a workflow input."""
         if self.test_http_server.is_remote:
             pytest.skip("needs the local test HTTP server to hold the fetch open")
@@ -506,11 +525,12 @@ steps:
         urls = [
             self.test_http_server.get_url(
                 remote_url=f"https://example.org/{identifier}.txt",
+                status=status,
                 body=f"{identifier} content\n",
                 content_type="text/plain",
                 sleep_ms=10000,
             )
-            for identifier in ("sample1", "sample2")
+            for identifier, status in (("sample1", 200), ("sample2", sample2_status))
         ]
         self.workflow_run_with_id(workflow_id)
         workflow_run = self.components.workflow_run

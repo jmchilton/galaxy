@@ -3,7 +3,7 @@ import { ERROR_STATES, type ShowFullJobResponse } from "@/api/jobs";
 import type { ServiceCredentialsContext } from "@/api/userCredentials";
 import type { FormInputNode } from "@/components/Form/composables/useFormState";
 import type { Tool, ToolPanelItem, ToolSection, ToolSectionLabel } from "@/stores/toolStore";
-import { errorMessageAsString } from "@/utils/simple-error";
+import { errorMessageAsString, rethrowSimple } from "@/utils/simple-error";
 
 export type HdcaUploadTarget = components["schemas"]["HdcaDataItemsTarget"];
 export type HdasUploadTarget = components["schemas"]["DataElementsTarget"];
@@ -103,9 +103,12 @@ export function nestedElement(identifier: string, elements: NestedElement["eleme
 }
 
 export async function fetchDatasetsToResponse(payload: FetchDataPayload) {
-    const { data } = await GalaxyApi().POST("/api/tools/fetch", {
+    const { data, error } = await GalaxyApi().POST("/api/tools/fetch", {
         body: payload,
     });
+    if (error) {
+        rethrowSimple(error);
+    }
     return data as FetchDataResponse;
 }
 
@@ -151,9 +154,17 @@ export async function fetchDatasets(
 // Once the route is properly modeled, we can replace this minimal placeholder interface.
 export interface FetchDataResponse {
     jobs: { id: string }[];
-    outputs?: unknown;
+    outputs?: FetchedItem[];
     /** Created dataset collection instances (e.g. from direct HDCA creation). Not nested under `outputs`. */
-    output_collections?: unknown;
+    output_collections?: FetchedItem[];
+}
+
+/** A history item that Galaxy created for a fetch request before its job ran. */
+export interface FetchedItem {
+    id: string;
+    hid: number;
+    name: string;
+    history_content_type: "dataset" | "dataset_collection";
 }
 
 /**
