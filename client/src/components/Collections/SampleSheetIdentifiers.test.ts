@@ -94,4 +94,17 @@ describe("SampleSheetWizard identifiers", () => {
 
         expect(identifiers(wrapper)).toEqual(["a"]);
     });
+
+    it("names the pairs of custom filters", async () => {
+        const wrapper = await pasteIntoSheet("sample_sheet:paired", [[`${BASE}/a_fwd.fq`], [`${BASE}/a_rev.fq`]]);
+        const filters = wrapper.findAll("[data-description='auto pairing'] input");
+        await filters.at(0).setValue("_fwd");
+        await filters.at(1).setValue("_rev");
+        await clickNext(wrapper); // past the step that shows the pairs
+
+        expect(identifiers(wrapper)).toEqual(["a"]);
+
+        await wrapper.find(".go-back-btn").trigger("click");
+        expect(wrapper.find("[data-description='auto pairing']").exists()).toBe(true);
+    });
 });
