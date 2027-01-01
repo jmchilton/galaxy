@@ -158,6 +158,10 @@ object_store_details:
     usage_percent: '.quota-percent-text'
     usage_progress: '.quota-usage-bar .progress'
 
+toast:
+  selectors:
+    message: '.b-toast .toast-body'
+
 dataset_view:
   selectors:
     _: .dataset-view
@@ -782,6 +786,7 @@ workflow_run:
         _: '.sample-sheet-collection-creator'
         data_import_source_from: '[data-import-source-from="${source}"]'
         paste_table_textarea: '.paste-data textarea'
+        workbook_upload_input: '.generate-workbook input[type="file"]'
         wizard_next_button: '.wizard-actions .go-next-btn'
         grid_cell: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"]'
         grid_cell_input: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"] input'
