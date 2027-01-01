@@ -23,6 +23,7 @@ import type { ExtendedCollectionType } from "@/components/Form/Elements/FormData
 import { useFetchJobMonitor } from "@/composables/fetch";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
+import { isUrl } from "@/utils/url";
 
 import { attemptCreate, type CollectionCreatorComponent } from "./common/useCollectionCreator";
 import { useAutoPairing } from "./usePairing";
@@ -265,8 +266,9 @@ const pastedDataLooksPrePaired = computed(() => {
             return false;
         }
         for (const row of pastedData) {
-            if (row.length !== 2) {
-                return false; // we expect exactly two columns for each paired data.
+            const hasIdentifier = row.length > 2 && !isUrl(row[2]!);
+            if (row.length !== 2 && !hasIdentifier) {
+                return false; // we expect two columns for each paired data, and maybe its identifier and metadata.
             }
         }
         return true;
