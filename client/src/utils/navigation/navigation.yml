@@ -1589,6 +1589,7 @@ beta_upload:
     collection_section: '[data-test-id="collection-toggle"] label'
     collection_name_input: '#collection-name-input'
     collection_type_select: '#collection-type-select'
+    numbered_list_file: '[data-test-id="numbered-list-file"][data-name="${name}"]'
     composite_type_selector: '#composite-type-selector'
     composite_type_enabled_dropdown: '#composite-type-selector .single-item-selector:not(.multiselect--disabled) .multiselect__select'
     composite_type_dropdown: '#composite-type-selector .single-item-selector .multiselect__select'

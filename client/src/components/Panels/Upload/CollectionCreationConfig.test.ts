@@ -3,14 +3,17 @@ import { mount, type Wrapper } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import type Vue from "vue";
 
+import type { UploadMethod } from "@/components/Panels/Upload/types";
 import type { CollectionCreationState } from "@/composables/upload/collectionTypes";
 
 import CollectionCreationConfig from "./CollectionCreationConfig.vue";
 
-async function mountActive(names: string[], collectionType = "list") {
+const numberedFile = '[data-test-id="numbered-list-file"]';
+
+async function mountActive(names: string[], collectionType = "list", uploadMode: UploadMethod = "local-file") {
     const wrapper = mount(CollectionCreationConfig as object, {
         localVue: getLocalVue(),
-        propsData: { files: names.map((name) => ({ name })) },
+        propsData: { files: names.map((name) => ({ name, uploadMode })) },
     });
     await wrapper.find('[data-test-id="collection-toggle"] input').setChecked(true);
     await wrapper.find("#collection-name-input").setValue("My collection");
@@ -42,5 +45,22 @@ describe("CollectionCreationConfig", () => {
             "Forward a_1.fq +Reverse a_2.fq",
             "Forward b_1.fq +Reverse b_2.fq",
         ]);
+    });
+
+    it("shows the numbers that files with the same name get, but only in a list", async () => {
+        const wrapper = await mountActive(["quant.sf", "quant.sf", "other.sf"]);
+        expect(textsOf(wrapper, numberedFile)).toEqual(["quant.sf quant_1.sf"]);
+
+        await wrapper.find("#collection-type-select").setValue("list:paired");
+        expect(textsOf(wrapper, numberedFile)).toEqual([]);
+    });
+
+    it("compares the names as the upload cleans them up, and those of library datasets as they are", async () => {
+        const names = ["s1/quant.sf", "s2/quant.sf"];
+        const uploaded = await mountActive(names);
+        expect(textsOf(uploaded, numberedFile)).toEqual(["s2/quant.sf quant_1.sf"]);
+
+        const copied = await mountActive(names, "list", "data-library");
+        expect(textsOf(copied, numberedFile)).toEqual([]);
     });
 });

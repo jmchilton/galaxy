@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { faExclamationTriangle, faInfoCircle, faQuestionCircle } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRight, faExclamationTriangle, faInfoCircle, faQuestionCircle } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { BFormCheckbox, BFormInput, BFormSelect } from "bootstrap-vue";
 import { computed, ref, watch } from "vue";
@@ -9,14 +9,11 @@ import type {
     CollectionTypeOption,
     SupportedCollectionType,
 } from "@/composables/upload/collectionTypes";
-
-interface FileItem {
-    name: string;
-}
+import { getListNames, type NamedUpload } from "@/utils/upload";
 
 interface CollectionCreationConfigProps {
-    /** Array of file items for validation and pairing preview */
-    files: FileItem[];
+    /** The items that will be uploaded, for validation and the previews */
+    files: NamedUpload[];
 }
 
 const props = defineProps<CollectionCreationConfigProps>();
@@ -78,6 +75,21 @@ const filePairs = computed(() => {
         }
     }
     return pairs;
+});
+
+// Preview of the names that change in a list
+const numberedFiles = computed(() => {
+    if (collectionType.value !== "list") {
+        return [];
+    }
+    return getListNames(props.files)
+        .map(({ name: listName, isNumbered }, index) => ({
+            index,
+            name: props.files[index]!.name,
+            listName,
+            isNumbered,
+        }))
+        .filter(({ isNumbered }) => isNumbered);
 });
 
 // Emit state updates when collection configuration changes
@@ -163,13 +175,16 @@ defineExpose({ reset });
             </div>
 
             <!-- Pairing Preview for list:paired -->
-            <div v-if="collectionType === 'list:paired' && filePairs.length > 0" class="pairing-preview mt-2">
+            <div v-if="collectionType === 'list:paired' && filePairs.length > 0" class="collection-preview mt-2">
                 <div class="small text-muted mb-1">
                     <strong>Pairing Preview:</strong>
                     Files will be paired consecutively
                 </div>
-                <div class="pairs-list">
-                    <div v-for="pair in filePairs" :key="pair.index" class="pair-item small d-flex align-items-center">
+                <div class="preview-list">
+                    <div
+                        v-for="pair in filePairs"
+                        :key="pair.index"
+                        class="preview-item small d-flex align-items-center">
                         <span class="pair-number">{{ pair.index + 1 }}.</span>
                         <span v-if="pair.forward && pair.reverse" class="pair-files">
                             <span class="badge badge-primary mr-1">Forward</span>
@@ -182,6 +197,26 @@ defineExpose({ reset });
                     <div v-if="files.length % 2 !== 0" class="text-warning small mt-1">
                         <FontAwesomeIcon :icon="faExclamationTriangle" />
                         Last file will be skipped (odd number of files)
+                    </div>
+                </div>
+            </div>
+
+            <!-- Preview of changed names for list -->
+            <div v-if="numberedFiles.length > 0" class="collection-preview mt-2">
+                <div class="small text-muted mb-1">
+                    <strong>Some files have the same name.</strong>
+                    They get a number in the list:
+                </div>
+                <div class="preview-list">
+                    <div
+                        v-for="file in numberedFiles"
+                        :key="file.index"
+                        class="preview-item small"
+                        data-test-id="numbered-list-file"
+                        :data-name="file.listName">
+                        {{ file.name }}
+                        <FontAwesomeIcon :icon="faArrowRight" class="mx-1" />
+                        {{ file.listName }}
                     </div>
                 </div>
             </div>
@@ -209,18 +244,19 @@ defineExpose({ reset });
         border-top: 1px solid $border-color;
     }
 
-    .pairing-preview {
+    .collection-preview {
         background-color: $white;
         border: 1px solid $border-color;
         border-radius: $border-radius-base;
         padding: 0.5rem;
 
-        .pairs-list {
+        .preview-list {
             max-height: 200px;
             overflow-y: auto;
         }
 
-        .pair-item {
+        .preview-item {
+            word-break: break-word;
             padding: 0.25rem 0;
             border-bottom: 1px solid lighten($border-color, 5%);
 

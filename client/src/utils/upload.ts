@@ -48,7 +48,7 @@ import {
 } from "@/api/tools";
 import type { PreparedUpload } from "@/components/Panels/Upload/types";
 import type { UploadRowModel } from "@/components/Upload/model";
-import { getPairNames } from "@/composables/upload/collectionElements";
+import { addNumberToFileName, getPairNames, numberRepeatedNames } from "@/composables/upload/collectionElements";
 import type { SupportedCollectionType, UploadCollectionConfig } from "@/composables/upload/collectionTypes";
 import type { NewUploadItem } from "@/composables/upload/uploadItemTypes";
 import { uploadApiOptionDefaults } from "@/composables/upload/uploadOptionModel";
@@ -125,6 +125,8 @@ interface UploadItemCommon {
     hashes?: FetchDatasetHash[];
     /** Whether to auto-decompress the upload */
     auto_decompress: boolean;
+    /** Whether to send the name as it is, instead of cleaning it up */
+    keep_name?: boolean;
 }
 
 /** Upload item from a local file */
@@ -542,7 +544,7 @@ function buildDataElement(item: ApiUploadItem): ApiDataElement {
     const base = {
         dbkey: item.dbkey,
         ext: item.ext,
-        name: normalizeFileName(item.name),
+        name: item.keep_name ? item.name : normalizeFileName(item.name),
         space_to_tab: item.space_to_tab,
         to_posix_lines: item.to_posix_lines,
         auto_decompress: item.auto_decompress ?? uploadItemDefaults.auto_decompress ?? true,
@@ -1031,7 +1033,7 @@ export async function uploadDatasets(items: ApiUploadItem[], config: UploadDatas
  * Determines if an upload item is compatible with the Fetch API (i.e., can be included in the payload).
  * Items with uploadMode "data-library" are not compatible because they are copied from the data library and require a different handling approach.
  */
-export function isFetchApiCompatible(item: NewUploadItem): boolean {
+export function isFetchApiCompatible(item: Pick<NewUploadItem, "uploadMode">): boolean {
     return item.uploadMode !== "data-library";
 }
 
@@ -1040,6 +1042,30 @@ export function isFetchApiCompatible(item: NewUploadItem): boolean {
  */
 export function buildPreparedUpload(items: NewUploadItem[], collectionConfig?: UploadCollectionConfig): PreparedUpload {
     return buildPreparedUploadWithOptions(items, collectionConfig);
+}
+
+/** The part of an upload item that decides its name in a list. */
+export type NamedUpload = Pick<NewUploadItem, "name" | "uploadMode">;
+
+/**
+ * Decides the names that items get in a list. Each name is different, and they have to be sent as they are.
+ * Library datasets are copied, so their names aren't cleaned up.
+ *
+ * @param items - The items in the order of the list
+ */
+export function getListNames(items: NamedUpload[]): { name: string; isNumbered: boolean }[] {
+    const names = items.map((item) =>
+        isFetchApiCompatible(item) ? normalizeFileName(item.name) || DEFAULT_FILE_NAME : item.name,
+    );
+    return numberRepeatedNames(names, addNumberToFileName).map((name, index) => ({
+        name,
+        isNumbered: name !== names[index],
+    }));
+}
+
+function withListNames(items: NewUploadItem[]): NewUploadItem[] {
+    const listNames = getListNames(items);
+    return items.map((item, index) => ({ ...item, name: listNames[index]!.name }));
 }
 
 interface PreparedUploadBuildOptions {
@@ -1052,10 +1078,14 @@ export function buildPreparedUploadWithOptions(
     collectionConfig?: UploadCollectionConfig,
     options?: PreparedUploadBuildOptions,
 ): PreparedUpload {
+    const isList = collectionConfig?.type === "list";
+    const uploadItems = isList ? withListNames(items) : items;
     return {
-        apiItems: options?.apiItems ?? items.filter(isFetchApiCompatible).map((item) => toApiUploadItem(item)),
+        apiItems:
+            options?.apiItems ??
+            uploadItems.filter(isFetchApiCompatible).map((item) => ({ ...toApiUploadItem(item), keep_name: isList })),
         collectionConfig,
-        uploadItems: items,
+        uploadItems,
         uploadOptions: options?.uploadOptions,
     };
 }
