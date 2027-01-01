@@ -57,8 +57,34 @@ class TestActivityBar(SeleniumTestCase):
         self.components.visualization.show_all_button.wait_for_visible()
         self.screenshot("activity_bar_visualizations_panel")
 
+    @selenium_test
+    def test_search_more_panel(self):
+        self._home_and_wait_for_user_bar()
+        more_panel = self.components.activity_bar.more_panel
+        self.activity_bar_open_more()
+        all_ids = self.activity_bar_more_listed_ids()
+        assert "libraries" in all_ids and "rules" in all_ids
+
+        more_panel.search.wait_for_and_send_keys("Librar")
+        self._wait_for_listed_ids(["libraries"], "the title match")
+        self.screenshot("activity_bar_more_search_match")
+        more_panel.clear_search.wait_for_and_click()
+        self._wait_for_listed_ids(all_ids, "every activity once the search is cleared")
+
+        # "advanced import" is in the description of Rule-based Data Import, not its title
+        more_panel.search.wait_for_and_send_keys("advanced import")
+        self._wait_for_listed_ids(["rules"], "the description match")
+
+        more_panel.search.wait_for_and_send_keys(" zzz")
+        more_panel.no_matches.wait_for_visible()
+        assert self.activity_bar_more_listed_ids() == []
+        self.screenshot("activity_bar_more_no_matches")
+
     def _home_and_wait_for_user_bar(self):
         self.home()
         # The bar shows its defaults until the user's own bar loads.
         self.wait_for_logged_in()
         self.components.activity_bar.more.wait_for_visible()
+
+    def _wait_for_listed_ids(self, ids: list[str], description: str):
+        self._wait_on(lambda: self.activity_bar_more_listed_ids() == ids, f"the More panel to list {description}")
