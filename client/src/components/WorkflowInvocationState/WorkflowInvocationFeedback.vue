@@ -11,7 +11,7 @@ import { errorMessageAsString } from "@/utils/simple-error";
 
 import { isWorkflowInput } from "../Workflow/constants";
 import { failedSubworkflowStep } from "./failedSubworkflowStep";
-import { errorCount } from "./util";
+import { errorCount, isTerminal } from "./util";
 
 import EmailReportForm from "../Common/EmailReportForm.vue";
 import InvocationMessageView from "./InvocationMessage.vue";
@@ -52,6 +52,33 @@ watch(
     },
     { immediate: true },
 );
+
+// The user may resume or cancel paused jobs while the tab is open. The page around it then polls for new job states.
+watch(
+    () => props.stepsJobsSummary,
+    () => {
+        if (workflow.value) {
+            loadInvocationGraph(false);
+        }
+    },
+);
+
+/** The states of all jobs in the run, including those in subworkflows, as text to notice when they change */
+const jobStates = computed(() =>
+    JSON.stringify(invocationStore.getInvocationJobsSummaryById(props.invocation.id)?.states),
+);
+
+watch(jobStates, () => {
+    for (const { subworkflow_invocation_id } of props.invocation.steps) {
+        if (subworkflow_invocation_id) {
+            const summary = invocationStore.getInvocationJobsSummaryById(subworkflow_invocation_id);
+            // Subworkflows whose jobs are all done don't need another request
+            if (summary && !isTerminal(summary)) {
+                invocationStore.fetchInvocationJobsSummaryForId({ id: subworkflow_invocation_id });
+            }
+        }
+    }
+});
 
 const stepsWithErrors = computed(() => {
     if (steps.value) {
