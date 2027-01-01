@@ -177,7 +177,7 @@ not be downloaded. Once it is done, also check the datasets and collections that
 
 - a dataset that could not be imported has the `state` `error`, and the reason is in its `misc_info`
 - a collection with an element that could not be imported has the `populated_state` `failed`, and the reason
-  is in its `populated_state_message`, unless the request sets `allow_failed_collections`
+  is in its `populated_state_message`
 - an archive of separate datasets that could not be downloaded adds no datasets
 
 The response lists datasets in `outputs` and collections in `output_collections`, but only those that exist
