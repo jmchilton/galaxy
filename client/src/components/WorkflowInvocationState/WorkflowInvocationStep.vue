@@ -2,10 +2,11 @@
 import { faTimesCircle } from "@fortawesome/free-regular-svg-icons";
 import { faInfoCircle } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import { useIntervalFn } from "@vueuse/core";
 import { BAlert, BTab, BTabs } from "bootstrap-vue";
 import { countBy } from "lodash";
 import isEqual from "lodash.isequal";
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 import type { WorkflowInvocationElementView } from "@/api/invocations";
 import type { WorkflowStepTyped } from "@/api/workflows";
@@ -46,7 +47,6 @@ const emit = defineEmits<{
 const invocationStore = useInvocationStore();
 
 const localExpanded = ref(Boolean(props.expanded));
-const stepFetchInterval = ref<any>(undefined);
 
 const computedExpanded = computed({
     get() {
@@ -71,8 +71,11 @@ const invocationStep = computed(() =>
 
 const invocationStepId = computed(() => invocationStep.value?.id);
 
+/** Reading them from the store requests them, so only an opened step does. Workflows can have hundreds of steps. */
 const stepDetails = computed(() =>
-    invocationStepId.value ? invocationStore.getInvocationStepById(invocationStepId.value) : null,
+    computedExpanded.value && invocationStepId.value
+        ? invocationStore.getInvocationStepById(invocationStepId.value)
+        : null,
 );
 
 const hasOutputDatasets = computed(() => stepDetails.value && Object.values(stepDetails.value.outputs).length > 0);
@@ -103,7 +106,7 @@ const paramInput = computed(() => {
 
 /** Whether the step has a terminal state or jobs.
  *
- * If null, step state is unknown (e.g. step details not loaded yet) and we
+ * If null, step state is unknown (e.g. step details not loaded yet, or step collapsed) and we
  * do not poll. If false, we poll until it becomes terminal (true).
  */
 const stepIsTerminal = computed<boolean | null>(() => {
@@ -116,36 +119,31 @@ const stepIsTerminal = computed<boolean | null>(() => {
     return isTerminal;
 });
 
-watch(
-    () => stepIsTerminal.value,
-    (newVal) => {
-        if (newVal === false) {
-            pollStepUntilTerminal();
-        }
-    },
-    { immediate: true },
-);
+/** Polls at once when it starts. Stops by itself when the step is removed from the page. */
+const { resume: startPolling, pause: stopPolling } = useIntervalFn(loadStepDetails, 3000, {
+    immediate: false,
+    immediateCallback: true,
+});
+
+watch(stepIsTerminal, (isTerminal) => (isTerminal === false ? startPolling() : stopPolling()), { immediate: true });
 
 // Jobs can still change after they are settled: the user may resume or cancel paused ones.
-// A collapsed step waits until it's opened, because this can happen to hundreds of steps at once.
+// That can also happen while the step is collapsed or loads its details.
 watch(
-    [() => props.graphStep?.jobs, computedExpanded],
-    ([jobStates, isExpanded]) => {
-        if (!isExpanded) {
-            return;
-        }
+    [() => props.graphStep?.jobs, () => Boolean(stepDetails.value)],
+    ([jobStates]) => {
         const isOutdated = jobStates && !isEqual(jobStates, countBy(stepDetails.value?.jobs, "state"));
-        if (isOutdated && stepIsTerminal.value && invocationStepId.value) {
-            invocationStore.fetchInvocationStepById({ id: invocationStepId.value });
+        if (isOutdated && stepIsTerminal.value) {
+            loadStepDetails();
         }
     },
     { immediate: true },
 );
 
-async function pollStepUntilTerminal() {
-    if (!stepIsTerminal.value && invocationStepId.value) {
-        await invocationStore.fetchInvocationStepById({ id: invocationStepId.value });
-        stepFetchInterval.value = setTimeout(pollStepUntilTerminal, 3000);
+/** Asking again while a request is under way doesn't send another */
+function loadStepDetails() {
+    if (invocationStepId.value) {
+        invocationStore.fetchInvocationStepById({ id: invocationStepId.value });
     }
 }
 
@@ -167,12 +165,6 @@ const jobsTabTitle = computed(() => {
 function toggleStep() {
     computedExpanded.value = !computedExpanded.value;
 }
-
-onUnmounted(() => {
-    if (stepFetchInterval.value) {
-        clearTimeout(stepFetchInterval.value);
-    }
-});
 </script>
 
 <template>

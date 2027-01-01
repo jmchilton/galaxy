@@ -18,22 +18,27 @@ const { server, http } = useServerMock();
 /** The server's states of the step's jobs */
 let jobStates: string[];
 let requests: number;
+/** Holds back the server's answers until it's resolved, if set */
+let delayedAnswer: Promise<void> | undefined;
 
-describe("WorkflowInvocationStep for a mapped step whose jobs are settled", () => {
+describe("WorkflowInvocationStep loading its jobs", () => {
     beforeEach(() => {
         setActivePinia(createPinia());
         requests = 0;
+        delayedAnswer = undefined;
         server.use(
             // Untyped, because the response only has the fields that the component needs
-            http.untyped.get(`/api/invocations/steps/${STEP_ID}`, () => {
+            http.untyped.get(`/api/invocations/steps/${STEP_ID}`, async () => {
                 requests++;
-                return HttpResponse.json({
+                const details = {
                     id: STEP_ID,
                     state: "scheduled",
                     jobs: jobStates.map((state, index) => ({ id: `job-${index}`, state })),
                     outputs: {},
                     output_collections: {},
-                });
+                };
+                await delayedAnswer;
+                return HttpResponse.json(details);
             }),
         );
     });
@@ -63,13 +68,18 @@ describe("WorkflowInvocationStep for a mapped step whose jobs are settled", () =
         expect(requests).toBe(2);
     });
 
-    it("loads jobs that changed while it was collapsed once it's opened", async () => {
+    it("only loads its jobs while it's open", async () => {
         jobStates = ["ok", "paused"];
         const wrapper = mountStep({ ok: 1, paused: 1 }, false);
-        await vi.waitFor(() => expect(useInvocationStore().getInvocationStepById(STEP_ID)).toBeTruthy());
+        await flushPromises();
+        expect(requests).toBe(0);
+
+        await wrapper.setProps({ expanded: true });
+        await vi.waitFor(() => expect(shownJobStates(wrapper)).toEqual(["ok", "paused"]));
+        expect(requests).toBe(1);
 
         jobStates = ["ok", "deleted"];
-        await wrapper.setProps({ graphStep: { jobs: { ok: 1, deleted: 1 } } });
+        await wrapper.setProps({ expanded: false, graphStep: { jobs: { ok: 1, deleted: 1 } } });
         await flushPromises();
         expect(requests).toBe(1);
 
@@ -78,8 +88,57 @@ describe("WorkflowInvocationStep for a mapped step whose jobs are settled", () =
         expect(requests).toBe(2);
     });
 
+    it("loads its jobs again if they changed while they were loading", async () => {
+        let answer = () => {};
+        delayedAnswer = new Promise((resolve) => (answer = resolve));
+        jobStates = ["ok", "paused"];
+        const wrapper = mountStep({ ok: 1, paused: 1 });
+        await vi.waitFor(() => expect(requests).toBe(1));
+
+        jobStates = ["ok", "deleted"];
+        await wrapper.setProps({ graphStep: { jobs: { ok: 1, deleted: 1 } } });
+        answer();
+        await vi.waitFor(() => expect(shownJobStates(wrapper)).toEqual(["ok", "deleted"]));
+        expect(requests).toBe(2);
+    });
+
+    it("stops loading a running job when it's closed, and goes on when it's opened again", async () => {
+        useFakeTimers();
+        jobStates = ["running"];
+        const wrapper = mountStep({ running: 1 });
+        await vi.waitFor(() => expect(shownJobStates(wrapper)).toEqual(["running"]));
+        const requestsUntilShown = requests;
+        await passPollIntervals(2);
+        expect(requests).toBeGreaterThan(requestsUntilShown);
+
+        await wrapper.setProps({ expanded: false });
+        await passPollIntervals(1);
+        const requestsUntilClosed = requests;
+        await passPollIntervals(3);
+        expect(requests).toBe(requestsUntilClosed);
+
+        jobStates = ["ok"];
+        await wrapper.setProps({ expanded: true });
+        await vi.waitFor(() => expect(shownJobStates(wrapper)).toEqual(["ok"]));
+    });
+
+    it("stops loading a running job when it's removed from the page", async () => {
+        useFakeTimers();
+        jobStates = ["running"];
+        const wrapper = mountStep({ running: 1 });
+        await vi.waitFor(() => expect(shownJobStates(wrapper)).toEqual(["running"]));
+
+        // The next request is answered after the step is gone
+        vi.advanceTimersByTime(POLL_INTERVAL);
+        wrapper.destroy();
+        await passPollIntervals(1);
+        const requestsUntilRemoved = requests;
+        await passPollIntervals(3);
+        expect(requests).toBe(requestsUntilRemoved);
+    });
+
     it("keeps loading jobs that are being deleted until they are", async () => {
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        useFakeTimers();
         jobStates = ["ok", "deleting"];
         const wrapper = mountStep({ ok: 1, deleting: 1 });
         await vi.waitFor(() => expect(shownJobStates(wrapper)).toEqual(["ok", "deleting"]));
@@ -95,7 +154,7 @@ describe("WorkflowInvocationStep for a mapped step whose jobs are settled", () =
     });
 
     it("doesn't keep loading jobs that were skipped", async () => {
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        useFakeTimers();
         jobStates = ["ok", "skipped"];
         const wrapper = mountStep({ ok: 1, skipped: 1 });
         await vi.waitFor(() => expect(shownJobStates(wrapper)).toEqual(["ok", "skipped"]));
@@ -104,6 +163,19 @@ describe("WorkflowInvocationStep for a mapped step whose jobs are settled", () =
         expect(requests).toBe(1);
     });
 });
+
+/** Leaves the timers alone that the mocked server needs */
+function useFakeTimers() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+}
+
+/** With fake timers, lets the step poll as often as it would, and waits for each answer */
+async function passPollIntervals(count: number) {
+    for (let i = 0; i < count; i++) {
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL);
+        await vi.waitFor(() => expect(useInvocationStore().isLoadingInvocationStep(STEP_ID)).toBe(false));
+    }
+}
 
 function mountStep(jobs: Record<string, number>, expanded = true) {
     return shallowMount(WorkflowInvocationStep as object, {

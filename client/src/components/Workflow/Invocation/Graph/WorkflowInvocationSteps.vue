@@ -81,11 +81,8 @@ watch(
             </div>
         </div>
         <div v-for="step in workflow.steps" :key="step.id">
-            <!-- TODO: This may or may not be needed (factor being how performant the step API calls are; seem pretty quick):
-                We potentially need to consider the fact that in this Steps view, we are constantly fetching all steps
-                until they are terminal, as opposed to the graph (Overview) view where we only fetch the singular step
-                that is visible. The advantage of this is that we can show reactive step status in the steps list without needing to
-                click into each step. If we only fetch expanded steps, the steps wouldn't update their status until clicked on.
+            <!-- Collapsed steps don't fetch their details: their status comes from `graphSteps`, which follows
+                the invocation and the job states that the page polls.
             -->
             <WorkflowInvocationStep
                 v-if="!isWorkflowInput(step.type) || (isWorkflowInput(step.type) && expandInvocationInputs)"
