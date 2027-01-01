@@ -1,5 +1,3 @@
-import base64
-
 from galaxy.schema.fetch_data import (
     CreateDataLandingPayload,
     DataLandingRequestState,
@@ -11,27 +9,12 @@ from .framework import (
 )
 
 
-def _base64_url(content: str) -> str:
-    return f"base64://{base64.b64encode(content.encode()).decode()}"
+def _url_item(name: str, url: str) -> dict:
+    return {"src": "url", "url": url, "name": name, "ext": "txt", "deferred": False}
 
 
-def _request_state(content: str, name: str) -> DataLandingRequestState:
-    return DataLandingRequestState(
-        targets=[
-            {
-                "destination": {"type": "hdas"},
-                "items": [
-                    {
-                        "src": "url",
-                        "url": _base64_url(content),
-                        "name": name,
-                        "ext": "txt",
-                        "deferred": False,
-                    }
-                ],
-            }
-        ],
-    )
+def _request_state(*items: dict) -> DataLandingRequestState:
+    return DataLandingRequestState(targets=[{"destination": {"type": "hdas"}, "items": list(items)}])
 
 
 class TestDataLanding(SeleniumTestCase):
@@ -40,12 +23,14 @@ class TestDataLanding(SeleniumTestCase):
     @selenium_test
     @managed_history
     def test_edited_fetch_grid_cells_reach_request(self):
-        landing = self.dataset_populator.create_data_landing(
-            CreateDataLandingPayload(request_state=_request_state("original content\n", "original.txt"), public=True)
+        self._go_to_data_landing(
+            _url_item("original.txt", self.dataset_populator.base64_url_for_string("original content\n"))
         )
-        self.go_to_tool_landing(str(landing.uuid))
         data_landing = self.components.data_landing
-        for column, text in [("name", "edited.txt"), ("url", _base64_url("edited content\n"))]:
+        for column, text in [
+            ("name", "edited.txt"),
+            ("url", self.dataset_populator.base64_url_for_string("edited content\n")),
+        ]:
             self.ag_grid_edit_cell(data_landing, column, 2, text, clear=True)
         self.screenshot("data_landing_fetch_grid_edited")
         self._import_and_assert_dataset("edited.txt", "edited content\n")
@@ -55,13 +40,20 @@ class TestDataLanding(SeleniumTestCase):
     def test_private_landing_claimed_with_client_secret(self):
         landing = self.dataset_populator.create_data_landing(
             CreateDataLandingPayload(
-                request_state=_request_state("private content\n", "private.txt"),
+                request_state=_request_state(
+                    _url_item("private.txt", self.dataset_populator.base64_url_for_string("private content\n"))
+                ),
                 public=False,
                 client_secret="foobar",
             )
         )
         self.go_to_tool_landing(str(landing.uuid), public="false", client_secret="foobar")
         self._import_and_assert_dataset("private.txt", "private content\n")
+
+    def _go_to_data_landing(self, *items: dict):
+        payload = CreateDataLandingPayload(request_state=_request_state(*items), public=True)
+        landing = self.dataset_populator.create_data_landing(payload)
+        self.go_to_tool_landing(str(landing.uuid))
 
     def _import_and_assert_dataset(self, name: str, content: str):
         data_landing = self.components.data_landing

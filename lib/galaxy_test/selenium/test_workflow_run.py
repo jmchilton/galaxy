@@ -312,10 +312,10 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
         workflow_run = self.components.workflow_run
         sample_sheet = workflow_run.input.sample_sheet
 
-        sample_sheet.grid_cell_input(row_index=0, column_name="Condition").assert_absent()
-        condition_cell = sample_sheet.grid_cell(row_index=0, column_name="Condition")
+        sample_sheet.cell_input(row_index=0, column_identifier="Condition").assert_absent()
+        condition_cell = sample_sheet.cell(row_index=0, column_identifier="Condition")
         condition_cell.wait_for_and_double_click()
-        sample_sheet.grid_cell_input(row_index=0, column_name="Condition").wait_for_visible()
+        sample_sheet.cell_input(row_index=0, column_identifier="Condition").wait_for_visible()
         keys: list[str] = []
 
         def tab_if_element_identifier_mutable():
@@ -408,7 +408,7 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
         }
 
         for row_index, control in controls.items():
-            sample_sheet.grid_cell(row_index=row_index, column_name="Control").wait_for_and_double_click()
+            sample_sheet.cell(row_index=row_index, column_identifier="Control").wait_for_and_double_click()
             sample_sheet.select_picker.wait_for_and_click()
             sample_sheet.select_item(item=control).wait_for_and_click()
 
@@ -469,9 +469,23 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
     @selenium_test
     @managed_history
     def test_collection_input_sample_sheet_selected_while_importing(self):
+        history_id = self.current_history_id()
+        sample_sheet = self._fill_sample_sheet_in_run_form()
+        sample_sheet.wizard_next_button.wait_for_and_click()
+
+        collection = self._assert_importing_sample_sheet_selected(history_id)
+        self.screenshot("workflow_run_sample_sheet_selected_while_importing")
+        assert collection["populated_state"] == "new"
+        self.workflow_run_submit()
+
+        self.history_panel_wait_for_hid_ok(4)
+        contents = self.dataset_populator.get_history_dataset_content(history_id, hid=4)
+        assert contents.splitlines() == ["sample1\ttreatment", "sample2\ttreatment"], contents
+
+    def _fill_sample_sheet_in_run_form(self):
+        """Paste two slow URLs into the sample sheet form of a workflow input."""
         if self.test_http_server.is_remote:
             pytest.skip("needs the local test HTTP server to hold the fetch open")
-        history_id = self.current_history_id()
         workflow_id = self.workflow_populator.upload_yaml_workflow("""
 class: GalaxyWorkflow
 inputs:
@@ -500,27 +514,23 @@ steps:
         ]
         self.workflow_run_with_id(workflow_id)
         workflow_run = self.components.workflow_run
-        input = workflow_run.input._(label="input1")
-        input.upload.wait_for_and_click()
+        workflow_run.input._(label="input1").upload.wait_for_and_click()
         sample_sheet = workflow_run.input.sample_sheet
         sample_sheet._.wait_for_present()
         sample_sheet.data_import_source_from(source="pasted_table").wait_for_and_click()
         sample_sheet.wizard_next_button.wait_for_and_click()
         sample_sheet.paste_table_textarea.wait_for_and_send_keys("\n".join(urls))
         sample_sheet.wizard_next_button.wait_for_and_click()
-        self.sleep_for(self.wait_types.UX_RENDER)
-        sample_sheet.wizard_next_button.wait_for_and_click()
+        sample_sheet.cell(row_index=1, column_identifier="condition").wait_for_visible()
+        return sample_sheet
 
-        sample_sheet.collection_importing_message.wait_for_present()
-        self.screenshot("workflow_run_sample_sheet_selected_while_importing")
-        collection = self.dataset_populator.get_history_collection_details(history_id, hid=1)
-        assert collection["populated_state"] == "new"
-        assert input.selected_value.wait_for_visible().text.endswith(collection["name"])
-        self.workflow_run_submit()
-
-        self.history_panel_wait_for_hid_ok(4)
-        contents = self.dataset_populator.get_history_dataset_content(history_id, hid=4)
-        assert contents.splitlines() == ["sample1\ttreatment", "sample2\ttreatment"], contents
+    def _assert_importing_sample_sheet_selected(self, history_id: str):
+        workflow_run = self.components.workflow_run
+        workflow_run.input.sample_sheet.collection_importing_message.wait_for_present()
+        collection = self.dataset_populator.get_history_collection_details(history_id, hid=1, wait=False)
+        selected = workflow_run.input._(label="input1").selected_value.wait_for_text()
+        assert selected.endswith(collection["name"]), selected
+        return collection
 
     def _expect_chipseq_table(self, history_id: str, hid: int):
         self.history_panel_wait_for_hid_ok(hid)
