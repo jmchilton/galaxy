@@ -91,32 +91,16 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
     assert destination, "No destination defined."
 
     def expand_elements_from(target_or_item):
-        items = None
-        if elements_from := target_or_item.get("elements_from", None):
-            if elements_from == "archive":
-                decompressed_directory = _decompress_target(upload_config, target_or_item)
-                items = _directory_to_items(decompressed_directory)
-            elif elements_from == "bagit":
-                _, elements_from_path, _ = _has_src_to_path(upload_config, target_or_item, is_dataset=False)
-                items = _bagit_to_items(elements_from_path)
-            elif elements_from == "bagit_archive":
-                decompressed_directory = _decompress_target(upload_config, target_or_item)
-                items = _bagit_to_items(decompressed_directory)
-            elif elements_from == "directory":
-                _, elements_from_path, _ = _has_src_to_path(upload_config, target_or_item, is_dataset=False)
-                items = _directory_to_items(elements_from_path)
-            else:
-                raise Exception(f"Unknown elements from type encountered [{elements_from}]")
-
-        if items:
-            del target_or_item["elements_from"]
-            target_or_item["elements"] = items
+        if target_or_item.get("elements_from"):
+            if items := _expand_elements_from(upload_config, target_or_item):
+                del target_or_item["elements_from"]
+                target_or_item["elements"] = items
 
     expansion_error = None
     try:
         _for_each_src(expand_elements_from, target)
     except Exception as e:
-        expansion_error = f"Error expanding elements/items for upload destination. {str(e)}"
+        expansion_error = str(e)
 
     if expansion_error is None:
         items = target.get("elements", None)
@@ -451,6 +435,25 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
         fetched_target["elements"] = []
         fetched_target["error_message"] = expansion_error
     return fetched_target
+
+
+EXPANSION_ERROR = "Error expanding elements/items for upload destination."
+
+
+def _expand_elements_from(upload_config: "UploadConfig", item: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the items in the archive or directory that ``item`` points at."""
+    elements_from = item["elements_from"]
+    try:
+        if elements_from == "archive":
+            return _directory_to_items(_decompress_target(upload_config, item))
+        elif elements_from == "bagit_archive":
+            return _bagit_to_items(_decompress_target(upload_config, item))
+        elif elements_from in ("bagit", "directory"):
+            _, path, _ = _has_src_to_path(upload_config, item, is_dataset=False)
+            return _bagit_to_items(path) if elements_from == "bagit" else _directory_to_items(path)
+        raise Exception(f"Unknown elements from type encountered [{elements_from}]")
+    except Exception as e:
+        raise Exception(f"{EXPANSION_ERROR} {e}") from e
 
 
 def _bagit_to_items(directory):
