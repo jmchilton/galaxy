@@ -118,11 +118,11 @@ export type GalaxyApiResult<T> = { data: T; error: undefined } | { data: undefin
 export const MAX_RETRIES = 3;
 export const RETRY_BACKOFF_BASE_MS = 2000;
 export const RETRY_BACKOFF_CAP_MS = 30_000;
-const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
+/** Whether the same request may succeed later: after a timeout, too many requests, or a failure of a server or proxy. */
 export function isRetryableApiError(error: Error): boolean {
     if (error instanceof ApiError && error.status !== undefined) {
-        return RETRYABLE_STATUSES.has(error.status);
+        return error.status === 408 || error.status === 429 || error.status >= 500;
     }
     return false;
 }
