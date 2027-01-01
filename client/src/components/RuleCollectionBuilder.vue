@@ -640,7 +640,7 @@ import Vue from "vue";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { normalizeRows } from "./RuleBuilder/emptyCells";
+import { describeEmptyCells, normalizeRows } from "./RuleBuilder/emptyCells";
 
 import GButton from "./BaseComponents/GButton.vue";
 import TooltipOnHover from "components/TooltipOnHover.vue";
@@ -1165,6 +1165,16 @@ export default {
             const mappedColumns = this.mapping.flatMap(({ columns }) => columns);
             return !mappedColumns.some((column) => column >= this.colHeaders.length);
         },
+        requiredColumns() {
+            return this.identifierColumns().map((column) => ({ column, content: "identifier" }));
+        },
+        emptyCellMessages() {
+            return describeEmptyCells(this.hotData.data, this.requiredColumns, {
+                colHeaders: this.colHeaders,
+                hasPairs: this.collectionType.includes("paired"),
+                describeRow: this.describeRow,
+            });
+        },
         validIdentifierColumns() {
             let valid = true;
             const identifierColumns = this.identifierColumns();
@@ -1186,6 +1196,9 @@ export default {
                 messages.push("There is an error with one of your rules.");
             } else if (!this.mappedColumnsExist) {
                 messages.push("You have undefined columns in your rules.");
+            } else if (this.elementsType != "collection_contents") {
+                // Apply Rules has always accepted empty identifiers, and its table is only a preview.
+                messages.push(...this.emptyCellMessages);
             }
             if (!this.validOnlyOnePath) {
                 messages.push("Only specify either an FTP Path or a URL.");
@@ -1302,10 +1315,8 @@ export default {
                 });
         }
         // is this comparable to watch immediate in newer Vue code?, I just need that event to
-        // to flair if it is initially okay also.
-        if (this.validInput) {
-            this.$emit("validInput", true);
-        }
+        // to flair initially also. A wizard may still have the state of an earlier builder.
+        this.$emit("validInput", this.validInput);
     },
     mounted() {
         // something bizarre is up with the rendering of hands-on-table, needs a click to render.
@@ -1604,6 +1615,11 @@ export default {
                 identifierColumns.push(this.mappingAsDict.paired_or_unpaired_identifier.columns[0]);
             }
             return identifierColumns;
+        },
+        describeRow(rowIndex) {
+            const { data, sources } = this.hotData;
+            const [linkMapping] = this.linkMappings;
+            return linkMapping ? data[rowIndex][linkMapping.columns[0]] : sources[rowIndex]?.name;
         },
         buildRequestElements(createDatasetDescription, createSubcollectionDescription, subElementProp) {
             const data = this.hotData.data;

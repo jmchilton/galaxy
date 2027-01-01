@@ -18,6 +18,12 @@ const LIST_MAPPING = [
     { type: "list_identifiers", columns: [1] },
 ];
 
+const NESTED_PAIRS_MAPPING = [
+    { type: "url", columns: [0] },
+    { type: "list_identifiers", columns: [1, 2] },
+    { type: "paired_identifier", columns: [3] },
+];
+
 function link(name) {
     return `https://example.org/${name}.txt`;
 }
@@ -55,6 +61,41 @@ describe("RuleCollectionBuilder validation", () => {
         );
     });
 
+    it("names the rows without an identifier and doesn't import them", async () => {
+        const wrapper = await mountBuilder({
+            initialElements: [
+                [link("s1"), "treated", "s1", "1"],
+                [link("s2"), "", "s2", "1"],
+                [link("s3"), "control", "  ", "1"],
+                [link("s4"), "control", "s4"],
+            ],
+            initialMapping: NESTED_PAIRS_MAPPING,
+        });
+
+        expect(messages(wrapper)).toEqual([
+            expect.stringContaining(`Column B has no identifier in row 2 (${link("s2")}).`),
+            expect.stringContaining(`Column C has no identifier in row 3 (${link("s3")}).`),
+            expect.stringContaining(`Column D has no identifier in row 4 (${link("s4")}).`),
+        ]);
+        expect(isCreateEnabled(wrapper)).toBe(false);
+    });
+
+    it("also names them if datasets were chosen but list identifiers are mapped", async () => {
+        const wrapper = await mountBuilder({
+            importType: "datasets",
+            initialElements: [[link("s1"), ""]],
+            initialMapping: LIST_MAPPING,
+        });
+
+        expect(messages(wrapper)).toEqual([expect.stringContaining("Column B has no identifiers.")]);
+    });
+
+    it("tells a wizard at once that it can't import", async () => {
+        const wrapper = await mountBuilder({ initialElements: [[link("s1"), ""]], initialMapping: LIST_MAPPING });
+
+        expect(wrapper.emitted("validInput")).toEqual([[false]]);
+    });
+
     it("filters out identifiers that are only spaces", async () => {
         const wrapper = await mountBuilder({
             initialElements: [
@@ -81,6 +122,25 @@ describe("RuleCollectionBuilder validation", () => {
             [link("s1"), "s1", "1"],
             [link("s2"), "", "2"],
         ]);
+    });
+
+    it("names existing datasets", async () => {
+        const wrapper = await mountBuilder({
+            elementsType: "datasets",
+            initialElements: [
+                { hid: 1, name: "one.txt" },
+                { hid: 2, name: "two.txt" },
+            ],
+            initialRules: {
+                rules: [
+                    { type: "add_column_metadata", value: "name" },
+                    { type: "add_column_regex", target_column: 0, expression: "one", allow_unmatched: true },
+                ],
+                mapping: [{ type: "list_identifiers", columns: [1] }],
+            },
+        });
+
+        expect(messages(wrapper)).toEqual([expect.stringContaining("row 2 (two.txt).")]);
     });
 
     it("only reports the rule if a rule failed", async () => {
@@ -144,7 +204,7 @@ describe("RuleCollectionBuilder validation", () => {
         expect(isCreateEnabled(wrapper)).toBe(true);
     });
 
-    it("reports a mapped column that doesn't exist", async () => {
+    it("only reports a mapped column that doesn't exist, not its rows", async () => {
         const wrapper = await mountBuilder({ initialElements: [[link("s1")]], initialMapping: LIST_MAPPING });
 
         expect(messages(wrapper)).toEqual(["You have undefined columns in your rules."]);
