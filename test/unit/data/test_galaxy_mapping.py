@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 
 import pytest
 from sqlalchemy import (
+    event,
     inspect,
     select,
 )
@@ -469,6 +470,47 @@ class TestMappings(BaseModelTestCase):
         assert message.reason == "unexpected_failure"
         assert inner_invocation.state == "cancelled"
         assert other_invocation.state == "new"
+
+    def test_replace_datasets_of_invocation(self):
+        user = model.User(email=random_email(), password="password")
+        step = model.WorkflowStep()
+        step.order_index = 0
+        step.type = "tool"
+        workflow = _workflow_from_steps(user, [step])
+        self.persist(workflow)
+        invocation = _invocation_for_workflow(user, workflow)
+        invocation_step = model.WorkflowInvocationStep()
+        add_object_to_object_session(invocation_step, invocation)
+        invocation_step.workflow_invocation = invocation
+        invocation_step.workflow_step = step
+        failed = [self.new_hda(invocation.history, name=f"failed {i}") for i in range(3)]
+        new = [self.new_hda(invocation.history, name=f"new {i}") for i in range(3)]
+        for i, hda in enumerate(failed):
+            invocation_step.add_output(str(i), hda)
+        self.persist(invocation)
+
+        updates = []
+
+        def record_update(conn, cursor, statement, parameters, context, executemany):
+            if "UPDATE workflow_" in statement:
+                updates.append(statement)
+
+        engine = self.model.engine
+        event.listen(engine, "before_cursor_execute", record_update)
+        try:
+            # The last output isn't replaced.
+            invocation.replace_datasets(dict(zip(failed[:2], new[:2])))
+        finally:
+            event.remove(engine, "before_cursor_execute", record_update)
+        self.session().commit()
+
+        outputs = {output.output_name: output.dataset for output in invocation_step.output_datasets}
+        assert outputs == {"0": new[0], "1": new[1], "2": failed[2]}
+        # One for each kind of association, however many datasets are replaced.
+        assert len(updates) == 3
+
+        # A job without output datasets, for example.
+        invocation.replace_datasets({})
 
     def test_scheduled_does_not_replace_completed(self):
         user = model.User(email=random_email(), password="password")

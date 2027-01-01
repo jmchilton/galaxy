@@ -1305,6 +1305,59 @@ steps:
       input1: fails/out_file1
 """
 
+WORKFLOW_WITH_FAILING_SUBWORKFLOW_STEP = """
+class: GalaxyWorkflow
+inputs:
+  input1: data
+outputs:
+  result:
+    outputSource: nested/nested_result
+steps:
+  nested:
+    in:
+      nested_input: input1
+    run:
+      class: GalaxyWorkflow
+      inputs:
+        nested_input: data
+      outputs:
+        nested_result:
+          outputSource: innermost/innermost_result
+      steps:
+        innermost:
+          in:
+            innermost_input: nested_input
+          run:
+            class: GalaxyWorkflow
+            inputs:
+              innermost_input: data
+            outputs:
+              innermost_result:
+                outputSource: fails/out_file1
+            steps:
+              fails:
+                tool_id: fail_identifier
+                state:
+                  failbool: true
+                in:
+                  input1: innermost_input
+  uses:
+    in:
+      uses_input: nested/nested_result
+    run:
+      class: GalaxyWorkflow
+      inputs:
+        uses_input: data
+      outputs:
+        uses_result:
+          outputSource: waits/out_file1
+      steps:
+        waits:
+          tool_id: cat
+          in:
+            input1: uses_input
+"""
+
 WORKFLOW_KEEP_SUCCESSFUL_DATASETS = """
 class: GalaxyWorkflow
 inputs:

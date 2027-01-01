@@ -28,8 +28,8 @@ def remap_job_on_rerun(trans: ProvidesHistoryContext, rerun_remap_job_id: int, c
     Put a job in the place of the job it is a rerun of (because that one failed initially).
 
     If a job fails, the user has the option to try the job again with changed parameters. Jobs that wait for the
-    outputs of the old job are resumed with the outputs of the rerun instead, and the output collections of the old
-    job follow the rerun.
+    outputs of the old job are resumed with the outputs of the rerun instead, and the output collections and the
+    workflow run of the old job follow the rerun.
 
     This changes many objects that belong together, so it leaves the commit to the caller.
     """
@@ -48,7 +48,7 @@ def remap_job_on_rerun(trans: ProvidesHistoryContext, rerun_remap_job_id: int, c
     for jtod in old_job.output_datasets:
         jtod.dataset.visible = False
     _take_over_output_collections(old_job, current_job, replacements)
-    _take_over_workflow_step(old_job, current_job)
+    _take_over_workflow_step(old_job, current_job, replacements)
 
 
 def _get_job_to_replace(trans: ProvidesHistoryContext, rerun_remap_job_id: int, current_job: Job) -> Job:
@@ -116,17 +116,32 @@ def _resume_dependent_jobs(current_job: Job, replacements: ReplacementsT) -> Non
 
 
 def _take_over_output_collections(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
+    new_collections = {
+        jtodc.name: jtodc.dataset_collection_instance.collection
+        for jtodc in current_job.output_dataset_collection_instances
+    }
     # Each association leaves the relationship as its job is changed, so go through a copy.
     for jtodc in list(old_job.output_dataset_collection_instances):
         jtodc.job = current_job
         hdca = jtodc.dataset_collection_instance
         hdca.collection.replace_failed_elements(replacements)
+        # The collections of a mapped over step belong to all of its jobs, see _take_over_workflow_step.
+        if hdca.job == old_job:
+            hdca.job = current_job
+            new_collection = new_collections.get(jtodc.name)
+            if new_collection and new_collection.waiting_for_elements:
+                # There is nothing to replace the failed elements with yet, they are discovered once
+                # the current job is done.
+                hdca.collection = new_collection
         hdca.update()
     for jtoidca in old_job.output_dataset_collections:
         jtoidca.dataset_collection.replace_failed_elements(replacements)
 
 
-def _take_over_workflow_step(old_job: Job, current_job: Job) -> None:
-    """Make a workflow step or a tool run that is mapped over a collection refer to the rerun."""
+def _take_over_workflow_step(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
+    """Make the step of a workflow run, or a tool run mapped over a collection, refer to the rerun."""
     if implicit_collection_jobs_association := old_job.implicit_collection_jobs_association:
         implicit_collection_jobs_association.job = current_job
+    if invocation_step := old_job.workflow_invocation_step:
+        invocation_step.job = current_job
+        invocation_step.workflow_invocation.replace_datasets(replacements)
