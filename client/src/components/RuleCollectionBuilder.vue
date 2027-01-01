@@ -639,6 +639,7 @@ import Vue from "vue";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
+import { describePairProblems } from "./RuleBuilder/identifierProblems";
 import { allowedIndicators, readIndicators } from "./RuleBuilder/pairedFiles";
 import { groupRows } from "./RuleBuilder/rowGroups";
 
@@ -1202,6 +1203,9 @@ export default {
             }
             if (!this.validRules) {
                 messages.push("There is an error with one of your rules.");
+            } else if (this.mappedColumnsExist && this.elementsType != "collection_contents") {
+                // Apply Rules pairs the files on the server, and its table is only a preview.
+                messages.push(...this.identifierProblems);
             }
             if (!this.validOnlyOnePath) {
                 messages.push("Only specify either an FTP Path or a URL.");
@@ -1267,6 +1271,9 @@ export default {
         pairType() {
             const innermostType = this.collectionType.split(":").pop();
             return ["paired", "paired_or_unpaired"].includes(innermostType) ? innermostType : undefined;
+        },
+        identifierProblems() {
+            return this.pairType == "paired_or_unpaired" ? describePairProblems(this.rowGroups) : [];
         },
     },
     watch: {
@@ -1334,10 +1341,8 @@ export default {
                 });
         }
         // is this comparable to watch immediate in newer Vue code?, I just need that event to
-        // to flair if it is initially okay also.
-        if (this.validInput) {
-            this.$emit("validInput", true);
-        }
+        // to flair initially also. A wizard may still have the state of an earlier builder.
+        this.$emit("validInput", this.validInput);
     },
     mounted() {
         // something bizarre is up with the rendering of hands-on-table, needs a click to render.
@@ -1684,29 +1689,6 @@ export default {
                     elements = subcollection[subElementProp];
                 });
                 files.forEach(({ row }, index) => elements.push(createDatasetDescription(row, identifiers[index])));
-            }
-
-            // Recursively descend elements to handle "paired_or_unpaired" collections
-            const updateUnpairedIdentifiers = (elements) => {
-                for (const value of Object.values(elements)) {
-                    if (typeof value !== "object" || value === null) {
-                        continue;
-                    }
-                    if (value.src === "new_collection" && value.collection_type === "paired_or_unpaired") {
-                        const subElements = value.elements;
-                        if (subElements["forward"] && !subElements["reverse"]) {
-                            subElements["unpaired"] = subElements["forward"];
-                            delete subElements["forward"];
-                        }
-                    }
-                    if (value.elements) {
-                        updateUnpairedIdentifiers(value.elements);
-                    }
-                }
-            };
-
-            if (this.pairType === "paired_or_unpaired") {
-                elementsByName.forEach(updateUnpairedIdentifiers);
             }
 
             return Object.fromEntries(elementsByName);

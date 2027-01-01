@@ -31,7 +31,12 @@ function parseIndicator(cell: string, pairType: PairType): Indicator | undefined
     return spellingsFor(pairType).find(([spelling]) => spelling.toLowerCase() === text)?.[1];
 }
 
-/** Read what each file of a pair is. Undefined for a file whose indicator isn't known. */
+/**
+ * Read what each file of a sample is. Undefined for a file whose indicator isn't known.
+ * In an optional pair, a forward file without a partner is unpaired.
+ */
 export function readIndicators(files: RowGroup["files"], pairType: PairType): (Indicator | undefined)[] {
-    return files.map(({ identifier }) => parseIndicator(identifier, pairType));
+    const indicators = files.map(({ identifier }) => parseIndicator(identifier, pairType));
+    const isLoneForward = indicators.length === 1 && indicators[0] === "forward";
+    return isLoneForward && pairType === "paired_or_unpaired" ? ["unpaired"] : indicators;
 }

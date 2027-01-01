@@ -1,3 +1,5 @@
+import json
+
 from .framework import (
     managed_history,
     selenium_test,
@@ -177,6 +179,47 @@ class TestCollectionBuilders(SeleniumTestCase):
         self._show_hidden_content()
         self._wait_for_hid_visible(1)
         self._wait_for_hid_visible(2)
+
+    @selenium_test
+    @managed_history
+    def test_build_paired_unpaired_list_via_rules(self):
+        self.perform_upload_of_pasted_content(
+            {
+                "a_1.txt": "a forward content",
+                "a_2.txt": "a reverse content",
+                "b_1.txt": "b content",
+            }
+        )
+        self._wait_for_and_select([1, 2, 3])
+        self.history_panel_build_rule_builder_for_selection()
+        rules = {
+            "rules": [
+                {"type": "add_column_metadata", "value": "name"},
+                {
+                    "type": "add_column_regex",
+                    "target_column": 0,
+                    "expression": r"(.*)_([12])\.txt",
+                    "group_count": 2,
+                },
+            ],
+            "mapping": [
+                {"type": "list_identifiers", "columns": [1]},
+                {"type": "paired_or_unpaired_identifier", "columns": [2]},
+            ],
+        }
+        self.rule_builder_set_source(json.dumps(rules))
+        self.collection_builder_set_name("paired and unpaired from rules")
+        self.screenshot("collection_builder_rules_paired_or_unpaired_list")
+        self.collection_builder_create()
+        self._wait_for_hid_visible(7)
+        collection = self.dataset_populator.get_history_collection_details(self.current_history_id(), hid=7)
+        assert collection["collection_type"] == "list:paired_or_unpaired"
+        contents = {
+            (sample["element_identifier"], file["element_identifier"]): file["object"]["name"]
+            for sample in collection["elements"]
+            for file in sample["object"]["elements"]
+        }
+        assert contents == {("a", "forward"): "a_1.txt", ("a", "reverse"): "a_2.txt", ("b", "unpaired"): "b_1.txt"}
 
     def _wait_for_hid_visible(self, hid, state="ok"):
         # takes a little while for these things to upload and end up in the history
