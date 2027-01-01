@@ -3191,6 +3191,12 @@ class Tool(UsesDictVisibleKeys, ToolParameterBundle):
 
         state_inputs_json: ToolStateDumpedToJsonT = params_to_json(self.inputs, state_inputs, self.app)
 
+        job_remap: Union[bool, str, None] = None
+        if job:
+            # Only the owner of the job can replace it with a rerun.
+            session_id = trans.galaxy_session.id if trans.galaxy_session else None
+            job_remap = job.is_owned_by(trans.user.id if trans.user else None, session_id) and job.remappable()
+
         job_credentials_context = None
         # if we have a job, we can extract the credentials context used for the job
         if job and job.credentials_context_associations:
@@ -3214,7 +3220,7 @@ class Tool(UsesDictVisibleKeys, ToolParameterBundle):
                 "tool_errors": self.tool_errors,
                 "state_inputs": state_inputs_json,
                 "job_id": trans.security.encode_id(job.id) if job else None,
-                "job_remap": job.remappable() if job else None,
+                "job_remap": job_remap,
                 "job_credentials_context": job_credentials_context.model_dump() if job_credentials_context else None,
                 "history_id": trans.security.encode_id(history.id) if history else None,
                 "display": self.display_interface,

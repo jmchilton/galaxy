@@ -628,6 +628,25 @@ steps:
                 assert self._visible_contents(history_id) == visible
                 assert self._visible_contents(other_history_id) == [("dataset", rerun["outputs"][0]["id"])]
 
+    @skip_without_tool("detect_errors_aggressive")
+    @skip_without_tool("cat")
+    def test_only_owner_is_offered_to_resume_dependencies(self):
+        with self.dataset_populator.test_history() as history_id:
+            failed, _ = self._run_failed_and_waiting_job(history_id)
+            job_id = failed["jobs"][0]["id"]
+            assert self.dataset_populator.build_for_rerun(job_id)["job_remap"] is True
+            with self._different_user(anon=True):
+                # The form needs a history, this creates one for the anonymous user.
+                anonymous_history_id = self._get_current_history_id()
+                assert self.dataset_populator.build_for_rerun(job_id)["job_remap"] is False
+                failed, _ = self._run_failed_and_waiting_job(anonymous_history_id)
+                anonymous_job_id = failed["jobs"][0]["id"]
+                assert self.dataset_populator.build_for_rerun(anonymous_job_id)["job_remap"] is True
+            with self._different_user(anon=True):
+                # Another session, so this isn't the same anonymous user.
+                self._get_current_history_id()
+                assert self.dataset_populator.build_for_rerun(anonymous_job_id)["job_remap"] is False
+
     def _run_failed_and_waiting_job(self, history_id: str) -> tuple[dict, dict]:
         failed = self._run_detect_errors(history_id=history_id, inputs={"error_bool": "true"})
         waiting = self.dataset_populator.run_tool(
