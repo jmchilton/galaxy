@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from typing import (
     Optional,
@@ -84,6 +85,9 @@ INSTRUCTIONS_BY_TYPE: dict[FetchWorkbookType, list[str]] = {
 
 EXCEPTION_TOO_MANY_URI_COLUMNS = "Too many URI/URL columns in the supplied workbook."
 EXCEPTION_NO_URIS_FOUND = "Failed to find any URI or URL like column in the supplied workbook."
+EXCEPTION_CHECKSUMS_DO_NOT_MATCH_URIS = (
+    "The supplied workbook has rows with two URIs, so each kind of checksum needs two columns, one for each URI."
+)
 EXTRA_COLUMN_INSTRUCTIONS = [
     "Extra metadata for the uploaded datasets can be specified by just adding columns with special headers to the first sheet of this workbook.",
     "The columns can appear in order on the first sheet of the workbook and the names are fairly flexible - extra white space and casing do not matter.",
@@ -208,6 +212,7 @@ def parse(payload: ParseFetchWorkbook) -> ParsedFetchWorkbook:
     _validate_parsed_column_headers(column_headers)
     column_indexes = [mapping.column_index for mapping in inferred_column_log]
     raw_rows = _load_row_data(workbook, column_headers, column_indexes)
+    _validate_checksums_of_pairs(raw_rows, column_headers)
     # the rule builder does require splitting the paired data in this way but it might
     # be worth it to do it with an "initial rule" instead to demo how you'd do it
     # with actual rule builder rules? Not sure.
@@ -235,6 +240,27 @@ def _validate_parsed_column_headers(column_headers: list[HeaderColumn]) -> None:
         )
     if len(uri_like_columns) == 0:
         raise RequestParameterInvalidException(EXCEPTION_NO_URIS_FOUND)
+
+
+def _validate_checksums_of_pairs(rows: ParsedRows, column_headers: list[HeaderColumn]) -> None:
+    """Refuse checksums that would be used for both files of a pair, because at most one can match."""
+    uri_like_columns = _uri_like_columns(column_headers)
+    if len(uri_like_columns) != 2:
+        return
+
+    def cell(row: ParsedRow, column: HeaderColumn) -> str:
+        return str(row[column.name] or "").strip()
+
+    def has_checksum(row: ParsedRow, column: HeaderColumn) -> bool:
+        # In a column added to a generated workbook, blank cells can hold its instructions instead.
+        return re.fullmatch("[0-9a-fA-F]+", cell(row, column)) is not None
+
+    pairs = [row for row in rows if all(cell(row, c) for c in uri_like_columns)]
+    for hash_columns in _hash_columns_by_type(column_headers):
+        if len(hash_columns) != 2 and any(has_checksum(row, c) for row in pairs for c in hash_columns):
+            raise RequestParameterInvalidException(
+                f"{EXCEPTION_CHECKSUMS_DO_NOT_MATCH_URIS} Relevant headers are {[c.title for c in hash_columns]}"
+            )
 
 
 def _request_to_columns(request: GenerateFetchWorkbookRequest) -> list[HeaderColumn]:
