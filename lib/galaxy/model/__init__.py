@@ -5288,7 +5288,6 @@ class DatasetInstance(RepresentById, UsesCreateAndUpdateTime, _HasTable):
     creating_job_associations: list[Union[JobToOutputDatasetCollectionAssociation, JobToOutputDatasetAssociation]]
     copied_from_history_dataset_association: Optional["HistoryDatasetAssociation"]
     copied_from_library_dataset_dataset_association: Optional["LibraryDatasetDatasetAssociation"]
-    dependent_jobs: list[JobToInputLibraryDatasetAssociation]
     implicitly_converted_datasets: list["ImplicitlyConvertedDatasetAssociation"]
     implicitly_converted_parent_datasets: list["ImplicitlyConvertedDatasetAssociation"]
 
@@ -6006,6 +6005,7 @@ class HistoryDatasetAssociation(DatasetInstance, HasTags, Dictifiable, UsesAnnot
     hidden_beneath_collection_instance: Mapped[Optional["HistoryDatasetCollectionAssociation"]]
     tags: Mapped[list["HistoryDatasetAssociationTagAssociation"]]
     copied_to_history_dataset_associations: Mapped[list["HistoryDatasetAssociation"]]
+    dependent_jobs: Mapped[list["JobToInputDatasetAssociation"]]
     _copy_lock_transaction: Optional[SessionTransaction] = None
 
     def __init__(
@@ -6849,6 +6849,7 @@ class LibraryDataset(Base, Serializable):
 class LibraryDatasetDatasetAssociation(DatasetInstance, HasName, Serializable):
     message: Mapped[Optional[str]]
     tags: Mapped[list["LibraryDatasetDatasetAssociationTagAssociation"]]
+    dependent_jobs: Mapped[list["JobToInputLibraryDatasetAssociation"]]
 
     def __init__(
         self,
