@@ -1,7 +1,12 @@
 import os
+import tempfile
 
 import pytest
 
+from galaxy.util.hash_util import (
+    HashFunctionNameEnum,
+    memory_bound_hexdigest,
+)
 from .framework import (
     selenium_test,
     SeleniumTestCase,
@@ -507,6 +512,30 @@ PRJDA60709  SAMD00016382    DRX000480   ftp.sra.ebi.ac.uk/vol1/fastq/DRR000/DRR0
         hid = 2
         self.history_panel_wait_for_hid_state(hid, state="deferred", allowed_force_refreshes=1)
         self.screenshot("rules_deferred_list_7_download_complete")
+
+    @selenium_test
+    def test_rules_workbook_with_sha256_column(self):
+        url = self.mock_http_server.get_url(
+            remote_url="https://raw.githubusercontent.com/galaxyproject/galaxy/dev/test-data/4.bed",
+            file_path="test-data/4.bed",
+        )
+        checksum = memory_bound_hexdigest(hash_func_name=HashFunctionNameEnum.sha256, path=self.get_filename("4.bed"))
+        self.get("rules")
+        wizard = self.components.file_set_wizard
+        with tempfile.NamedTemporaryFile("w", suffix=".csv") as workbook:
+            workbook.write(f"URI,Name,SHA256\n{url},right checksum,{checksum}\n{url},wrong checksum,{'0' * 64}\n")
+            workbook.flush()
+            wizard.workbook_shortcut_file_input.wait_for_present().send_keys(workbook.name)
+            self.components.rule_builder.table.wait_for_visible()
+        self.screenshot("rules_workbook_sha256_column")
+        wizard.wizard_submit_button.wait_for_and_click()
+
+        self.history_panel_wait_for_hid_ok(1)
+        self.assert_item_name(1, "right checksum")
+        # The same file, so only the checksum can make it fail.
+        self.history_panel_wait_for_hid_state(2, "error")
+        self.assert_item_name(2, "wrong checksum")
+        self.screenshot("rules_workbook_sha256_column_imported")
 
     def _read_rules_test_data_file(self, name):
         with open(self.test_data_resolver.get_filename(os.path.join("rules", name))) as f:
