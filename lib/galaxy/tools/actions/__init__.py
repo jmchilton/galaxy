@@ -793,7 +793,12 @@ class DefaultToolAction(ToolAction):
         # Remap any outputs if this is a rerun and the user chose to continue dependent jobs
         # This functionality requires tracking jobs in the database.
         if app.config.track_jobs_in_database and rerun_remap_job_id is not None:
-            remap_job_on_rerun(trans, rerun_remap_job_id, job)
+            try:
+                remap_job_on_rerun(trans, rerun_remap_job_id, job)
+            except Exception:
+                # Some callers go on and commit, don't let them keep a half made rerun.
+                trans.sa_session.rollback()
+                raise
         log.info(f"Setup for job {job.log_str()} complete, ready to be enqueued {job_setup_timer}")
 
         # Some tools are not really executable, but jobs are still created for them ( for record keeping ).
