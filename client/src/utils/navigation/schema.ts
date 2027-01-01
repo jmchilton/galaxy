@@ -498,7 +498,9 @@ interface Rootinvocations extends Component {
     progress_steps_note: SelectorTemplate;
     progress_jobs_note: SelectorTemplate;
     graph: SelectorTemplate;
+    cancel_button: SelectorTemplate;
     invocation_tab: SelectorTemplate;
+    invocation_tab_enabled: SelectorTemplate;
     invocation_details_tab: SelectorTemplate;
     input_details_title: SelectorTemplate;
     input_details_name: SelectorTemplate;
