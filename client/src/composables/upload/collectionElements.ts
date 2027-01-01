@@ -39,6 +39,14 @@ export function numberRepeatedNames(names: string[], addNumber: (name: string, n
     });
 }
 
+/** An extension of any length, as in `reads.fastqsanger.gz`. `stripExtension` leaves long ones on. */
+const FILE_EXTENSION = /(\.\w+)?(\.(gz|bz2|zip|xz|bai|crai))?$/i;
+
+/** Adds a number before the extension, which can decide the datatype: `quant.sf`, `quant_1.sf`. */
+export function addNumberToFileName(name: string, number: number): string {
+    return name.replace(FILE_EXTENSION, (extension) => `_${number}${extension}`);
+}
+
 /**
  * Names the pairs that consecutive items form in a list of pairs. Each name is different.
  * Uses the shared pairing abstractions from @/components/Collections/pairing for

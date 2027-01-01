@@ -3,12 +3,20 @@ import { beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { useServerMock } from "@/api/client/__mocks__";
 import type { CompositeDataElement, HdasUploadTarget, HdcaUploadTarget, NestedElement } from "@/api/tools";
+import type { PreparedUpload } from "@/components/Panels/Upload/types";
+import {
+    makeCollectionConfig,
+    makeLibraryItem,
+    makeLocalFileItem,
+    makeUrlItem,
+} from "@/composables/upload/testHelpers/uploadFixtures";
 
 import { createTusUpload } from "./tusUpload";
 import {
     type ApiUploadItem,
     buildCollectionUploadPayload,
     buildLegacyPayload,
+    buildPreparedUpload,
     buildUploadPayload,
     cleanUrlFilename,
     createFileUploadItem,
@@ -825,6 +833,55 @@ describe("buildCollectionUploadPayload", () => {
         expect(() => buildCollectionUploadPayload(items, { collectionName: "test", collectionType: "list" })).toThrow(
             "Invalid URL: not-a-url",
         );
+    });
+});
+
+describe("buildPreparedUpload", () => {
+    function elementNames(prepared: PreparedUpload) {
+        const { name: collectionName, type: collectionType } = prepared.collectionConfig!;
+        const payload = buildCollectionUploadPayload(prepared.apiItems, { collectionName, collectionType });
+        return (payload.targets[0] as HdcaUploadTarget).elements.map((element) => element.name);
+    }
+
+    test.each([
+        [
+            "numbers repeated names before the extension",
+            ["a.fq.gz", "a.fq.gz", "a.fq.gz"],
+            ["a.fq.gz", "a_1.fq.gz", "a_2.fq.gz"],
+        ],
+        ["skips numbers that are taken", ["a.sf", "a.sf", "a_1.sf"], ["a.sf", "a_2.sf", "a_1.sf"]],
+        [
+            "numbers names without an extension",
+            ["Pasted Dataset 2", "Pasted Dataset 2"],
+            ["Pasted Dataset 2", "Pasted Dataset 2_1"],
+        ],
+        ["compares names without their folders", ["s1/a.sf", "s2/a.sf"], ["a.sf", "a_1.sf"]],
+        ["compares names without the Galaxy prefix", ["Galaxy1-[a].sf", "Galaxy2-[a].sf"], ["a", "a_1"]],
+        ["sends the compared name as it is", ["a%3F.sf", "a%3F.sf", "b%2Fc.sf"], ["a?.sf", "a?_1.sf", "b/c.sf"]],
+        ["finds long extensions", ["a.fastqsanger", "a.fastqsanger"], ["a.fastqsanger", "a_1.fastqsanger"]],
+        ["names files without a name", ["http://example.com/", "New File"], ["New File", "New File_1"]],
+    ])("%s in a list", (_, names, expected) => {
+        const prepared = buildPreparedUpload(
+            names.map((name) => makeUrlItem({ name })),
+            makeCollectionConfig(),
+        );
+        expect(elementNames(prepared)).toEqual(expected);
+    });
+
+    test("shows the numbered names while uploading, and numbers nothing but lists", () => {
+        const items = [makeLocalFileItem({ name: "a.sf" }), makeLocalFileItem({ name: "a.sf" })];
+        const prepared = buildPreparedUpload(items, makeCollectionConfig());
+        expect(prepared.uploadItems?.map((item) => item.name)).toEqual(["a.sf", "a_1.sf"]);
+
+        expect(buildPreparedUpload(items).uploadItems).toEqual(items);
+        expect(buildPreparedUpload(items, makeCollectionConfig({ type: "list:paired" })).uploadItems).toEqual(items);
+    });
+
+    test("numbers only library datasets with exactly the same name", () => {
+        const names = ["s1/a.sf", "s2/a.sf", "s2/a.sf"];
+        const items = names.map((name) => makeLibraryItem({ name }));
+        const prepared = buildPreparedUpload(items, makeCollectionConfig());
+        expect(prepared.uploadItems?.map((item) => item.name)).toEqual(["s1/a.sf", "s2/a.sf", "s2/a_1.sf"]);
     });
 });
 
