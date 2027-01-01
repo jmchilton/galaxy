@@ -79,8 +79,11 @@ const showExtension = computed(() => {
     return mode.value === "uris";
 });
 
+// Files in a collection are named by their identifiers, so a column with other names for them can't be used.
 const extraColumns = computed<ParsedFetchWorkbookColumn[]>(() =>
-    "rows" in props.initialElements ? props.initialElements.extra_columns || [] : [],
+    "rows" in props.initialElements
+        ? (props.initialElements.extra_columns || []).filter((column) => column.type !== "name")
+        : [],
 );
 
 function buildRows() {
@@ -382,8 +385,6 @@ function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeInd
                 urlElement.dbkey = extraValue || dbKey.value || "?";
             } else if (extraColumnType == "file_type") {
                 urlElement.ext = extraValue || extension.value || "auto";
-            } else if (extraColumnType == "name" && extraValue) {
-                urlElement.name = extraValue;
             } else if (extraColumnType == "tags" && extraValue) {
                 urlElement.tags = extraValue.split(",").map((tag) => tag.trim());
             } else if (extraColumnType == "info") {
