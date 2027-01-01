@@ -124,7 +124,7 @@ class LibraryDestination(FetchBaseModel):
 
 
 class ExtraFiles(HasChecksums):
-    items_from: Optional[str] = None
+    items_from: Optional[str] = Field(None, validation_alias=AliasChoices("items_from", "elements_from"))
     src: Src
     fuzzy_root: Optional[bool] = Field(
         True,
