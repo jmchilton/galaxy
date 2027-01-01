@@ -19,6 +19,7 @@ import { isWorkflowInput } from "@/components/Workflow/constants";
 import { fromSimple } from "@/components/Workflow/Editor/modules/model";
 import type { Step } from "@/stores/workflowStepStore";
 import { useWorkflowStore } from "@/stores/workflowStore";
+import { rerunWhileBusy } from "@/utils/sharedPromise";
 import { rethrowSimple } from "@/utils/simple-error";
 
 import { provideScopedWorkflowStores } from "./workflowStores";
@@ -84,8 +85,6 @@ export function useInvocationGraph(
     const stepsPopulated = ref(false);
     const storeId = computed(() => `invocation-${invocation.value.id}`);
 
-    const lastStepsJobsSummary = ref<StepJobSummary[]>([]);
-
     /** The full invocation mapped onto the original workflow.
      * _(Needed to map the invocation onto the workflow editor graph.)_
      */
@@ -99,6 +98,13 @@ export function useInvocationGraph(
     const loading = ref(true);
 
     provideScopedWorkflowStores(storeId);
+
+    /** Update the steps from the latest polled data; a poll landing mid-update makes it run again */
+    const refreshSteps = rerunWhileBusy(async () => {
+        if (stepsJobsSummary.value) {
+            await updateSteps(stepsJobsSummary.value);
+        }
+    });
 
     /** Load the invocation graph and steps onto the editor canvas.
      * @param loadOntoEditor - If set to false, initializes graph steps but does not load them onto the editor.
@@ -129,9 +135,7 @@ export function useInvocationGraph(
                 };
             }
 
-            if (stepsJobsSummary.value) {
-                await updateSteps(stepsJobsSummary.value);
-            }
+            await refreshSteps();
 
             // Load the invocation graph into the editor the first time
             if (!stepsPopulated.value && loadOntoEditor) {
@@ -149,17 +153,21 @@ export function useInvocationGraph(
     /** Update the steps of the invocation graph with the step job summaries, or initialize the steps
      * if they haven't been populated yet.
      * @param stepsJobsSummary - The job summary for each step in the invocation
+     * @throws The first input that failed to load, after all other steps are updated
      * */
     async function updateSteps(stepsJobsSummary: StepJobSummary[]) {
         /** Initialize with the original steps of the workflow, else update the existing graph steps */
         const fullSteps: Record<string, Step | GraphStep> = !stepsPopulated.value
             ? { ...loadedWorkflow.value.steps }
             : steps.value;
+        const stepCount = Object.keys(fullSteps).length;
         const findStepJobSummary = stepJobSummaryLookup(stepsJobsSummary);
         const invocationSteps = new Map(invocation.value.steps.map((step) => [step.order_index, step]));
+        /** The first failed input fetch */
+        let inputError: Error | undefined;
 
         // for each step, store the state and status of jobs
-        for (let i = 0; i < Object.keys(fullSteps).length; i++) {
+        for (let i = 0; i < stepCount; i++) {
             /** An invocation graph step (initialized with the original workflow step) */
             let graphStepFromWfStep;
             if (!steps.value[i]) {
@@ -171,16 +179,16 @@ export function useInvocationGraph(
             /** The raw invocation step */
             const invocationStep = invocationSteps.get(i);
 
-            // TODO: What if the state of something not in the stepsJobsSummary has changed? (e.g.: subworkflows...)
-            /** if the steps have not been populated or the job states have changed, update the step */
-            const updateNonInputStep =
-                !stepsPopulated.value ||
-                JSON.stringify(stepsJobsSummary) !== JSON.stringify(lastStepsJobsSummary.value);
-
-            if (updateNonInputStep && !isWorkflowInput(graphStepFromWfStep.type)) {
+            // `updateStep` only writes what changed, so unchanged steps don't re-render
+            if (!isWorkflowInput(graphStepFromWfStep.type)) {
                 updateStep(graphStepFromWfStep, invocationStep, invocationStep && findStepJobSummary(invocationStep));
             } else if (invocationStep && graphStepFromWfStep.nodeText === undefined) {
-                await initializeGraphInput(graphStepFromWfStep, invocationStep);
+                try {
+                    await initializeGraphInput(graphStepFromWfStep, invocationStep);
+                } catch (e) {
+                    // `nodeText` stays unset, so the next update retries this input
+                    inputError ??= e as Error;
+                }
             }
 
             // add the graph step to the steps object if it doesn't exist yet
@@ -189,7 +197,9 @@ export function useInvocationGraph(
             }
         }
 
-        lastStepsJobsSummary.value = stepsJobsSummary;
+        if (inputError) {
+            throw inputError;
+        }
     }
 
     /**
