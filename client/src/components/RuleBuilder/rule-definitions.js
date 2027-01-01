@@ -19,13 +19,7 @@ const multiColumnsToString = function (targetColumns, colHeaders) {
 };
 
 const removeColumns = function (columns, targetColumns) {
-    const newColumns = [];
-    for (const index in columns) {
-        if (targetColumns.indexOf(index) === -1) {
-            newColumns.push(columns[index]);
-        }
-    }
-    return newColumns;
+    return columns.filter((_column, index) => !targetColumns.includes(index));
 };
 
 const applyRegex = function (regex, target, data, replacement, groupCount, allowUnmatched = false) {
@@ -821,7 +815,8 @@ const RULES = {
             };
             data = flatMap(splitRow, data);
             sources = flatMap((src) => [src, src], sources);
-            columns = removeColumns(columns, targets0);
+            // The first half of a row comes first, and the first row decides what columns there are.
+            columns = removeColumns(columns, targets1);
             return { data, sources, columns };
         },
     },
@@ -855,6 +850,20 @@ const colHeadersFor = function (data, columns) {
     }
 };
 
+const applyRule = function (rule, data, sources, columns) {
+    const columnCount = colHeadersFor(data, columns).length;
+    const targetColumns = [rule.target_column, rule.target_column_0, rule.target_column_1];
+    if (targetColumns.some((column) => column >= columnCount)) {
+        return { error: _l("This rule uses a column that doesn't exist.") };
+    }
+    try {
+        return RULES[rule.type].apply(rule, data, sources, columns);
+    } catch (error) {
+        console.error(error);
+        return { error: _l("This rule can't be applied to this data.") };
+    }
+};
+
 const applyRules = function (data, sources, columns, rules) {
     const colHeadersPerRule = [];
     // What to show with each rule. The rules themselves are saved, so they don't get it.
@@ -865,7 +874,7 @@ const applyRules = function (data, sources, columns, rules) {
             ruleStatuses.push({ warn: _l("Skipped due to previous errors.") });
             continue;
         }
-        const res = RULES[rule.type].apply(rule, data, sources, columns);
+        const res = applyRule(rule, data, sources, columns);
         ruleStatuses.push({ error: res.error, warn: res.warn });
         if (!res.error) {
             data = res.data || data;

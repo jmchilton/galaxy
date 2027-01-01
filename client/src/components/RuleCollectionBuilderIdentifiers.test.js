@@ -105,6 +105,26 @@ describe("RuleCollectionBuilder validation", () => {
         expect(rules.at(1).find(".rule-warning").exists()).toBe(true);
     });
 
+    it("disables the button if a rule is removed that another one needs", async () => {
+        const wrapper = await mountBuilder({
+            initialElements: [[link("s1"), "s1"]],
+            initialRules: {
+                rules: [
+                    { type: "add_column_rownum", start: 1 },
+                    { type: "add_filter_empty", target_column: 2, invert: false },
+                ],
+                mapping: LIST_MAPPING,
+            },
+        });
+        expect(isCreateEnabled(wrapper)).toBe(true);
+
+        await wrapper.find(".rules .fa-times").trigger("click");
+
+        expect(wrapper.findAllComponents(RuleDisplay)).toHaveLength(1);
+        expect(wrapper.find(".rule-error").text()).toContain("This rule uses a column that doesn't exist.");
+        expect(isCreateEnabled(wrapper)).toBe(false);
+    });
+
     it("accepts a corrected rule", async () => {
         const wrapper = await mountBuilder({
             initialElements: [[link("s1"), "treated"]],

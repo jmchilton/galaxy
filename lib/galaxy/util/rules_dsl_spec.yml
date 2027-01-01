@@ -561,6 +561,49 @@
       expression: '(o+'
   error: true
 
+- doc: the halves of split rows can differ in size
+  rules:
+    - type: split_columns
+      target_columns_0: [0]
+      target_columns_1: [1, 2]
+  initial:
+    data: [[a, b, c]]
+    sources: [1]
+  final:
+    data: [[a], [b, c]]
+    sources: [1, 1]
+
+- doc: rules fail if their column doesn't exist
+  rules:
+    - type: add_filter_matches
+      target_column: 1
+      value: moo
+      invert: false
+  initial:
+    data: [[foo], [cow]]
+    sources: [1, 2]
+  error: true
+
+- doc: rules fail if the first of their two columns doesn't exist
+  rules:
+    - type: add_column_concatenate
+      target_column_0: 1
+      target_column_1: 0
+  initial:
+    data: [[foo], [cow]]
+    sources: [1, 2]
+  error: true
+
+- doc: rules fail if the second of their two columns doesn't exist
+  rules:
+    - type: add_column_concatenate
+      target_column_0: 0
+      target_column_1: 1
+  initial:
+    data: [[foo], [cow]]
+    sources: [1, 2]
+  error: true
+
 # convert list:record to list:paired
 - rules:
     - type: add_column_metadata
