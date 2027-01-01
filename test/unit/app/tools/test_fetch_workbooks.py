@@ -15,6 +15,7 @@ from galaxy.tools.fetch.workbooks import (
     _infer_fetch_workbook_collection_type,
     _validate_parsed_column_headers,
     DEFAULT_WORKBOOK_TITLE,
+    EXCEPTION_CHECKSUMS_DO_NOT_MATCH_URIS,
     EXCEPTION_NO_URIS_FOUND,
     EXCEPTION_TOO_MANY_URI_COLUMNS,
     generate,
@@ -244,6 +245,18 @@ def test_parsed_paired_with_hashes():
         row1["hash_sha512"]
         == "9be59f9dc30bc2b35016dc45f5726a249baef2cdee2eb840665d3cdf4d0a0539c50eea1aa96bfd84f3a619782fc9321e5817e005a8a30c318d45c6759c9601bd"
     )
+
+
+@pytest.mark.parametrize(
+    "checksum_titles,checksums",
+    [("MD5", "a"), ("MD5 Forward,SHA1 Reverse", "a,b"), ("MD5 1,MD5 2,MD5 3", "a,b,c")],
+)
+def test_pairs_need_two_columns_for_each_kind_of_checksum(checksum_titles, checksums):
+    with pytest.raises(RequestParameterInvalidException) as exception_info:
+        _parse_csv(
+            f"List Identifier,URI 1,URI 2,{checksum_titles}", f"s1,https://a.org/1.fq,https://a.org/2.fq,{checksums}"
+        )
+    assert EXCEPTION_CHECKSUMS_DO_NOT_MATCH_URIS in str(exception_info.value)
 
 
 def test_one_checksum_column_is_enough_without_pairs_to_check():
