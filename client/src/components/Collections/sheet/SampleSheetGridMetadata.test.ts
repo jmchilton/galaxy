@@ -29,7 +29,7 @@ describe("SampleSheetGrid metadata", () => {
     });
 
     async function mountGrid(
-        row: Record<string, string>,
+        row: Record<string, string | number>,
         extraColumns: ParsedFetchWorkbookColumn[],
         collectionType: SampleSheetCollectionType,
     ) {
@@ -113,5 +113,18 @@ describe("SampleSheetGrid metadata", () => {
         );
 
         expect((requestedElement(wrapper) as UrlDataElement).tags).toEqual(["treated", "batch1", "liver"]);
+    });
+
+    it("reads a number in a tag column as a tag", async () => {
+        const wrapper = await mountGrid(
+            { url: "https://example.org/a.txt", list_identifiers: "a", tags: "liver", tags_1: 7 },
+            [
+                { title: "Tags 1", type: "tags", type_index: 0 },
+                { title: "Tags 2", type: "tags", type_index: 1 },
+            ],
+            "sample_sheet",
+        );
+
+        expect((requestedElement(wrapper) as UrlDataElement).tags).toEqual(["liver", "7"]);
     });
 });

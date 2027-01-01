@@ -425,7 +425,7 @@ function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeInd
             } else if (extraColumnType == "name" && extraValue) {
                 urlElement.name = extraValue;
             } else if (extraColumnType == "tags") {
-                const cell = row[columnToRowKey(extraColumn)] as string | undefined;
+                const cell = String(row[columnToRowKey(extraColumn)] ?? "");
                 if (cell) {
                     const tags = cell.split(",").map((tag) => tag.trim());
                     urlElement.tags = [...(urlElement.tags ?? []), ...tags];
