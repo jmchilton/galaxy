@@ -4,7 +4,7 @@ import { computed, watch } from "vue";
 import { GalaxyApi } from "@/api";
 import type { InvocationMessage, StepJobSummary, WorkflowInvocationElementView } from "@/api/invocations";
 import type { WorkflowStepTyped } from "@/api/workflows";
-import { useInvocationGraph } from "@/composables/useInvocationGraph";
+import { stepJobSummaryLookup, useInvocationGraph } from "@/composables/useInvocationGraph";
 import { useWorkflowInstance } from "@/composables/useWorkflowInstance";
 import { useInvocationStore } from "@/stores/invocationStore";
 import { errorMessageAsString } from "@/utils/simple-error";
@@ -53,6 +53,10 @@ watch(
     { immediate: true },
 );
 
+/** By position in the workflow. Steps that never started have no invocation step. */
+const invocationSteps = computed(() => new Map(props.invocation.steps.map((step) => [step.order_index, step])));
+const findStepJobSummary = computed(() => stepJobSummaryLookup(props.stepsJobsSummary));
+
 const stepsWithErrors = computed(() => {
     if (steps.value) {
         return Object.entries(steps.value)
@@ -62,17 +66,8 @@ const stepsWithErrors = computed(() => {
                     return subworkflowSummary !== null && errorCount(subworkflowSummary) > 0;
                 }
                 if (!isWorkflowInput(step.type)) {
-                    const invocationStep = findInvocationStep(Number(index));
-                    let invocationStepSummary: StepJobSummary | undefined;
-                    if (invocationStep) {
-                        invocationStepSummary = props.stepsJobsSummary.find((stepJobSummary: StepJobSummary) => {
-                            if (stepJobSummary.model === "ImplicitCollectionJobs") {
-                                return stepJobSummary.id === invocationStep.implicit_collection_jobs_id;
-                            } else {
-                                return stepJobSummary.id === invocationStep.job_id;
-                            }
-                        });
-                    }
+                    const invocationStep = invocationSteps.value.get(Number(index));
+                    const invocationStepSummary = invocationStep && findStepJobSummary.value(invocationStep);
                     if (invocationStepSummary) {
                         return errorCount(invocationStepSummary) > 0;
                     }
@@ -84,14 +79,9 @@ const stepsWithErrors = computed(() => {
     return [];
 });
 
-/** Steps that never started have no invocation step, so don't look them up by position */
-function findInvocationStep(stepId: number) {
-    return props.invocation.steps.find((step) => step.order_index === stepId);
-}
-
 /** The summary of all jobs inside a subworkflow step, once loaded */
 function subworkflowJobsSummary(stepId: number) {
-    const subworkflowInvocationId = findInvocationStep(stepId)?.subworkflow_invocation_id;
+    const subworkflowInvocationId = invocationSteps.value.get(stepId)?.subworkflow_invocation_id;
     return subworkflowInvocationId ? invocationStore.getInvocationJobsSummaryById(subworkflowInvocationId) : null;
 }
 

@@ -155,6 +155,8 @@ export function useInvocationGraph(
         const fullSteps: Record<string, Step | GraphStep> = !stepsPopulated.value
             ? { ...loadedWorkflow.value.steps }
             : steps.value;
+        const findStepJobSummary = stepJobSummaryLookup(stepsJobsSummary);
+        const invocationSteps = new Map(invocation.value.steps.map((step) => [step.order_index, step]));
 
         // for each step, store the state and status of jobs
         for (let i = 0; i < Object.keys(fullSteps).length; i++) {
@@ -167,7 +169,7 @@ export function useInvocationGraph(
             }
 
             /** The raw invocation step */
-            const invocationStep = invocation.value.steps.find((step) => step.order_index === i);
+            const invocationStep = invocationSteps.get(i);
 
             // TODO: What if the state of something not in the stepsJobsSummary has changed? (e.g.: subworkflows...)
             /** if the steps have not been populated or the job states have changed, update the step */
@@ -176,17 +178,7 @@ export function useInvocationGraph(
                 JSON.stringify(stepsJobsSummary) !== JSON.stringify(lastStepsJobsSummary.value);
 
             if (updateNonInputStep && !isWorkflowInput(graphStepFromWfStep.type)) {
-                let invocationStepSummary: StepJobSummary | undefined;
-                if (invocationStep) {
-                    invocationStepSummary = stepsJobsSummary.find((stepJobSummary: StepJobSummary) => {
-                        if (stepJobSummary.model === "ImplicitCollectionJobs") {
-                            return stepJobSummary.id === invocationStep.implicit_collection_jobs_id;
-                        } else {
-                            return stepJobSummary.id === invocationStep.job_id;
-                        }
-                    });
-                }
-                updateStep(graphStepFromWfStep, invocationStep, invocationStepSummary);
+                updateStep(graphStepFromWfStep, invocationStep, invocationStep && findStepJobSummary(invocationStep));
             } else if (invocationStep && graphStepFromWfStep.nodeText === undefined) {
                 await initializeGraphInput(graphStepFromWfStep, invocationStep);
             }
@@ -356,6 +348,25 @@ export function useInvocationGraph(
         loadInvocationGraph,
         loading,
     };
+}
+
+/** Index step job summaries once, for finding the summary of each invocation step.
+ * @param stepsJobsSummary - The job summary for each step in the invocation
+ * @returns A function that returns the job summary for an invocation step, if any
+ */
+export function stepJobSummaryLookup(stepsJobsSummary: StepJobSummary[]) {
+    const jobSummaries = new Map<string, StepJobSummary>();
+    const implicitCollectionJobsSummaries = new Map<string, StepJobSummary>();
+    for (const summary of stepsJobsSummary) {
+        const summaries = summary.model === "ImplicitCollectionJobs" ? implicitCollectionJobsSummaries : jobSummaries;
+        if (!summaries.has(summary.id)) {
+            summaries.set(summary.id, summary);
+        }
+    }
+    return (invocationStep: InvocationStep): StepJobSummary | undefined =>
+        (invocationStep.implicit_collection_jobs_id &&
+            implicitCollectionJobsSummaries.get(invocationStep.implicit_collection_jobs_id)) ||
+        (invocationStep.job_id ? jobSummaries.get(invocationStep.job_id) : undefined);
 }
 
 export function getHeaderClass(state: string) {
