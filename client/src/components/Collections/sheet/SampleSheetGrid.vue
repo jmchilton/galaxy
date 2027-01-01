@@ -3,7 +3,7 @@ import { faDownload } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import type { ColDef, ValueSetterParams } from "ag-grid-community";
 import { BCol, BInputGroup, BLink, BRow } from "bootstrap-vue";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 import type {
     CollectionElementIdentifiers,
@@ -77,7 +77,9 @@ const showExtension = computed(() => {
     return mode.value === "uris";
 });
 
-const extraColumns = ref<ParsedFetchWorkbookColumn[]>([]);
+const extraColumns = computed<ParsedFetchWorkbookColumn[]>(() =>
+    "rows" in props.initialElements ? props.initialElements.extra_columns || [] : [],
+);
 
 function buildRows() {
     const rows: AgRowData[] = [];
@@ -90,7 +92,6 @@ function buildRows() {
             }
             rows.push(row);
         }
-        extraColumns.value = initialElements.extra_columns || [];
     } else if ("elements" in initialElements) {
         for (const element of initialElements.elements) {
             const row: AgRowData = { __model_object: element };
@@ -132,7 +133,7 @@ function resize() {
     }
 }
 
-initialize();
+watch(() => props.initialElements, initialize, { immediate: true });
 
 function validate(value: string, columnDefinition: SampleSheetColumnDefinition): boolean {
     if (columnDefinition.restrictions && !columnDefinition.restrictions.includes(value)) {

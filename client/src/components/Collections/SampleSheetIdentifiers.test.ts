@@ -107,4 +107,24 @@ describe("SampleSheetWizard identifiers", () => {
         await wrapper.find(".go-back-btn").trigger("click");
         expect(wrapper.find("[data-description='auto pairing']").exists()).toBe(true);
     });
+
+    it("replaces the rows with those of a sheet that is dropped on them", async () => {
+        const row = { url: `${BASE}/2.sf`, list_identifiers: "dropped" };
+        server.use(
+            http.post("/api/sample_sheet_workbook/parse", ({ response }) =>
+                response(200).json({ rows: [row], extra_columns: [], parse_log: [] }),
+            ),
+        );
+        const wrapper = await pasteIntoSheet("sample_sheet", [[`${BASE}/1.sf`, "pasted"]]);
+        const files = [new File(["any"], "sheet.xlsx")];
+        const pastedRows = sheetRows(wrapper);
+
+        await wrapper.find(".dropzone").trigger("drop", { dataTransfer: { files } });
+        // Reading the file takes a few turns of the event loop.
+        for (let turn = 0; turn < 100 && identifiers(wrapper)[0] === "pasted"; turn++) {
+            await flushPromises();
+        }
+        expect(sheetRows(wrapper)).toEqual([row]);
+        expect(sheetRows(wrapper)).not.toBe(pastedRows); // The grid doesn't notice changes inside of its array.
+    });
 });
