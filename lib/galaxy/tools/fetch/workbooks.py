@@ -314,11 +314,7 @@ def _split_paired_data_if_needed(
     if len(_uri_like_columns(column_headers)) != 2:
         return rows, column_headers, None
 
-    hash_columns_to_split: list[tuple[HeaderColumn, HeaderColumn]] = []
-    for column_type in ["hash_sha1", "hash_md5", "hash_sha256", "hash_sha512"]:
-        hash_columns = [c for c in column_headers if c.type == column_type]
-        if len(hash_columns) == 2:
-            hash_columns_to_split.append((hash_columns[0], hash_columns[1]))
+    hash_columns_to_split = [columns for columns in _hash_columns_by_type(column_headers) if len(columns) == 2]
 
     url_column_0 = uri_like_columns[0]
     url_column_1 = uri_like_columns[1]
@@ -411,6 +407,12 @@ def _fill_in_identifier_column_if_needed(
 
 def _uri_like_columns(column_headers: list[HeaderColumn]) -> list[HeaderColumn]:
     return [c for c in column_headers if c.type == "url" or c.type == "url_deferred"]
+
+
+def _hash_columns_by_type(column_headers: list[HeaderColumn]) -> list[list[HeaderColumn]]:
+    """The checksum columns, in one group for each type of checksum."""
+    hash_types = ["hash_sha1", "hash_md5", "hash_sha256", "hash_sha512"]
+    return [[c for c in column_headers if c.type == hash_type] for hash_type in hash_types]
 
 
 def _index_of_fist_uri_column(column_headers: list[HeaderColumn]) -> int:
