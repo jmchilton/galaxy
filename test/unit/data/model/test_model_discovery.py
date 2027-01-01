@@ -78,6 +78,7 @@ def test_model_create_context_persist_error_hda():
     imported_hda = import_history.datasets[0]
     assert imported_hda.state == "error"
     assert imported_hda.info == "Failed to download some URL I guess"
+    assert imported_hda.dataset.file_size == 0
 
 
 def test_persist_target_library_dataset():

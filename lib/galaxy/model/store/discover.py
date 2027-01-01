@@ -1059,6 +1059,11 @@ def persist_hdas(elements, model_persistence_context: ModelPersistenceContext, f
                 )
                 dataset.discovered = True  # type: ignore[attr-defined]
                 if not hda_id:
+                    if isinstance(discovered_file, DiscoveredFileError):
+                        # There is no file, so nothing sets the size later.
+                        assert dataset.dataset is not None
+                        dataset.dataset.file_size = Decimal(0)
+                        dataset.dataset.total_size = Decimal(0)
                     datasets.append(dataset)
 
     collect_elements_for_history(elements)
