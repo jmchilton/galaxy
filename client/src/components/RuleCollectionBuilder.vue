@@ -1153,34 +1153,16 @@ export default {
             }
             return valid;
         },
+        linkMappings() {
+            const { url, url_deferred, ftp_path } = this.mappingAsDict;
+            return [url, url_deferred, ftp_path].filter(Boolean);
+        },
         validOnlyOnePath() {
-            let valid = true;
-            const mappingAsDict = this.mappingAsDict;
-            let pathSourceCount = 0;
-            if (mappingAsDict.ftp_path) {
-                pathSourceCount += 1;
-            }
-            if (mappingAsDict.url) {
-                pathSourceCount += 1;
-            }
-            if (mappingAsDict.url_deferred) {
-                pathSourceCount += 1;
-            }
-            if (pathSourceCount > 1) {
-                // Can only specify one of these.
-                valid = false;
-            }
-            return valid;
+            return this.linkMappings.length <= 1;
         },
         validSourceColumn() {
-            let valid = true;
-            const mappingAsDict = this.mappingAsDict;
-            const requiresSourceColumn =
-                this.elementsType == "ftp" || this.elementsType == "raw" || this.elementsType == "remote_files";
-            if (requiresSourceColumn && !mappingAsDict.ftp_path && !mappingAsDict.url && !mappingAsDict.url_deferred) {
-                valid = false;
-            }
-            return valid;
+            const requiresLink = ["ftp", "raw", "remote_files"].includes(this.elementsType);
+            return !requiresLink || this.linkMappings.length > 0;
         },
         validIdentifierColumns() {
             let valid = true;
