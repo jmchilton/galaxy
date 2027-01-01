@@ -170,6 +170,32 @@ describe("SampleSheetWizard", () => {
         expect(wrapper.text()).toContain("Failed to create sample sheet collection");
     });
 
+    it("reports why a download failed although the import job is ok", async () => {
+        mockFetchImports(serverMock, {
+            items: [
+                {
+                    id: "hdca-1",
+                    hid: 3,
+                    name: "my sheet",
+                    history_content_type: "dataset_collection",
+                    populated_state: "failed",
+                    populated_state_message: "Failed to fetch url: 504 for sample1.fastq",
+                    job_source_id: "job-1",
+                },
+            ],
+        });
+        const wrapper = await mountAtFillGrid();
+
+        await wrapper.find(".grid-import").trigger("click");
+        await flushPromises();
+
+        expect(wrapper.find('[data-description="collection created"]').exists()).toBe(false);
+        const message = wrapper.find('[data-description="collection failed"]').text();
+        expect(message).toContain("Failed to create sample sheet collection");
+        expect(message).toContain("504 for sample1.fastq");
+        expect(wrapper.emitted("failed-collection")).toEqual([["hdca-1"]]);
+    });
+
     it("doesn't say that the import failed if it may not check it", async () => {
         serveFetchJobs("ok");
         server.use(

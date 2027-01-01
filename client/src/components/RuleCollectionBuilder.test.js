@@ -188,6 +188,17 @@ describe("RuleCollectionBuilder import", () => {
         expect(wrapper.emitted("importing")).toEqual([[true], [false]]);
     });
 
+    it("lists what failed to download although the import job is ok", async () => {
+        const failed = { ...dataset(2), state: "error", misc_info: "Failed to fetch url: 504 for 2.txt" };
+        mockFetchImports(serverMock, { items: [dataset(1), failed] });
+        const wrapper = await mountAndImport();
+        expect(wrapper.emitted("onCreate")).toBeUndefined();
+        const failures = wrapper.find('[data-description="fetch failures"]').text();
+        expect(failures).toContain("Some of the data could not be imported");
+        expect(failures).toContain("504 for 2.txt");
+        expect(failures).not.toContain("1.txt");
+    });
+
     it("says that it can't check the import, and is done once it can", async () => {
         mockFetchImports(serverMock, { items: [dataset(1), dataset(2)] });
         serverMock.server.use(
