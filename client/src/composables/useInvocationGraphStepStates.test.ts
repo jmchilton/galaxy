@@ -8,6 +8,7 @@ describe("getStepStateFromJobStates", () => {
         { jobStates: ["ok", "queued", "running"], state: "running" },
         { jobStates: ["ok", "new", "paused"], state: "paused" },
         { jobStates: ["ok", "deleting"], state: "deleted" },
+        { jobStates: ["ok", "deleted"], state: "deleted" },
     ])("is $state for jobs that are $jobStates", ({ jobStates, state }) => {
         expect(getStepStateFromJobStates(jobStates)).toBe(state);
     });

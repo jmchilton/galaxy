@@ -8,11 +8,12 @@ import {
     faSpinner,
     faTrash,
 } from "@fortawesome/free-solid-svg-icons";
-import { computed, type Ref, ref, set } from "vue";
+import { computed, type Ref, ref, set, watch } from "vue";
 
 import { fetchCollectionSummary } from "@/api/datasetCollections";
 import { fetchDatasetDetails } from "@/api/datasets";
 import type { InvocationStep, StepJobSummary, WorkflowInvocationElementView } from "@/api/invocations";
+import { NON_TERMINAL_STATES } from "@/api/jobs";
 import type { StoredWorkflowDetailed } from "@/api/workflows";
 import { getContentItemState } from "@/components/History/Content/model/states";
 import { isWorkflowInput } from "@/components/Workflow/constants";
@@ -91,6 +92,10 @@ export function getStepStateFromJobStates(jobStates: string[]): GraphStep["state
             return state as GraphStep["state"];
         }
     }
+    // Some jobs were deleted, and the others are done
+    if (jobStates.includes("deleted") && !jobStates.some((state) => NON_TERMINAL_STATES.includes(state))) {
+        return "deleted";
+    }
     return undefined;
 }
 
@@ -126,6 +131,17 @@ export function useInvocationGraph(
     const refreshSteps = rerunWhileBusy(async () => {
         if (stepsJobsSummary.value) {
             await updateSteps(stepsJobsSummary.value);
+        }
+    });
+
+    // Follow the invocation and job summaries polled by the parent, once the workflow has loaded.
+    watch([invocation, stepsJobsSummary], async () => {
+        if (loadedWorkflow.value) {
+            try {
+                await refreshSteps();
+            } catch (e) {
+                console.error("Failed to update invocation graph steps", e);
+            }
         }
     });
 

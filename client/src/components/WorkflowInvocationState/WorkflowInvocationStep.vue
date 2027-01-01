@@ -3,12 +3,16 @@ import { faTimesCircle } from "@fortawesome/free-regular-svg-icons";
 import { faInfoCircle } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { BAlert, BTab, BTabs } from "bootstrap-vue";
+import { countBy } from "lodash";
+import isEqual from "lodash.isequal";
 import { computed, onUnmounted, ref, watch } from "vue";
 
 import type { WorkflowInvocationElementView } from "@/api/invocations";
 import type { WorkflowStepTyped } from "@/api/workflows";
 import type { GraphStep } from "@/composables/useInvocationGraph";
 import { useInvocationStore } from "@/stores/invocationStore";
+
+import { UNSETTLED_STATES } from "./util";
 
 import Heading from "../Common/Heading.vue";
 import JobStep from "./JobStep.vue";
@@ -19,7 +23,8 @@ import WorkflowStepTitle from "./WorkflowStepTitle.vue";
 import GenericHistoryItem from "@/components/History/Content/GenericItem.vue";
 import LoadingSpan from "@/components/LoadingSpan.vue";
 
-const TERMINAL_JOB_STATES = ["ok", "error", "deleted", "paused"];
+/** A job that is being deleted is about to change once more, although it counts as settled */
+const CHANGING_JOB_STATES = [...UNSETTLED_STATES, "deleting"];
 
 const props = defineProps<{
     /** The invocation the step belongs to */
@@ -107,7 +112,7 @@ const stepIsTerminal = computed<boolean | null>(() => {
     }
     const isTerminal =
         ["scheduled", "cancelled", "failed", "completed"].includes(stepDetails.value.state) &&
-        stepDetails.value.jobs.every((job) => TERMINAL_JOB_STATES.includes(job.state));
+        !stepDetails.value.jobs.some((job) => CHANGING_JOB_STATES.includes(job.state));
     return isTerminal;
 });
 
@@ -116,6 +121,22 @@ watch(
     (newVal) => {
         if (newVal === false) {
             pollStepUntilTerminal();
+        }
+    },
+    { immediate: true },
+);
+
+// Jobs can still change after they are settled: the user may resume or cancel paused ones.
+// A collapsed step waits until it's opened, because this can happen to hundreds of steps at once.
+watch(
+    [() => props.graphStep?.jobs, computedExpanded],
+    ([jobStates, isExpanded]) => {
+        if (!isExpanded) {
+            return;
+        }
+        const isOutdated = jobStates && !isEqual(jobStates, countBy(stepDetails.value?.jobs, "state"));
+        if (isOutdated && stepIsTerminal.value && invocationStepId.value) {
+            invocationStore.fetchInvocationStepById({ id: invocationStepId.value });
         }
     },
     { immediate: true },
@@ -155,7 +176,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div class="d-flex" :data-step="props.workflowStep.id">
+    <div class="d-flex" :data-step="props.workflowStep.id" :data-step-state="graphStep?.state">
         <div :class="{ 'ui-portlet-section': !inGraphView }" style="width: 100%">
             <div
                 v-if="!inGraphView"
