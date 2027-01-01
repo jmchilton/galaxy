@@ -537,13 +537,31 @@ steps:
             assert hdca["visible"]
             assert isoparse(hdca["update_time"]) > (isoparse(first_update_time))
 
+    @skip_without_tool("detect_errors_aggressive")
+    @skip_without_tool("cat")
+    def test_rerun_output_has_place_of_failed_output(self):
+        with self.dataset_populator.test_history() as history_id:
+            failed, waiting = self._run_failed_and_waiting_job(history_id)
+            job_id = failed["jobs"][0]["id"]
+            inputs = {"error_bool": "false", "rerun_remap_job_id": job_id}
+            rerun = self._run_detect_errors(history_id=history_id, inputs=inputs)
+            self.dataset_populator.wait_for_job(waiting["jobs"][0]["id"], assert_ok=True)
+            visible = self.dataset_populator.get_history_contents(history_id, {"visible": True})
+            assert [(content["hid"], content["id"]) for content in visible] == [
+                (1, rerun["outputs"][0]["id"]),
+                (2, waiting["outputs"][0]["id"]),
+            ]
+
     @skip_without_tool("collection_creates_pair_format")
     def test_rerun_replaces_elements_of_all_output_collections(self):
         with self.dataset_populator.test_history() as history_id:
             input1 = {"src": "hda", "id": self.dataset_populator.new_dataset(history_id)["id"]}
             run = self._run_creating_two_collections(history_id, {"input1": input1})
+            visible = self._visible_contents(history_id)
+            assert len(visible) == 3
             inputs = {"input1": input1, "rerun_remap_job_id": run["jobs"][0]["id"]}
             rerun = self._run_creating_two_collections(history_id, inputs)
+            assert self._visible_contents(history_id) == visible
             assert len(run["output_collections"]) == 2
             element_dataset_ids: set[str] = set()
             for collection in run["output_collections"]:
@@ -551,10 +569,77 @@ steps:
                 element_dataset_ids.update(element["object"]["id"] for element in details["elements"])
             assert element_dataset_ids == {output["id"] for output in rerun["outputs"]}
 
+    @skip_without_tool("output_filter_with_input")
+    def test_rerun_of_mapped_over_job_shows_additional_output(self):
+        with self.dataset_populator.test_history() as history_id:
+            fetch_response = self.dataset_collection_populator.create_list_in_history(
+                history_id, contents=[("a", "a"), ("b", "b")], wait=True
+            ).json()
+            hdca = self.dataset_collection_populator.wait_for_fetched_collection(fetch_response)
+            inputs: dict[str, Any] = {
+                "input_1": {"batch": True, "values": [{"src": "hdca", "id": hdca["id"]}]},
+                "produce_out_1": False,
+            }
+            run = self.dataset_populator.run_tool("output_filter_with_input", inputs, history_id)
+            self.dataset_populator.wait_for_history(history_id, assert_ok=True)
+            visible = self._visible_contents(history_id)
+            job_id = run["jobs"][0]["id"]
+            inputs = self.dataset_populator.build_for_rerun(job_id)["state_inputs"]
+            inputs.update({"produce_out_1": True, "rerun_remap_job_id": job_id})
+            rerun = self.dataset_populator.run_tool("output_filter_with_input", inputs, history_id)
+            self.dataset_populator.wait_for_history(history_id, assert_ok=True)
+            # The other output is in the collection of the first run.
+            outputs = {output["output_name"]: output["id"] for output in rerun["outputs"]}
+            assert outputs.keys() == {"out_1", "out_3"}
+            assert set(self._visible_contents(history_id)) == {*visible, ("dataset", outputs["out_1"])}
+
+    @skip_without_tool("collection_creates_pair_format")
+    def test_rerun_in_other_history_shows_its_output_collections(self):
+        with self.dataset_populator.test_history() as history_id:
+            input1 = {"src": "hda", "id": self.dataset_populator.new_dataset(history_id)["id"]}
+            run = self._run_creating_two_collections(history_id, {"input1": input1})
+            visible = self._visible_contents(history_id)
+            assert len(visible) == 3
+            inputs = {"input1": input1, "rerun_remap_job_id": run["jobs"][0]["id"]}
+            with self.dataset_populator.test_history() as other_history_id:
+                rerun = self._run_creating_two_collections(other_history_id, inputs)
+                assert self._visible_contents(history_id) == visible
+                # The rerun also has the collections of the job that it replaced.
+                new_ids = {c["id"] for c in rerun["output_collections"]} - {c["id"] for c in run["output_collections"]}
+                assert len(new_ids) == 2
+                assert set(self._visible_contents(other_history_id)) == {("dataset_collection", id) for id in new_ids}
+
     def _run_creating_two_collections(self, history_id: str, inputs: dict[str, Any]) -> dict[str, Any]:
         run = self.dataset_populator.run_tool("collection_creates_pair_format", inputs, history_id)
         self.dataset_populator.wait_for_job(run["jobs"][0]["id"], assert_ok=True)
         return run
+
+    @skip_without_tool("detect_errors_aggressive")
+    @skip_without_tool("cat")
+    def test_rerun_in_other_history_leaves_failed_output(self):
+        with self.dataset_populator.test_history() as history_id:
+            failed, waiting = self._run_failed_and_waiting_job(history_id)
+            visible = self._visible_contents(history_id)
+            assert len(visible) == 2
+            inputs = {"error_bool": "false", "rerun_remap_job_id": failed["jobs"][0]["id"]}
+            with self.dataset_populator.test_history() as other_history_id:
+                rerun = self._run_detect_errors(history_id=other_history_id, inputs=inputs)
+                self.dataset_populator.wait_for_job(waiting["jobs"][0]["id"], assert_ok=True)
+                assert self._visible_contents(history_id) == visible
+                assert self._visible_contents(other_history_id) == [("dataset", rerun["outputs"][0]["id"])]
+
+    def _run_failed_and_waiting_job(self, history_id: str) -> tuple[dict, dict]:
+        failed = self._run_detect_errors(history_id=history_id, inputs={"error_bool": "true"})
+        waiting = self.dataset_populator.run_tool(
+            "cat", {"input1": {"src": "hda", "id": failed["outputs"][0]["id"]}}, history_id
+        )
+        for job in failed["jobs"] + waiting["jobs"]:
+            self.dataset_populator.wait_for_job(job["id"])
+        return failed, waiting
+
+    def _visible_contents(self, history_id: str) -> list[tuple[str, str]]:
+        contents = self.dataset_populator.get_history_contents(history_id, {"visible": True})
+        return [(content["history_content_type"], content["id"]) for content in contents]
 
     def test_rerun_exception_handling(self):
         with self.dataset_populator.test_history() as history_id:

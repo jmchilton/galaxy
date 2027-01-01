@@ -36,8 +36,6 @@ def remap_job_on_rerun(trans: ProvidesHistoryContext, rerun_remap_job_id: int, c
     old_job = _get_job_to_replace(trans, rerun_remap_job_id, current_job)
     # Need to flush here so that referencing outputs by id works
     trans.sa_session.flush()
-    # Start by hiding current job outputs before taking over the old job's (implicit) outputs.
-    current_job.hide_outputs(flush=False)
     _copy_actions_and_identifiers(trans, old_job, current_job)
     # The jobs can have different outputs, if the settings of one filter them out or if the old job discovered some.
     old_outputs = {jtod.name: jtod.dataset for jtod in old_job.output_datasets}
@@ -45,8 +43,8 @@ def remap_job_on_rerun(trans: ProvidesHistoryContext, rerun_remap_job_id: int, c
         old_outputs[jtod.name]: jtod.dataset for jtod in current_job.output_datasets if jtod.name in old_outputs
     }
     _resume_dependent_jobs(current_job, replacements)
-    for jtod in old_job.output_datasets:
-        jtod.dataset.visible = False
+    # Before the output collections, because from then on the rerun's own ones can't be told from those of the old job.
+    _take_over_places_in_history(old_job, current_job, replacements)
     _take_over_output_collections(old_job, current_job, replacements)
     _take_over_workflow_step(old_job, current_job)
 
@@ -103,9 +101,24 @@ def _resume_dependent_jobs(current_job: Job, replacements: ReplacementsT) -> Non
                 if p.name in input_values:
                     p.value = json.dumps(input_values[p.name])
             jtid.dataset = new_output
-            new_output.hid = old_output.hid
             dependent_job.resume(flush=False)
             log.info(f"Job {dependent_job.id} input HDA {old_output.id} remapped to new HDA {new_output.id}")
+
+
+def _take_over_places_in_history(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
+    """Show the outputs of the rerun instead of the old ones, except for those that the user finds in a collection."""
+    old_collections = {
+        (jtodc.name, jtodc.dataset_collection_instance.history_id)
+        for jtodc in old_job.output_dataset_collection_instances
+    }
+    for output_association in current_job.output_datasets + current_job.output_dataset_collection_instances:
+        if (output_association.name, output_association.item.history_id) in old_collections:
+            output_association.item.visible = False
+    if current_job.history_id == old_job.history_id:
+        for old_output, new_output in replacements.items():
+            new_output.hid = old_output.hid
+        for jtod in old_job.output_datasets:
+            jtod.dataset.visible = False
 
 
 def _take_over_output_collections(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:

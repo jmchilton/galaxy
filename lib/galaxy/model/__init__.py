@@ -2569,13 +2569,6 @@ class Job(Base, JobLike, UsesCreateAndUpdateTime, Dictifiable, Serializable):
                 log.exception(f"Error trying to determine if job {self.id} is remappable")
         return False
 
-    def hide_outputs(self, flush=True):
-        for output_association in self.output_datasets + self.output_dataset_collection_instances:
-            output_association.item.visible = False
-        if flush:
-            session = required_object_session(self)
-            session.commit()
-
 
 class Task(Base, JobLike, RepresentById):
     """
