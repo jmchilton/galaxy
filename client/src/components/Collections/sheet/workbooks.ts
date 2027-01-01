@@ -1,6 +1,5 @@
 import { GalaxyApi, type SampleSheetColumnDefinition, type SampleSheetColumnDefinitions } from "@/api";
 import { createWorkbook, createWorkbookForCollection, type SampleSheetCollectionType } from "@/api/datasetCollections";
-import { stripExtension } from "@/components/Collections/common/stripExtension";
 import type { PrefixColumnsType } from "@/components/Collections/wizard/types";
 
 export async function downloadWorkbook(
@@ -77,27 +76,6 @@ export function parseWorkbook(
     };
     return GalaxyApi().POST("/api/sample_sheet_workbook/parse", {
         body: parseBody,
-    });
-}
-
-export function withAutoListIdentifiers(rows: string[][]): string[][] {
-    const seenBasenames = new Map<string, number>();
-    return rows.map((row) => {
-        if (row.length === 1 && row[0]) {
-            const uri = row[0];
-            let basename = uri.split("/").pop() || uri;
-
-            if (seenBasenames.has(basename)) {
-                const count = seenBasenames.get(basename)! + 1;
-                seenBasenames.set(basename, count);
-                basename = `${basename}_${count}`;
-            } else {
-                seenBasenames.set(basename, 1);
-            }
-
-            return [uri, stripExtension(basename)];
-        }
-        return row;
     });
 }
 

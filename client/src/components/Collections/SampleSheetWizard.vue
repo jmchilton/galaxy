@@ -10,9 +10,9 @@ import {
     type SampleSheetCollectionType,
 } from "@/api/datasetCollections";
 import type { FetchDataPayload, HdcaUploadTarget } from "@/api/tools";
-import { stripExtension } from "@/components/Collections/common/stripExtension";
 import { useWorkbookDropHandling } from "@/components/Collections/common/useWorkbooks";
-import { downloadWorkbook, parseWorkbook, withAutoListIdentifiers } from "@/components/Collections/sheet/workbooks";
+import { fileNameFromUri, rowsForPairs, withAutoListIdentifiers } from "@/components/Collections/sheet/identifiers";
+import { downloadWorkbook, parseWorkbook } from "@/components/Collections/sheet/workbooks";
 import type {
     AnyParsedSampleSheetWorkbook,
     InitialElements,
@@ -231,18 +231,9 @@ const initialElements = computed<InitialElements>(() => {
     } else {
         if (pairs.value) {
             // if we have pairs, we return them as initial elements.
-            const rows: InitialElements = [];
-            for (const pair of pairs.value) {
-                rows.push([pair.forward.uri, pair.reverse.uri, pair.name]);
-            }
-            if (props.collectionType === "sample_sheet:paired_or_unpaired") {
-                // if we have paired_or_unpaired collection, add the unpaired datasets as well.
-                for (const unpaired_entry of unpaired.value ?? []) {
-                    const identifier = stripExtension(guessUriFilename(unpaired_entry.uri));
-                    rows.push([unpaired_entry.uri, "", identifier]);
-                }
-            }
-            return rows;
+            // if we have paired_or_unpaired collection, add the unpaired datasets as well.
+            const canBeUnpaired = props.collectionType === "sample_sheet:paired_or_unpaired";
+            return rowsForPairs(pairs.value, (canBeUnpaired && unpaired.value) || []);
         } else if (sourceFrom.value == "remote_files") {
             const rows: InitialElements = [];
             for (const uri of uris.value) {
@@ -250,9 +241,9 @@ const initialElements = computed<InitialElements>(() => {
             }
             return withAutoListIdentifiers(rows);
         } else if (sourceFrom.value == "pasted_table") {
-            return withAutoListIdentifiers(pasteData.value) as InitialElements;
+            return withAutoListIdentifiers(pasteData.value);
         } else if (sourceFrom.value == "dataset_as_table") {
-            return withAutoListIdentifiers(tabularDatasetContents.value) as InitialElements;
+            return withAutoListIdentifiers(tabularDatasetContents.value);
         } else if (sourceFrom.value == "collection") {
             if (!targetCollection.value) {
                 console.log("LOGIC ERROR: calling initial element for collection without collection contents fetched");
@@ -282,19 +273,8 @@ const pastedDataLooksPrePaired = computed(() => {
     }
 });
 
-function guessUriFilename(uri: string): string {
-    const parts = uri.split("/");
-    const last_part = parts[parts.length - 1] ?? uri;
-    if (last_part.indexOf("?") !== -1) {
-        // remove the query string
-        return last_part.split("?")[0] as string;
-    } else {
-        return last_part;
-    }
-}
-
 function adaptUriToAutoPair(uri: string): { name: string; uri: string } {
-    return { name: guessUriFilename(uri), uri };
+    return { name: fileNameFromUri(uri), uri };
 }
 
 const toAutoPair = computed(() => {
