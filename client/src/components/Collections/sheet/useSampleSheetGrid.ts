@@ -7,7 +7,7 @@ import type { SampleSheetColumnDefinition } from "@/api";
 // const rowData = ref([{ "replicate number": 1, treatment: "treatment1", "is control?": true }]);
 export type AgRowData = Record<string, unknown>;
 
-export function buildsSampleSheetGrid(initializeRowData: (rowData: AgRowData[]) => void) {
+export function buildsSampleSheetGrid(buildRows: () => AgRowData[]) {
     const rowData = ref<AgRowData[]>([]);
 
     const sampleSheetStyle = computed(() => {
@@ -15,8 +15,7 @@ export function buildsSampleSheetGrid(initializeRowData: (rowData: AgRowData[]) 
     });
 
     function initialize() {
-        rowData.value.splice(0, rowData.value.length);
-        initializeRowData(rowData.value);
+        rowData.value = buildRows(); // The grid only notices a new array.
     }
 
     return {

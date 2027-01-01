@@ -22,7 +22,8 @@ const props = defineProps<Props>();
 
 const { collection, collectionLoadError } = useDetailedCollection(props);
 
-function initializeRowData(rowData: AgRowData[]) {
+function buildRows() {
+    const rows: AgRowData[] = [];
     const collectionDetailed = collection.value;
     if (collectionDetailed) {
         for (const element of collectionDetailed.elements) {
@@ -30,14 +31,14 @@ function initializeRowData(rowData: AgRowData[]) {
             (collectionDetailed.column_definitions || []).forEach((colDef, colIndex) => {
                 row[colDef.name] = element.columns ? element.columns[colIndex] : null;
             });
-            rowData.push(row);
+            rows.push(row);
         }
     }
 
-    return [];
+    return rows;
 }
 
-const { rowData, initialize, sampleSheetStyle } = buildsSampleSheetGrid(initializeRowData);
+const { rowData, initialize, sampleSheetStyle } = buildsSampleSheetGrid(buildRows);
 
 const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid(resize);
 

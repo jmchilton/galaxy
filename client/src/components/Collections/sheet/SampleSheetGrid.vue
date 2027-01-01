@@ -3,7 +3,7 @@ import { faDownload } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import type { ColDef, ValueSetterParams } from "ag-grid-community";
 import { BCol, BInputGroup, BLink, BRow } from "bootstrap-vue";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 
 import type {
     CollectionElementIdentifiers,
@@ -79,7 +79,8 @@ const showExtension = computed(() => {
 
 const extraColumns = ref<ParsedFetchWorkbookColumn[]>([]);
 
-function initializeRowData(rowData: AgRowData[]) {
+function buildRows() {
+    const rows: AgRowData[] = [];
     const initialElements = props.initialElements;
     if ("rows" in initialElements) {
         for (const parsedRow of initialElements.rows) {
@@ -87,7 +88,7 @@ function initializeRowData(rowData: AgRowData[]) {
             for (const key in parsedRow) {
                 row[key] = parsedRow[key];
             }
-            rowData.push(row);
+            rows.push(row);
         }
         extraColumns.value = initialElements.extra_columns || [];
     } else if ("elements" in initialElements) {
@@ -96,7 +97,7 @@ function initializeRowData(rowData: AgRowData[]) {
             (props.columnDefinitions || []).forEach((colDef) => {
                 row[colDef.name] = initialValue(colDef);
             });
-            rowData.push(row);
+            rows.push(row);
         }
     } else {
         for (const initialElement of initialElements) {
@@ -115,12 +116,13 @@ function initializeRowData(rowData: AgRowData[]) {
             (props.columnDefinitions || []).forEach((colDef) => {
                 row[colDef.name] = initialValue(colDef);
             });
-            rowData.push(row);
+            rows.push(row);
         }
     }
+    return rows;
 }
 
-const { rowData, initialize, sampleSheetStyle } = buildsSampleSheetGrid(initializeRowData);
+const { rowData, initialize, sampleSheetStyle } = buildsSampleSheetGrid(buildRows);
 
 const { gridApi, AgGridVue, onGridReady, theme } = useAgGrid(resize);
 
@@ -130,25 +132,7 @@ function resize() {
     }
 }
 
-watch(
-    () => {
-        props.initialElements;
-    },
-    () => {
-        initialize();
-        // is this block needed?
-        if (gridApi.value) {
-            const params = {
-                force: true,
-                suppressFlash: true,
-            };
-            gridApi.value!.refreshCells(params);
-        }
-    },
-    {
-        immediate: true,
-    },
-);
+initialize();
 
 function validate(value: string, columnDefinition: SampleSheetColumnDefinition): boolean {
     if (columnDefinition.restrictions && !columnDefinition.restrictions.includes(value)) {
@@ -369,8 +353,6 @@ const name = ref<string>("Sample Sheet for Workflow Input");
 if ("name" in props.initialElements) {
     name.value = `${props.initialElements.name} (as sample sheet)` || name.value;
 }
-
-initialize();
 
 type ColumnDefinition = components["schemas"]["SampleSheetColumnDefinition"];
 
