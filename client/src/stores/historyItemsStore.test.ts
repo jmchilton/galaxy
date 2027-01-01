@@ -1,6 +1,8 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { computed } from "vue";
 
+import type { HistoryItemSummary } from "@/api";
 import { useHistoryItemsStore } from "@/stores/historyItemsStore";
 import { urlData } from "@/utils/url";
 
@@ -31,5 +33,61 @@ describe("useHistoryItemsStore", () => {
         const store = useHistoryItemsStore();
 
         expect(store.getTotalMatchesCount("history-a")).toBeUndefined();
+    });
+
+    describe("items with the same number", () => {
+        const original = { id: "original", hid: 1, deleted: false, create_time: "2027-01-01T10:00:00" };
+        const later = { id: "later", hid: 1, deleted: false, create_time: "2027-01-01T11:00:00" };
+        const last = { id: "last", hid: 1, deleted: false, create_time: "2027-01-01T12:00:00" };
+
+        function shownAfter(...payloads: object[][]) {
+            const store = useHistoryItemsStore();
+            payloads.forEach((payload) => store.saveHistoryItems("history-a", payload as HistoryItemSummary[]));
+            return store
+                .getHistoryItems("history-a", "")
+                .map((item) => [item.id, item.sub_items?.map((subItem) => subItem.id)]);
+        }
+
+        it.each([
+            ["in the order of their age", [{ ...original, visible: false }, later]],
+            ["in the reverse order", [later, { ...original, visible: false }]],
+        ])("shows the visible item above a hidden one that it replaced, %s", (_order, items) => {
+            const visible = items.map((item) => ({ visible: true, ...item }));
+            expect(shownAfter([{ ...original, visible: true }], visible)).toEqual([["later", ["original"]]]);
+        });
+
+        it("updates a converted item below the original", () => {
+            const converted = { ...later, visible: false, state: "queued" };
+            shownAfter([{ ...original, visible: true, state: "ok" }], [converted], [{ ...converted, state: "ok" }]);
+            const [item] = useHistoryItemsStore().getHistoryItems("history-a", "");
+            expect(item?.id).toBe("original");
+            expect(item?.sub_items).toEqual([expect.objectContaining({ id: "later", state: "ok" })]);
+        });
+
+        it("keeps the list if the same items come again", () => {
+            const items = () => [
+                { ...original, visible: true },
+                { ...later, visible: false },
+            ];
+            shownAfter(items());
+            const list = computed(() => useHistoryItemsStore().getHistoryItems("history-a", ""));
+            const before = list.value;
+            shownAfter(items());
+            expect(list.value).toBe(before);
+        });
+
+        it("shows the last of several replacements", () => {
+            const first = { ...later, visible: true, state: "error" };
+            expect(
+                shownAfter(
+                    [{ ...original, visible: true }],
+                    [first, { ...original, visible: false }],
+                    [
+                        { ...last, visible: true },
+                        { ...first, visible: false },
+                    ],
+                ),
+            ).toEqual([["last", ["later", "original"]]]);
+        });
     });
 });

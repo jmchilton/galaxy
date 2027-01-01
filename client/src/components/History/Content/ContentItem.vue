@@ -389,7 +389,7 @@ function unexpandedClick(event: Event) {
                     <BButton
                         v-if="item.sub_items?.length && !isSubItem"
                         v-b-tooltip.hover
-                        title="Show converted items"
+                        title="Show hidden items with the same number"
                         tabindex="0"
                         class="display-btn px-1 align-items-center"
                         size="sm"
