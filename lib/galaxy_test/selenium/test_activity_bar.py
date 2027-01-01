@@ -106,5 +106,38 @@ class TestActivityBar(SeleniumTestCase):
         libraries.wait_for_visible()
         rules.wait_for_absent_or_hidden()
 
+    @selenium_test
+    def test_bar_is_saved_per_user(self):
+        # The test logs its first user back in, so it registers that user itself: the
+        # user the class starts with may be a configured account with its own password.
+        self.logout()
+        email = self._get_random_email()
+        self.register(email)
+        self.home_and_wait_for_user()
+        libraries = self.components.activity_bar.item(id="libraries")
+        self.activity_bar_hide("libraries")
+
+        self.logout()
+        self.register()
+        self.home_and_wait_for_user()
+        libraries.wait_for_visible()
+        self._wait_for_more_panel_to_list_as_shown("libraries")
+
+        self.logout()
+        self.submit_login(email)
+        self.home_and_wait_for_user()
+        libraries.wait_for_absent_or_hidden()
+        self._wait_for_more_panel_to_list_as_hidden("libraries")
+
+    def _wait_for_more_panel_to_list_as_shown(self, activity_id: str):
+        self.activity_bar_open_more()
+        # the row of an activity that is on the bar offers to hide it
+        self.components.activity_bar.more_panel.hide(id=activity_id).wait_for_visible()
+
+    def _wait_for_more_panel_to_list_as_hidden(self, activity_id: str):
+        self.activity_bar_open_more()
+        # the row of an activity that is off the bar offers to show it
+        self.components.activity_bar.more_panel.show(id=activity_id).wait_for_visible()
+
     def _wait_for_listed_ids(self, ids: list[str], description: str):
         self._wait_on(lambda: self.activity_bar_more_listed_ids() == ids, f"the More panel to list {description}")
