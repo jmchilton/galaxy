@@ -71,6 +71,29 @@ const SINGLE_INSTANCE_STATES = ["error", "running", "paused", "deleting"];
 /** All jobs need to be in one of these states for the graph step to be in that state */
 const ALL_INSTANCES_STATES = ["deleted", "skipped", "new", "queued"];
 
+/** Given the job states for a step, if the states fall into a single instance state
+ * or all instances state, return the state of the step.
+ * @param jobStates - The different states that the step's jobs are in
+ * @returns The state for the graph step or `undefined` if the states don't match any
+ *          single instance state or all instances state
+ * */
+export function getStepStateFromJobStates(jobStates: string[]): GraphStep["state"] | undefined {
+    for (const state of SINGLE_INSTANCE_STATES) {
+        if (jobStates.includes(state)) {
+            if (state === "deleting") {
+                return "deleted";
+            }
+            return state as GraphStep["state"];
+        }
+    }
+    for (const state of ALL_INSTANCES_STATES) {
+        if (jobStates.every((jobState) => jobState === state)) {
+            return state as GraphStep["state"];
+        }
+    }
+    return undefined;
+}
+
 /** Composable that creates a readonly invocation graph and loads it onto a workflow editor canvas for display.
  * @param invocation - The invocation to display in graph view
  * @param workflowId - The id of the workflow that was invoked
@@ -281,29 +304,6 @@ export function useInvocationGraph(
             graphStep.state = newState;
             setHeaderClass(graphStep);
         }
-    }
-
-    /** Given the job states for a step, if the states fall into a single instance state
-     * or all instances state, return the state of the step.
-     * @param jobStates - The job states for a step
-     * @returns The state for the graph step or `undefined` if the states don't match any
-     *          single instance state or all instances state
-     * */
-    function getStepStateFromJobStates(jobStates: string[]): GraphStep["state"] | undefined {
-        for (const state of SINGLE_INSTANCE_STATES) {
-            if (jobStates.includes(state)) {
-                if (state === "deleting") {
-                    return "deleted";
-                }
-                return state as GraphStep["state"];
-            }
-        }
-        for (const state of ALL_INSTANCES_STATES) {
-            if (jobStates.every((jobState) => jobState === state)) {
-                return state as GraphStep["state"];
-            }
-        }
-        return undefined;
     }
 
     function setHeaderClass(graphStep: GraphStep) {
