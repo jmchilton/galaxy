@@ -3,9 +3,13 @@ from typing import (
     cast,
     Optional,
 )
+from unittest import mock
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import (
+    select,
+    update,
+)
 
 from galaxy import model
 from galaxy.app_unittest_utils import tools_support
@@ -193,6 +197,40 @@ class TestDefaultToolAction(TestCase, tools_support.UsesTools):
         output = self.__execute_filter_on_input_ext(hdca_id)
         assert list(output) == ["out_tabular"]
 
+    def test_failed_remap_changes_nothing(self):
+        session = self.app.model.context
+        self.trans.user = model.User(email="rerun@example.org", password="password")
+        session.add(self.trans.user)
+        session.commit()
+        self.app.config.track_jobs_in_database = True
+        self.app._toolbox = mock.Mock(get_tool=mock.Mock(return_value=None))
+        failed_job, outputs = self._simple_execute()
+        failed_output = outputs["out1"]
+        waiting_job = model.Job()
+        waiting_job.user = self.trans.user
+        waiting_job.state = model.Job.states.PAUSED
+        waiting_job.add_input_dataset("input1", failed_output)
+        session.add(waiting_job)
+        session.commit()
+        job_ids = {failed_job.id, waiting_job.id}
+
+        def waiting_job_and_failed_output():
+            return waiting_job.state, waiting_job.input_datasets[0].dataset, failed_output.visible
+
+        # This is the last step, so everything else has been changed by then.
+        with mock.patch("galaxy.tools.actions.rerun._take_over_workflow_step", side_effect=ValueError("no step")):
+            with pytest.raises(ValueError, match="no step"):
+                self._simple_execute(rerun_remap_job_id=failed_job.id)
+        # Like the callers that go on after an error.
+        session.commit()
+
+        assert set(session.scalars(select(model.Job.id))) == job_ids
+        assert waiting_job_and_failed_output() == (model.Job.states.PAUSED, failed_output, True)
+
+        rerun, outputs = self._simple_execute(rerun_remap_job_id=failed_job.id)
+        assert set(session.scalars(select(model.Job.id))) == {*job_ids, rerun.id}
+        assert waiting_job_and_failed_output() == (model.Job.states.NEW, outputs["out1"], False)
+
     def __execute_filter_on_input_ext(self, hdca_id):
         hdca = self.app.model.context.get_one(model.HistoryDatasetCollectionAssociation, hdca_id)
         incoming = {"param1": hdca.collection.elements[0].hda, "param2": hdca}
@@ -227,7 +265,7 @@ class TestDefaultToolAction(TestCase, tools_support.UsesTools):
         session.commit()
         return hda
 
-    def _simple_execute(self, contents=None, incoming=None):
+    def _simple_execute(self, contents=None, incoming=None, rerun_remap_job_id=None):
         if contents is None:
             contents = tools_support.SIMPLE_TOOL_CONTENTS
         if incoming is None:
@@ -238,6 +276,7 @@ class TestDefaultToolAction(TestCase, tools_support.UsesTools):
             trans=self.trans,
             history=self.history,
             incoming=incoming,
+            rerun_remap_job_id=rerun_remap_job_id,
         )
         return job, out_data
 

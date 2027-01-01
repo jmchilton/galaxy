@@ -30,31 +30,25 @@ def remap_job_on_rerun(trans: ProvidesHistoryContext, rerun_remap_job_id: int, c
     If a job fails, the user has the option to try the job again with changed parameters. Jobs that wait for the
     outputs of the old job are resumed with the outputs of the rerun instead, and the output collections of the old
     job follow the rerun.
+
+    This changes many objects that belong together, so it leaves the commit to the caller.
     """
     old_job = _get_job_to_replace(trans, rerun_remap_job_id, current_job)
     # Need to flush here so that referencing outputs by id works
-    session = trans.sa_session()
-    try:
-        session.expire_on_commit = False
-        session.commit()
-    finally:
-        session.expire_on_commit = True
-    try:
-        # Start by hiding current job outputs before taking over the old job's (implicit) outputs.
-        current_job.hide_outputs(flush=False)
-        _copy_actions_and_identifiers(trans, old_job, current_job)
-        # The jobs can have different outputs, if the settings of one filter them out or if the old job discovered some.
-        old_outputs = {jtod.name: jtod.dataset for jtod in old_job.output_datasets}
-        replacements = {
-            old_outputs[jtod.name]: jtod.dataset for jtod in current_job.output_datasets if jtod.name in old_outputs
-        }
-        _resume_dependent_jobs(current_job, replacements)
-        for jtod in old_job.output_datasets:
-            jtod.dataset.visible = False
-        _take_over_output_collections(old_job, current_job, replacements)
-        _take_over_workflow_step(old_job, current_job)
-    except Exception:
-        log.exception("Cannot remap rerun dependencies.")
+    trans.sa_session.flush()
+    # Start by hiding current job outputs before taking over the old job's (implicit) outputs.
+    current_job.hide_outputs(flush=False)
+    _copy_actions_and_identifiers(trans, old_job, current_job)
+    # The jobs can have different outputs, if the settings of one filter them out or if the old job discovered some.
+    old_outputs = {jtod.name: jtod.dataset for jtod in old_job.output_datasets}
+    replacements = {
+        old_outputs[jtod.name]: jtod.dataset for jtod in current_job.output_datasets if jtod.name in old_outputs
+    }
+    _resume_dependent_jobs(current_job, replacements)
+    for jtod in old_job.output_datasets:
+        jtod.dataset.visible = False
+    _take_over_output_collections(old_job, current_job, replacements)
+    _take_over_workflow_step(old_job, current_job)
 
 
 def _get_job_to_replace(trans: ProvidesHistoryContext, rerun_remap_job_id: int, current_job: Job) -> Job:
@@ -117,7 +111,7 @@ def _resume_dependent_jobs(current_job: Job, replacements: ReplacementsT) -> Non
                     p.value = json.dumps(input_values[p.name])
             jtid.dataset = new_output
             new_output.hid = old_output.hid
-            dependent_job.resume()
+            dependent_job.resume(flush=False)
             log.info(f"Job {dependent_job.id} input HDA {old_output.id} remapped to new HDA {new_output.id}")
 
 
