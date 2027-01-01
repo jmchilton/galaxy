@@ -3,7 +3,10 @@ import json
 import os
 import time
 from operator import itemgetter
-from typing import Union
+from typing import (
+    Any,
+    Union,
+)
 from unittest import SkipTest
 
 import pytest
@@ -533,6 +536,25 @@ steps:
             )
             assert hdca["visible"]
             assert isoparse(hdca["update_time"]) > (isoparse(first_update_time))
+
+    @skip_without_tool("collection_creates_pair_format")
+    def test_rerun_replaces_elements_of_all_output_collections(self):
+        with self.dataset_populator.test_history() as history_id:
+            input1 = {"src": "hda", "id": self.dataset_populator.new_dataset(history_id)["id"]}
+            run = self._run_creating_two_collections(history_id, {"input1": input1})
+            inputs = {"input1": input1, "rerun_remap_job_id": run["jobs"][0]["id"]}
+            rerun = self._run_creating_two_collections(history_id, inputs)
+            assert len(run["output_collections"]) == 2
+            element_dataset_ids: set[str] = set()
+            for collection in run["output_collections"]:
+                details = self.dataset_populator.get_history_collection_details(history_id, content_id=collection["id"])
+                element_dataset_ids.update(element["object"]["id"] for element in details["elements"])
+            assert element_dataset_ids == {output["id"] for output in rerun["outputs"]}
+
+    def _run_creating_two_collections(self, history_id: str, inputs: dict[str, Any]) -> dict[str, Any]:
+        run = self.dataset_populator.run_tool("collection_creates_pair_format", inputs, history_id)
+        self.dataset_populator.wait_for_job(run["jobs"][0]["id"], assert_ok=True)
+        return run
 
     def test_rerun_exception_handling(self):
         with self.dataset_populator.test_history() as history_id:
