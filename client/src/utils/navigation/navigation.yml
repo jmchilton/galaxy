@@ -651,7 +651,15 @@ data_landing:
     cell: '[data-description="fetch grid"] [aria-rowindex="${row_index}"] [col-id="${column_identifier}"]'
     cell_input: '[data-description="fetch grid"] [aria-rowindex="${row_index}"] [col-id="${column_identifier}"] input'
     execute: 'button#execute'
+    execute_disabled: 'button#execute[aria-disabled="true"]'
     success: '[data-description="fetch landing success"]'
+
+# What an import form lists after some or all of the data could not be imported.
+fetch_failures:
+  selectors:
+    _: '[data-description="fetch failures"]'
+    item: '[data-description="fetch failure"][data-hid="${hid}"]'
+    items: '[data-description="fetch failure"]'
 
 histories:
   selectors:
@@ -1144,7 +1152,7 @@ workflow_run:
     selectors:
       _: '[data-label="${label}"]'
       upload: '${_} [data-description="upload"]'
-      selected_value: '${_} .multiselect__single'
+      selected_value: '${_} .form-select .multiselect__single'
       collection_tab_build_link: '${_} [data-description="collection create tab build"]'
       collection_tab_upload: '${_} [data-description="collection create tab upload"]'
 
@@ -1165,6 +1173,7 @@ workflow_run:
         cell_input: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_identifier}"] input'
         collection_created_message: '[data-description="collection created"]'
         collection_importing_message: '[data-description="collection importing"]'
+        collection_failed_message: '[data-description="collection failed"]'
         select_picker: '.ag-picker-field-icon'
         select_popup:
           type: xpath

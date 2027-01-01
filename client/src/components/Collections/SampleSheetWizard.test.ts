@@ -188,7 +188,7 @@ describe("SampleSheetWizard", () => {
             await flushPromises();
 
             expect(jobPolls).toBe(1);
-            expect(wrapper.find('[data-description="collection importing"]').exists()).toBe(true);
+            expect(wrapper.find('[data-description="collection importing"]').text()).toContain("Bad Gateway");
             expect(wrapper.emitted("failed-collection")).toBeUndefined();
 
             // The watcher polls again and the job has now failed for good.
@@ -229,24 +229,31 @@ describe("SampleSheetWizard", () => {
         expect(wrapper.text()).not.toContain("Failed to create sample sheet collection");
     });
 
-    it("stops asking for a running job once the form is gone", async () => {
+    it("checks the collection again when that fails, and stops once the form is gone", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         try {
-            serveFetchJobs("running");
-            let jobPolls = 0;
+            serveFetchJobs("ok");
+            let checks = 0;
             server.use(
-                http.get("/api/jobs/{job_id}", ({ params, response }) => {
-                    jobPolls++;
-                    return response.untyped(Response.json({ id: params.job_id, state: "running", stderr: "" }));
+                http.get("/api/histories/{history_id}/contents", ({ response }) => {
+                    checks++;
+                    return response("5XX").json({ err_msg: "Bad Gateway", err_code: 0 }, { status: 502 });
                 }),
             );
             const wrapper = await mountAtFillGrid();
             await wrapper.find(".grid-import").trigger("click");
             await flushPromises();
+            await vi.advanceTimersByTimeAsync(3000);
+            await flushPromises();
+
+            expect(checks).toBe(2);
+            expect(wrapper.find('[data-description="collection importing"]').text()).toContain("Bad Gateway");
+            expect(wrapper.find('[data-description="collection failed"]').exists()).toBe(false);
+            expect(wrapper.emitted("failed-collection")).toBeUndefined();
+
             wrapper.unmount();
-            const pollsWhileMounted = jobPolls;
             await vi.advanceTimersByTimeAsync(30000);
-            expect(jobPolls).toBe(pollsWhileMounted);
+            expect(checks).toBe(2);
         } finally {
             vi.useRealTimers();
         }

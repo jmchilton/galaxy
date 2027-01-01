@@ -3456,16 +3456,26 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         self.ag_grid_edit_cell(self.components.collection_builders.list_wizard, column_identifier, row_index, text)
 
     def ag_grid_edit_cell(
-        self, grid: SmartComponent, column_identifier: str, row_index: int, text: str, clear: bool = False
+        self,
+        grid: SmartComponent,
+        column_identifier: str,
+        row_index: int,
+        text: str,
+        clear: bool = False,
+        press_enter: bool = True,
     ):
-        """Edit a cell of ``grid``, a component with ``cell`` and ``cell_input`` selectors."""
+        """Edit a cell of ``grid``, a component with ``cell`` and ``cell_input`` selectors.
+
+        Without ``press_enter`` the cell stays open, as for a user who types and then clicks elsewhere.
+        """
         grid.cell(row_index=row_index, column_identifier=column_identifier).wait_for_and_double_click()
         input = grid.cell_input(row_index=row_index, column_identifier=column_identifier)
         if clear:
             input.wait_for_and_clear_and_send_keys(text)
         else:
             input.wait_for_and_send_keys(text)
-        self.send_enter(input.wait_for_present())
+        if press_enter:
+            self.send_enter(input.wait_for_present())
 
     def collection_builder_set_name(self, name):
         # small sleep here seems to be needed in the case of the

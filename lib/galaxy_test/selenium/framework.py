@@ -876,6 +876,21 @@ def _flat_state(state: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     return flat
 
 
+class UsesFetchFailureAssertions(NavigatesGalaxyMixin):
+    def assert_fetch_failures(self, failed: dict[int, str], partly_imported: bool):
+        """Wait until an import form lists just the ``failed`` datasets (names by hid), each with the reason."""
+        fetch_failures = self.components.fetch_failures
+        text = fetch_failures._.wait_for_text(wait_type=self.wait_types.JOB_COMPLETION)
+        summary = "Some of the data could not be imported" if partly_imported else "The data could not be imported"
+        assert summary in text, text
+        assert len(fetch_failures.items.all()) == len(failed), text
+        for hid, name in failed.items():
+            item_text = fetch_failures.item(hid=hid).wait_for_text()
+            assert item_text.startswith(f"{hid}: {name}\n"), item_text
+            assert "Failed to fetch url" in item_text, item_text
+            self.history_panel_wait_for_hid_state(hid, "error")
+
+
 class RunsToolTests(NavigatesGalaxyMixin):
     """Mixin that drives tool execution through the browser form using tool test definitions."""
 
