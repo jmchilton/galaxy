@@ -34,3 +34,12 @@ class TestMasthead(SeleniumTestCase):
         self.screenshot("masthead_user_menu")
         masthead.preferences.wait_for_and_click()
         self.wait_for_path("user")
+
+    @selenium_test
+    def test_help_opens_about(self):
+        self.home()
+        self.components.masthead.help.wait_for_and_click()
+        self.wait_for_path("about")
+        self.components.about._.wait_for_visible()
+        self.wait_for_loading_messages_to_clear()
+        self.screenshot("about_page")
