@@ -1,3 +1,4 @@
+from galaxy_test.base.workflow_fixtures import WORKFLOW_SIMPLE_CAT_TWICE
 from .framework import (
     selenium_test,
     SeleniumTestCase,
@@ -162,6 +163,33 @@ class TestActivityBar(SeleniumTestCase):
         self.home_and_wait_for_user()
         activity_bar.panel.wait_for_absent_or_hidden()
         activity_bar.close_panel.wait_for_absent_or_hidden()
+
+    @selenium_test
+    def test_workflow_editor_bar_is_separate(self):
+        self.home_and_wait_for_user()
+        activity_bar = self.components.activity_bar
+        self.activity_bar_hide("libraries")
+
+        name = self._get_random_name()
+        self.workflow_populator.upload_yaml_workflow(WORKFLOW_SIMPLE_CAT_TWICE, name=name)
+        self.workflow_index_open_with_name(name)
+        changes = activity_bar.item(id="workflow-undo-redo")
+        changes.wait_for_visible()
+        self.activity_bar_open_more()
+        editor_ids = self.activity_bar_more_listed_ids()
+        assert "workflow-undo-redo" in editor_ids and "libraries" not in editor_ids
+        self.screenshot("activity_bar_workflow_editor_options")
+        self.activity_bar_hide("workflow-undo-redo")
+
+        # the editor closes its Options panel when its activities change; the reset opens it again
+        self.activity_bar_reset()
+        changes.wait_for_visible()
+
+        # resetting the editor's bar left the analysis bar alone
+        self.home_and_wait_for_user()
+        activity_bar.item(id="tools").wait_for_visible()
+        activity_bar.item(id="libraries").wait_for_absent_or_hidden()
+        self._wait_for_more_panel_to_list_as_hidden("libraries")
 
     def _wait_for_more_panel_to_list_as_shown(self, activity_id: str):
         self.activity_bar_open_more()
