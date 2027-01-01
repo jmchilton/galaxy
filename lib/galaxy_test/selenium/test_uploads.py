@@ -6,15 +6,17 @@ import pytest
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 
+from galaxy_test.base.constants import UNAVAILABLE_URL
 from .framework import (
     selenium_test,
     SeleniumTestCase,
+    UsesFetchFailureAssertions,
     UsesHistoryItemAssertions,
 )
 from .upload_activity_helpers import UsesUploadActivity
 
 
-class TestUploads(SeleniumTestCase, UsesHistoryItemAssertions, UsesUploadActivity):
+class TestUploads(SeleniumTestCase, UsesFetchFailureAssertions, UsesHistoryItemAssertions, UsesUploadActivity):
     @selenium_test
     def test_upload_file(self):
         self.upload_context("local-file").stage_local_file(self.get_filename("1.sam")).start()
@@ -439,6 +441,28 @@ PRJDA60709  SAMD00016382    DRX000480   ftp.sra.ebi.ac.uk/vol1/fastq/DRR000/DRR0
         self.components.file_set_wizard.wizard_submit_button.wait_for_and_click()
         self.history_panel_wait_for_hid_deferred(6)
         self.screenshot("rules_deferred_datasets_8_download_complete")
+
+    @selenium_test
+    def test_rules_failed_download_reported(self):
+        self.home()
+        good_url = self.dataset_populator.base64_url_for_string("good\n")
+        content = f"good.txt {good_url}\nunavailable.txt {UNAVAILABLE_URL}"
+        self.upload_context("rule").creating("datasets").from_source("pasted_table").paste_content(content)
+        rule_builder = self.components.rule_builder
+        rule_builder._.wait_for_visible()
+        self.components.tools.activity.wait_for_and_click()  # close the toolbox, as the wizard needs its room
+        self.rule_builder_set_mapping("url", "B")
+        self.rule_builder_set_mapping("name", "A")
+        import_button = self.components.file_set_wizard.wizard_submit_button
+        import_button.wait_for_and_click()
+
+        self.assert_fetch_failures({2: "unavailable.txt"}, partly_imported=True)
+        import_button.assert_disabled()
+        self.screenshot("rules_failed_download")
+        rule_builder.dismiss_import_error.wait_for_and_click()
+        rule_builder._.wait_for_visible()
+        # The rules are still there, or this would stay disabled.
+        import_button.wait_for_clickable()
 
     @selenium_test
     @pytest.mark.local

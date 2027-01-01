@@ -1976,6 +1976,7 @@ rule_builder:
     source: '.rule-source'
     table: '#rules-ag-grid .ag-root'
     extension_select: '.rule-footer-extension-group .extension-select'
+    dismiss_import_error: '[data-description="dismiss import error"]'
 
 charts:
   selectors:

@@ -177,6 +177,7 @@ describe("RuleCollectionBuilder import", () => {
         const wrapper = await mountAndImport();
         expect(wrapper.emitted("onCreate")).toBeUndefined();
         expect(wrapper.text()).toContain("Datasets submitted to Galaxy for creation");
+        expect(wrapper.emitted("importing")).toEqual([[true]]);
     });
 
     it("shows that the import job failed", async () => {
@@ -184,5 +185,42 @@ describe("RuleCollectionBuilder import", () => {
         const wrapper = await mountAndImport();
         expect(wrapper.emitted("onCreate")).toBeUndefined();
         expect(wrapper.text()).toContain("Unknown error encountered while running your data import job");
+        expect(wrapper.emitted("importing")).toEqual([[true], [false]]);
+    });
+
+    it("says that it can't check the import, and is done once it can", async () => {
+        mockFetchImports(serverMock, { items: [dataset(1), dataset(2)] });
+        serverMock.server.use(
+            serverMock.http.get(
+                "/api/histories/{history_id}/contents",
+                ({ response }) => response("5XX").json({ err_msg: "Not now", err_code: 0 }, { status: 522 }),
+                { once: true },
+            ),
+        );
+        const wrapper = await mountAndImport();
+        expect(wrapper.text()).toContain("Could not check the import, trying again. Not now");
+        expect(wrapper.emitted("onCreate")).toBeUndefined();
+
+        await vi.advanceTimersByTimeAsync(3000);
+        await flushPromises();
+        expect(wrapper.emitted("onCreate")).toHaveLength(1);
+    });
+
+    it("gives up when it may not read the job", async () => {
+        mockFetchImports(serverMock, { jobState: "running" });
+        let jobRequests = 0;
+        serverMock.server.use(
+            serverMock.http.get("/api/jobs/{job_id}", ({ response }) => {
+                jobRequests++;
+                return response("4XX").json({ err_msg: "You are not logged in", err_code: 0 }, { status: 403 });
+            }),
+        );
+        const wrapper = await mountAndImport();
+        expect(wrapper.text()).toContain("look for the data in your history. You are not logged in");
+        expect(wrapper.find('[data-description="dismiss import error"]').exists()).toBe(true);
+
+        const requestsUntilError = jobRequests;
+        await vi.advanceTimersByTimeAsync(30000);
+        expect(jobRequests).toBe(requestsUntilError);
     });
 });
