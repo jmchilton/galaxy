@@ -91,23 +91,8 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
     destination = target.get("destination", None)
     assert destination, "No destination defined."
 
-    def expand_elements_from(target_or_item):
-        if target_or_item.get("elements_from"):
-            if items := _expand_elements_from(upload_config, target_or_item):
-                del target_or_item["elements_from"]
-                target_or_item["elements"] = items
-
-    expansion_error = None
-    try:
-        _for_each_src(expand_elements_from, target)
-    except Exception as e:
-        expansion_error = str(e)
-
-    if expansion_error is None:
-        items = target.get("elements", None)
-        assert items is not None, f"No element definition found for destination [{destination}]"
-    else:
-        items = []
+    has_elements = target.get("elements") is not None or target.get("elements_from")
+    assert has_elements, f"No element definition found for destination [{destination}]"
 
     fetched_target = {}
     fetched_target["destination"] = destination
@@ -139,7 +124,14 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
         return target_metadata
 
     def _resolve_item(item):
-        # Might be a dataset or a composite upload.
+        # Might be an archive or directory of items, a dataset or a composite upload.
+        if item.get("elements_from"):
+            elements = _expand_elements_from(upload_config, item)
+            if not elements:
+                raise Exception(f"{EXPANSION_ERROR} It holds no files.")
+            name = _has_src_to_name(item, "unnamed")
+            return {**item, "name": name, "elements": elements_tree_map(_resolve_item_capture_error, elements)}
+
         requested_ext = item.get("ext", None)
         registry = upload_config.registry
         datatype = registry.get_datatype_by_extension(requested_ext)
@@ -370,7 +362,10 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
                                 safe_makedirs(parent_dir)
                             shutil.move(src_path, file_output_path)
 
-                walk_extra_files(extra_files.get("elements", []))
+                if extra_files.get("elements_from"):
+                    walk_extra_files(_expand_elements_from(upload_config, extra_files))
+                else:
+                    walk_extra_files(extra_files.get("elements", []))
 
             # TODO:
             # in galaxy json add 'extra_files' and point at target derived from extra_files:
@@ -417,20 +412,21 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
             return _resolve_item(item)
         except Exception as e:
             rval = {"name": _has_src_to_name(item, "Failed Dataset"), "error_message": str(e)}
+            if item.get("elements_from"):
+                # Tells a nested collection that failed from a dataset that failed.
+                rval["elements_from"] = item["elements_from"]
             return _copy_and_validate_simple_attributes(item, rval)
 
-    if expansion_error is None:
-        elements = elements_tree_map(_resolve_item_capture_error, items)
-        failed_elements = list(_failed_elements(elements)) if is_collection else []
-        if failed_elements and not upload_config.allow_failed_collections:
-            details = "\n".join(f"- {identifier}: {e['error_message']}" for identifier, e in failed_elements)
-            fetched_target["error_message"] = f"Failed to fetch collection element(s):\n\n{details}"
-            fetched_target["elements"] = None
-        else:
-            fetched_target["elements"] = elements
-    else:
-        fetched_target["elements"] = []
-        fetched_target["error_message"] = expansion_error
+    (resolved_target,) = elements_tree_map(_resolve_item_capture_error, [target])
+    # A target that can't be expanded is itself the element in error.
+    elements = resolved_target.get("elements", [resolved_target])
+    failed_elements = list(_failed_elements(elements)) if is_collection else []
+    # A dataset in error can't stand in for a nested collection, so that always fails the whole collection.
+    if any("elements_from" in e or not upload_config.allow_failed_collections for _, e in failed_elements):
+        details = "\n".join(f"- {identifier}: {e['error_message']}" for identifier, e in failed_elements)
+        fetched_target["error_message"] = f"Failed to fetch collection element(s):\n\n{details}"
+        elements = []
+    fetched_target["elements"] = elements
     return fetched_target
 
 
@@ -576,8 +572,10 @@ def _has_src_to_path(
 
     # Actual target dataset will validate and put results in dict
     # that gets passed back to Galaxy.
-    if not is_dataset:
-        for hash_dict in _item_hashes(item):
+    if not is_dataset and (hashes := _item_hashes(item)):
+        if os.path.isdir(path):
+            raise UploadProblemException("A checksum cannot be verified for a directory.")
+        for hash_dict in hashes:
             _handle_hash_validation(hash_dict["hash_function"], hash_dict["hash_value"], path)
     return name, path, is_link
 
@@ -704,17 +702,6 @@ def _link_data_only(has_config_dict) -> tuple[bool, bool]:
         link_data_only = False
         link_data_only_explicit = False
     return link_data_only, link_data_only_explicit
-
-
-def _for_each_src(f, obj):
-    if isinstance(obj, list):
-        for item in obj:
-            _for_each_src(f, item)
-    if isinstance(obj, dict):
-        if "src" in obj:
-            f(obj)
-        for value in obj.values():
-            _for_each_src(f, value)
 
 
 if __name__ == "__main__":
