@@ -18,6 +18,10 @@ jest.mock("ag-grid-vue", () => ({
 const { server, http } = useServerMock();
 
 const PAIR = { url: "https://example.org/a_1.fq", url_1: "https://example.org/a_2.fq", list_identifiers: "a" };
+const TWO_TAG_COLUMNS: ParsedFetchWorkbookColumn[] = [
+    { title: "Tags 1", type: "tags", type_index: 0 },
+    { title: "Tags 2", type: "tags", type_index: 1 },
+];
 
 describe("SampleSheetGrid metadata", () => {
     beforeEach(() => {
@@ -51,10 +55,10 @@ describe("SampleSheetGrid metadata", () => {
 
     type Wrapper = Awaited<ReturnType<typeof mountGrid>>;
 
-    function requestedElement(wrapper: Wrapper) {
-        (wrapper.vm as unknown as { attemptCreate: () => void }).attemptCreate();
+    async function requestedElement<T = UrlDataElement>(wrapper: Wrapper) {
+        await (wrapper.vm as unknown as { attemptCreate: () => Promise<void> }).attemptCreate();
         const [target] = wrapper.emitted("on-fetch-target")![0] as [HdcaUploadTarget];
-        return target.elements[0]!;
+        return target.elements[0] as T;
     }
 
     it("sends the checksum of a file", async () => {
@@ -64,7 +68,7 @@ describe("SampleSheetGrid metadata", () => {
             "sample_sheet",
         );
 
-        expect((requestedElement(wrapper) as UrlDataElement).MD5).toBe("abc");
+        expect((await requestedElement(wrapper)).MD5).toBe("abc");
     });
 
     it("sends a lone checksum of a pair with the forward file", async () => {
@@ -74,7 +78,7 @@ describe("SampleSheetGrid metadata", () => {
             "sample_sheet:paired",
         );
 
-        const [forward, reverse] = (requestedElement(wrapper) as NestedElement).elements as UrlDataElement[];
+        const [forward, reverse] = (await requestedElement<NestedElement>(wrapper)).elements as UrlDataElement[];
         expect(forward!.MD5).toBe("abc");
         expect(reverse!.MD5).toBeUndefined();
     });
@@ -95,7 +99,7 @@ describe("SampleSheetGrid metadata", () => {
         expect(shownUnder("MD5 1")).toBe("abc");
         expect(shownUnder("MD5 2")).toBe("def");
 
-        const { elements } = requestedElement(wrapper) as NestedElement;
+        const { elements } = await requestedElement<NestedElement>(wrapper);
         expect(elements).toMatchObject([
             { name: "forward", MD5: "abc" },
             { name: "reverse", MD5: "def" },
@@ -105,26 +109,20 @@ describe("SampleSheetGrid metadata", () => {
     it("sends the tags of every tag column", async () => {
         const wrapper = await mountGrid(
             { url: "https://example.org/a.txt", list_identifiers: "a", tags: "treated, batch1", tags_1: "liver" },
-            [
-                { title: "Tags 1", type: "tags", type_index: 0 },
-                { title: "Tags 2", type: "tags", type_index: 1 },
-            ],
+            TWO_TAG_COLUMNS,
             "sample_sheet",
         );
 
-        expect((requestedElement(wrapper) as UrlDataElement).tags).toEqual(["treated", "batch1", "liver"]);
+        expect((await requestedElement(wrapper)).tags).toEqual(["treated", "batch1", "liver"]);
     });
 
     it("reads a number in a tag column as a tag", async () => {
         const wrapper = await mountGrid(
             { url: "https://example.org/a.txt", list_identifiers: "a", tags: "liver", tags_1: 7 },
-            [
-                { title: "Tags 1", type: "tags", type_index: 0 },
-                { title: "Tags 2", type: "tags", type_index: 1 },
-            ],
+            TWO_TAG_COLUMNS,
             "sample_sheet",
         );
 
-        expect((requestedElement(wrapper) as UrlDataElement).tags).toEqual(["liver", "7"]);
+        expect((await requestedElement(wrapper)).tags).toEqual(["liver", "7"]);
     });
 });

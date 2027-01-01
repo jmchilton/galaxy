@@ -569,9 +569,9 @@ const { createPayload } = useCollectionCreation();
 
 async function attemptCreate() {
     if (mode.value === "model_objects") {
-        attemptCreateViaExistingObjects();
+        await attemptCreateViaExistingObjects();
     } else {
-        attemptCreateViaFetch();
+        await attemptCreateViaFetch();
     }
 }
 
