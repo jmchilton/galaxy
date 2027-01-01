@@ -1,3 +1,4 @@
+from galaxy.selenium.keys import Key
 from galaxy_test.base.decorators import requires_new_history
 from galaxy_test.base.workflow_fixtures import WORKFLOW_SIMPLE_CAT_TWICE
 from .framework import (
@@ -240,6 +241,27 @@ class TestActivityBar(SeleniumTestCase):
         activity_bar.active_item(id="historygraph").wait_for_visible()
         self.wait_for_loading_messages_to_clear()
         self.screenshot("activity_bar_history_graph_chosen")
+
+    @selenium_test
+    def test_keyboard_activation(self):
+        self.home_and_wait_for_user()
+        activity_bar = self.components.activity_bar
+        toolbox = self.components._.toolbox_panel
+        toolbox.wait_for_visible()
+
+        # Enter on an activity with a panel toggles the panel
+        self.press(Key.ENTER, element=activity_bar.item(id="tools").wait_for_visible())
+        activity_bar.panel.wait_for_absent_or_hidden()
+        activity_bar.active_item(id="tools").assert_absent()
+        self.press(Key.ENTER, element=activity_bar.item(id="tools").wait_for_visible())
+        toolbox.wait_for_visible()
+
+        # Enter on an activity with a page opens the page
+        self.press(Key.ENTER, element=activity_bar.item(id="libraries").wait_for_visible())
+        self.wait_for_path("libraries")
+        activity_bar.active_item(id="libraries").wait_for_visible()
+        self.components.libraries._.wait_for_visible()
+        self.screenshot("activity_bar_libraries_opened_with_keyboard")
 
     def _wait_for_more_panel_to_list_as_shown(self, activity_id: str):
         self.activity_bar_open_more()
