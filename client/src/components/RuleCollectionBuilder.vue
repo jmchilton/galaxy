@@ -639,7 +639,8 @@ import Vue from "vue";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { allowedIndicators, parseIndicator } from "./RuleBuilder/pairedFiles";
+import { allowedIndicators, readIndicators } from "./RuleBuilder/pairedFiles";
+import { groupRows } from "./RuleBuilder/rowGroups";
 
 import GButton from "./BaseComponents/GButton.vue";
 import TooltipOnHover from "components/TooltipOnHover.vue";
@@ -1262,6 +1263,19 @@ export default {
         colHeadersPerRule() {
             return this.hotData.colHeadersPerRule;
         },
+        rowGroups() {
+            const pathColumns = this.identifierColumns();
+            const identifierColumn = pathColumns.pop();
+            if (this.mappingAsDict.collection_name) {
+                pathColumns.unshift(this.mappingAsDict.collection_name.columns[0]);
+            }
+            return groupRows(this.hotData.data, pathColumns, identifierColumn);
+        },
+        /** The type of pair that the files are in, or undefined if they are in a list. */
+        pairType() {
+            const innermostType = this.collectionType.split(":").pop();
+            return ["paired", "paired_or_unpaired"].includes(innermostType) ? innermostType : undefined;
+        },
     },
     watch: {
         addColumnRegexType: function (val) {
@@ -1636,128 +1650,75 @@ export default {
             return identifierColumns;
         },
         buildRequestElements(createDatasetDescription, createSubcollectionDescription, subElementProp) {
-            const data = this.hotData.data;
-            const identifierColumns = this.identifierColumns();
-            if (identifierColumns.length < 1) {
+            if (this.identifierColumns().length < 1) {
                 console.log("Error but this shouldn't have happened, create button should have been disabled.");
                 return;
             }
 
-            const numIdentifierColumns = identifierColumns.length;
-            const collectionType = this.collectionType;
-            const elementsByName = {};
+            const collectionTypes = this.collectionType.split(":");
 
-            const dataByCollection = {};
-            const collectionNameMap = this.mappingAsDict.collection_name;
-            if (collectionNameMap) {
-                const collectionNameTarget = collectionNameMap.columns[0];
-                for (const dataIndex in data) {
-                    const row = data[dataIndex];
-                    const name = row[collectionNameTarget];
-                    if (!dataByCollection[name]) {
-                        dataByCollection[name] = {};
-                    }
-                    dataByCollection[name][dataIndex] = row;
+            // Without a column for the collection names there is always one collection, named in the form.
+            const hasNameColumn = Boolean(this.mappingAsDict.collection_name);
+            const elementsByName = new Map(hasNameColumn ? [] : [[this.collectionName, []]]);
+
+            for (const { path, files } of this.rowGroups) {
+                const identifiers = this.pairType
+                    ? readIndicators(files, this.pairType)
+                    : files.map(({ identifier }) => identifier);
+                const unknown = files.find((_file, index) => identifiers[index] === undefined);
+                if (unknown) {
+                    this.state = "error";
+                    this.errorMessage = `Unknown indicator (${unknown.identifier}) of paired status encountered - only values of (${allowedIndicators(this.pairType)}) are allowed.`;
+                    return;
                 }
-            } else {
-                // use global collection name from the form.
-                dataByCollection[this.collectionName] = data;
+                if (new Set(identifiers).size < identifiers.length) {
+                    this.state = "error";
+                    this.errorMessage = "Duplicate identifiers detected, collection identifiers must be unique.";
+                    return;
+                }
+
+                const [collectionName, ...listIdentifiers] = hasNameColumn ? path : [this.collectionName, ...path];
+                if (!elementsByName.has(collectionName)) {
+                    elementsByName.set(collectionName, []);
+                }
+                let elements = elementsByName.get(collectionName);
+                listIdentifiers.forEach((identifier, depth) => {
+                    let subcollection = elements.find(({ name }) => name === identifier);
+                    if (!subcollection) {
+                        subcollection = createSubcollectionDescription(identifier);
+                        subcollection.collection_type = collectionTypes.slice(depth + 1).join(":");
+                        subcollection[subElementProp] = [];
+                        elements.push(subcollection);
+                    }
+                    elements = subcollection[subElementProp];
+                });
+                files.forEach(({ row }, index) => elements.push(createDatasetDescription(row, identifiers[index])));
             }
 
-            for (const collectionName in dataByCollection) {
-                const elements = [];
-                const identifiers = [];
-
-                for (const dataIndex in dataByCollection[collectionName]) {
-                    const rowData = data[dataIndex];
-
-                    // For each row, find place in depth for this element.
-                    let collectionTypeAtDepth = collectionType;
-                    let elementsAtDepth = elements;
-                    let identifiersAtDepth = identifiers;
-
-                    for (
-                        let identifierColumnIndex = 0;
-                        identifierColumnIndex < numIdentifierColumns;
-                        identifierColumnIndex++
-                    ) {
-                        // typeof indicates identifier is a string, but the raw string value coming from this data
-                        // structure sometimes does not work as expected with indexOf below, I don't understand why
-                        // but as a result this cast here seems needed.
-                        let identifier = String(rowData[identifierColumns[identifierColumnIndex]]);
-                        if (identifierColumnIndex + 1 == numIdentifierColumns) {
-                            // At correct final position in nested structure for this dataset.
-                            if (["paired", "paired_or_unpaired"].indexOf(collectionTypeAtDepth) > -1) {
-                                const indicator = parseIndicator(identifier, collectionTypeAtDepth);
-                                if (!indicator) {
-                                    this.state = "error";
-                                    this.errorMessage = `Unknown indicator (${identifier}) of paired status encountered - only values of (${allowedIndicators(collectionTypeAtDepth)}) are allowed.`;
-                                    return;
-                                }
-                                identifier = indicator;
-                            }
-                            const element = createDatasetDescription(dataIndex, identifier);
-                            elementsAtDepth.push(element);
-                            if (identifiersAtDepth.indexOf(identifier) >= 0) {
-                                this.state = "error";
-                                this.errorMessage =
-                                    "Duplicate identifiers detected, collection identifiers must be unique.";
-                                return;
-                            }
-                            identifiersAtDepth.push(identifier);
-                        } else {
-                            // Create nesting for this element.
-                            collectionTypeAtDepth = collectionTypeAtDepth.split(":").slice(1).join(":");
-                            let found = false;
-                            for (const element of elementsAtDepth) {
-                                if (element["name"] == identifier) {
-                                    elementsAtDepth = element[subElementProp];
-                                    identifiersAtDepth = identifiersAtDepth[identifier];
-                                    found = true;
-                                    break;
-                                }
-                            }
-                            if (!found) {
-                                const subcollection = createSubcollectionDescription(identifier);
-                                elementsAtDepth.push(subcollection);
-                                identifiersAtDepth[identifier] = [];
-                                const childCollectionElements = [];
-                                subcollection[subElementProp] = childCollectionElements;
-                                subcollection.collection_type = collectionTypeAtDepth;
-                                elementsAtDepth = childCollectionElements;
-                                identifiersAtDepth = identifiersAtDepth[identifier];
-                            }
+            // Recursively descend elements to handle "paired_or_unpaired" collections
+            const updateUnpairedIdentifiers = (elements) => {
+                for (const value of Object.values(elements)) {
+                    if (typeof value !== "object" || value === null) {
+                        continue;
+                    }
+                    if (value.src === "new_collection" && value.collection_type === "paired_or_unpaired") {
+                        const subElements = value.elements;
+                        if (subElements["forward"] && !subElements["reverse"]) {
+                            subElements["unpaired"] = subElements["forward"];
+                            delete subElements["forward"];
                         }
                     }
-                }
-
-                // Recursively descend elements to handle "paired_or_unpaired" collections
-                const updateUnpairedIdentifiers = (elements) => {
-                    for (const value of Object.values(elements)) {
-                        if (typeof value !== "object" || value === null) {
-                            continue;
-                        }
-                        if (value.src === "new_collection" && value.collection_type === "paired_or_unpaired") {
-                            const subElements = value.elements;
-                            if (subElements["forward"] && !subElements["reverse"]) {
-                                subElements["unpaired"] = subElements["forward"];
-                                delete subElements["forward"];
-                            }
-                        }
-                        if (value.elements) {
-                            updateUnpairedIdentifiers(value.elements);
-                        }
+                    if (value.elements) {
+                        updateUnpairedIdentifiers(value.elements);
                     }
-                };
-
-                if (collectionType.endsWith("paired_or_unpaired")) {
-                    updateUnpairedIdentifiers(elements);
                 }
+            };
 
-                elementsByName[collectionName] = elements;
+            if (this.pairType === "paired_or_unpaired") {
+                elementsByName.forEach(updateUnpairedIdentifiers);
             }
 
-            return elementsByName;
+            return Object.fromEntries(elementsByName);
         },
         creationElementsFromDatasets() {
             const { sources, data } = this.hotData;
