@@ -165,6 +165,24 @@ class TestLandingApi(ApiTestCase):
         assert target["elements"]
         assert len(target["elements"]) == 1
 
+    def test_file_landing_keeps_hashes(self):
+        hashes = [{"hash_function": "MD5", "hash_value": "invalidhash"}]
+        file = {"class": "File", "location": "base64://MS4yLjMK", "filetype": "txt", "hashes": hashes}
+        collection = {
+            "class": "Collection",
+            "collection_type": "list",
+            "name": "files",
+            "elements": [{**file, "identifier": "a"}],
+        }
+        request_state = FileOrCollectionRequestsAdapter.validate_python([file, collection])
+        response = self.dataset_populator.create_file_landing(
+            CreateFileLandingPayload(request_state=request_state, public=True)
+        )
+        claimed_state = self.dataset_populator.use_tool_landing(response.uuid).request_state
+        assert claimed_state
+        targets = claimed_state["request_json"]["targets"]
+        assert [target["elements"][0].get("hashes") for target in targets] == [hashes, hashes], targets
+
     @skip_without_tool("cat1")
     def test_create_public_workflow_landing_authenticated_user(self):
         request = _get_simple_landing_payload(self.workflow_populator, public=True)
