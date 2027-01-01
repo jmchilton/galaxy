@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { faUpload } from "@fortawesome/free-solid-svg-icons";
 import { storeToRefs } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import type { FetchTargets } from "@/api/tools";
 import { useFetchJobMonitor } from "@/composables/fetch";
@@ -11,6 +11,7 @@ import FetchGrids from "./FetchGrids.vue";
 import GAlert from "@/components/BaseComponents/GAlert.vue";
 import GButtonGroup from "@/components/BaseComponents/GButtonGroup.vue";
 import ButtonSpinner from "@/components/Common/ButtonSpinner.vue";
+import FetchFailures from "@/components/Common/FetchFailures.vue";
 import FormCardSticky from "@/components/Form/FormCardSticky.vue";
 import LoadingSpan from "@/components/LoadingSpan.vue";
 
@@ -49,6 +50,11 @@ async function onExecute() {
 }
 
 const { fetchAndWatch, fetchState } = useFetchJobMonitor();
+
+/** Some or all of the data is in the history, so importing again would duplicate it. */
+const imported = computed(
+    () => fetchState.value.status === "imported" || (fetchState.value.status === "failed" && fetchState.value.partial),
+);
 </script>
 
 <template>
@@ -64,7 +70,7 @@ const { fetchAndWatch, fetchState } = useFetchJobMonitor();
                     id="execute"
                     class="text-nowrap"
                     :title="runTitle"
-                    :disabled="!currentHistoryId"
+                    :disabled="!currentHistoryId || imported"
                     size="small"
                     :wait="fetchState.status === 'waiting'"
                     :tooltip="runTooltip"
@@ -73,20 +79,30 @@ const { fetchAndWatch, fetchState } = useFetchJobMonitor();
         </template>
         <template v-slot>
             <LoadingSpan v-if="!currentHistoryId" />
-            <GAlert
-                v-else-if="fetchState.status === 'imported'"
-                variant="success"
-                show
-                data-description="fetch landing success">
-                Data imported successfully.
-            </GAlert>
-            <GAlert v-else-if="fetchState.status === 'failed'" variant="danger" show>
-                Error importing data: {{ fetchState.reason }}
-            </GAlert>
-            <GAlert v-else-if="fetchState.status === 'waiting'" variant="info" show>
-                <LoadingSpan message="Importing data" />
-            </GAlert>
-            <FetchGrids v-else ref="fetchGrids" :targets="props.targets" />
+            <template v-else>
+                <GAlert
+                    v-if="fetchState.status === 'imported'"
+                    variant="success"
+                    show
+                    data-description="fetch landing success">
+                    Data imported successfully.
+                </GAlert>
+                <GAlert
+                    v-else-if="fetchState.status === 'failed'"
+                    :variant="fetchState.partial ? 'warning' : 'danger'"
+                    show>
+                    <FetchFailures :failed-fetch="fetchState" />
+                </GAlert>
+                <GAlert v-else-if="fetchState.status === 'waiting'" variant="info" show>
+                    <LoadingSpan message="Importing data" />
+                    <div v-if="fetchState.warning">{{ fetchState.warning }}</div>
+                </GAlert>
+                <!-- Kept while importing, so that changes to the data are still there if it fails. -->
+                <FetchGrids
+                    v-show="fetchState.status !== 'waiting' && !imported"
+                    ref="fetchGrids"
+                    :targets="props.targets" />
+            </template>
         </template>
     </FormCardSticky>
 </template>

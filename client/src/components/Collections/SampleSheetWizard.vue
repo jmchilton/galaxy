@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useDebounceFn } from "@vueuse/core";
 import { BCardGroup, BLink } from "bootstrap-vue";
+import isEqual from "lodash.isequal";
 import { storeToRefs } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 
-import type { CreateNewCollectionPayload, HDCADetailed, HDCASummary } from "@/api";
+import type { CreateNewCollectionPayload, HDCADetailed, HDCASummary, SampleSheetColumnDefinition } from "@/api";
 import {
     createHistoryDatasetCollectionInstanceFull,
     fetchCollectionDetails,
@@ -162,8 +163,11 @@ function setSourceForm(newValue: RulesSourceFrom) {
     }
 }
 
-const columnDefinitions = computed(() => {
-    return props.extendedCollectionType.columnDefinitions ?? [];
+// The run form passes equal but new definitions whenever it changes, also when it selects the collection
+// being imported. Keep the old ones, as the grid starts over when its columns change.
+const columnDefinitions = computed<SampleSheetColumnDefinition[]>((previous) => {
+    const current = props.extendedCollectionType.columnDefinitions ?? [];
+    return previous && isEqual(previous, current) ? previous : current;
 });
 
 const targetCollectionId = ref<string | undefined>(undefined);
@@ -479,16 +483,14 @@ async function onCollectionCreatePayload(payload: CreateNewCollectionPayload) {
     waitingOnCollectionCreateApi.value = false;
 }
 
-const wizardIsBusy = computed(() => {
-    return (
-        sourceIsBusy.value ||
-        parsingPastedWorkbook.value ||
-        fetchingCollection.value ||
-        waitingOnCollectionCreateApi.value ||
-        fetchState.value.status === "waiting" ||
-        collectionCreated.value
-    );
-});
+/** The sheet was sent and nothing says that this failed. */
+const submitted = computed(
+    () => waitingOnCollectionCreateApi.value || fetchState.value.status === "waiting" || collectionCreated.value,
+);
+
+const wizardIsBusy = computed(
+    () => sourceIsBusy.value || parsingPastedWorkbook.value || fetchingCollection.value || submitted.value,
+);
 
 async function download() {
     downloadWorkbook(props.extendedCollectionType.columnDefinitions!, props.collectionType);
@@ -565,9 +567,16 @@ async function download() {
                 @workbookContents="handleUploadFromWizard" />
         </div>
         <div v-else-if="wizard.isCurrent('fill-grid') && currentHistoryId" style="width: 100%">
-            <GAlert v-if="collectionCreateError" show dismissible @dismissed="collectionCreateError = undefined">
-                Failed to create sample sheet collection for supplied input. {{ collectionCreateError }}.
-            </GAlert>
+            <GAlert
+                v-if="collectionCreateError"
+                class="collection-create-error"
+                variant="danger"
+                data-description="collection failed"
+                show
+                dismissible
+                @dismissed="collectionCreateError = undefined"
+                >Failed to create sample sheet collection for supplied input. {{ collectionCreateError }}</GAlert
+            >
             <div v-if="collectionCreated">
                 <GAlert variant="success" data-description="collection created" show
                     >Sample sheet collection successfully created!</GAlert
@@ -580,6 +589,7 @@ async function download() {
                 show>
                 <LoadingSpan
                     :message="`Sample sheet collection ${importingCollection.name} created, its data is being imported`" />
+                <div v-if="fetchState.warning">{{ fetchState.warning }}</div>
             </GAlert>
             <div v-else-if="fetchState.status === 'waiting'">
                 <LoadingSpan message="Submitting data import job for sample sheet collection" />
@@ -587,8 +597,10 @@ async function download() {
             <div v-else-if="waitingOnCollectionCreateApi">
                 <LoadingSpan message="Creating sample sheet collection from supplied inputs" />
             </div>
+            <!-- Kept while importing, so that the values typed into it are still there if that fails. -->
             <SampleSheetGrid
-                v-else-if="columnDefinitions"
+                v-if="columnDefinitions"
+                v-show="!submitted"
                 ref="collectionCreator"
                 :current-history-id="currentHistoryId"
                 :collection-type="collectionType"
@@ -627,5 +639,10 @@ async function download() {
 .dropzone {
     padding: 7px !important;
     width: 100%;
+}
+
+.collection-create-error {
+    overflow-wrap: anywhere;
+    white-space: pre-line;
 }
 </style>

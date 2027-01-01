@@ -1076,7 +1076,7 @@ async function submitUrlElements(
     if (responses.length > 0) {
         callbacks.success?.({
             jobs: responses.flatMap((response) => response.jobs),
-            outputs: responses.flatMap((response) => (response.outputs ? [response.outputs] : [])),
+            outputs: responses.flatMap((response) => response.outputs ?? []),
         });
     }
 }
