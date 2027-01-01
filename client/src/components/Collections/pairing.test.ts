@@ -111,6 +111,33 @@ describe("autoPairWithCommonFilters", () => {
     });
 });
 
+describe("pairs of numbered samples", () => {
+    const numbers = Array.from({ length: 24 }, (_, index) => index + 1);
+
+    test.each([
+        ["with the filters before the number", numbers.map((number) => `reads_#_sample_${number}`)],
+        ["with the filters before a date", ["s_#_2024_01_11", "s_#_2024_01_21", "s_#_2024_01_30"]],
+    ])("%s", (_, samples) => {
+        const fileName = (sample: string, read: string) => `${sample.replace("#", read)}.fq`;
+        const expected = samples.map((sample) => ({
+            name: sample.replace("_#", ""),
+            forward: { name: fileName(sample, "1") },
+            reverse: { name: fileName(sample, "2") },
+        }));
+        // The files of a sample are not next to each other, so that the next file is a wrong partner.
+        for (const reads of [
+            ["1", "2"],
+            ["2", "1"],
+        ]) {
+            const files = reads.flatMap((read) => samples.map((sample) => mockDataset(fileName(sample, read))));
+            const { pairs, unpaired } = autoPairWithCommonFilters(files, true);
+
+            expect(unpaired).toEqual([]);
+            expect(pairs).toEqual(expected);
+        }
+    });
+});
+
 describe("splitIntoPairedAndUnpaired", () => {
     test("if filters are empty, there should be not matching", () => {
         // we cannot deduce forward from reverse
