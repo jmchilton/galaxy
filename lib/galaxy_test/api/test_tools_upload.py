@@ -636,6 +636,21 @@ class TestToolsUpload(ApiTestCase):
             output = outputs[0]
             self._check_testdir_composite(output, history_id)
 
+    def test_upload_extra_files_of_uploaded_file(self, history_id):
+        item = {
+            "src": "files",
+            "ext": "txt",
+            "extra_files": {"items_from": "archive", "src": "files", "fuzzy_root": False},
+        }
+        with open(self.test_data_resolver.get_filename("testdir.tar"), "rb") as tar_f:
+            payload = {
+                "history_id": history_id,
+                "targets": [{"destination": {"type": "hdas"}, "items": [item]}],
+                "__files": {"files_0|file_data": BytesIO(b"Test123\n"), "files_1|file_data": tar_f},
+            }
+            (output,) = self.dataset_populator.fetch(payload).json()["outputs"]
+        self._check_testdir_composite(output, history_id)
+
     def _check_testdir_composite(self, dataset, history_id):
         content = self.dataset_populator.get_history_dataset_content(history_id, dataset=dataset)
         assert content.strip() == "Test123"
