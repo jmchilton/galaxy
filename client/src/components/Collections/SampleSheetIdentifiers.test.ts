@@ -168,6 +168,30 @@ describe("SampleSheetWizard identifiers", () => {
         expect(identifiers(wrapper)).toEqual(["reads", "reads_2", "reads_3"]);
     });
 
+    it.each([
+        ["in the path", "s1/reads_1.fq?key=/x", "s2/reads_1.fq?key=/y", "s2/reads_2.fq?key=/z", "s1/reads_2.fq?key=/w"],
+        [
+            "in the query",
+            "get?f=/s1/reads_1.fq",
+            "get?f=/s2/reads_1.fq",
+            "get?f=/s2/reads_2.fq",
+            "get?f=/s1/reads_2.fq",
+        ],
+    ])("pairs files of the same folder %s of their links", async (_, ...files) => {
+        const [first, second, secondReverse, firstReverse] = files.map((file) => `${BASE}/${file}`);
+        const wrapper = await pasteIntoSheet("sample_sheet:paired", [
+            [first!],
+            [second!],
+            [secondReverse!],
+            [firstReverse!],
+        ]);
+
+        expect(sheetRows(wrapper).map((row) => [row["url"], row["url_1"]])).toEqual([
+            [first, firstReverse],
+            [second, secondReverse],
+        ]);
+    });
+
     it("names the pairs of custom filters", async () => {
         const wrapper = await pasteIntoSheet("sample_sheet:paired", [[`${BASE}/a_fwd.fq`], [`${BASE}/a_rev.fq`]]);
         const filters = wrapper.findAll("[data-description='auto pairing'] input");

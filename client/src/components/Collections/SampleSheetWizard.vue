@@ -99,7 +99,7 @@ const {
     uploadRef,
 } = useWorkbookDropHandling(handleUploadFromWizard);
 
-type UriForAutoPairing = { name: string; uri: string };
+type UriForAutoPairing = { name: string; uri: string; folder: string };
 
 const {
     countPaired,
@@ -277,8 +277,9 @@ const pastedDataLooksPrePaired = computed(() => {
     }
 });
 
-function adaptUriToAutoPair(uri: string): { name: string; uri: string } {
-    return { name: fileNameFromUri(uri), uri };
+function adaptUriToAutoPair(uri: string): UriForAutoPairing {
+    const name = fileNameFromUri(uri);
+    return { name, uri, folder: uri.slice(0, uri.indexOf(`/${name}`) + 1) };
 }
 
 const toAutoPair = computed(() => {
