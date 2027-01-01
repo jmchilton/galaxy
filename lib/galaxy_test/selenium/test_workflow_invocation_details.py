@@ -2,6 +2,7 @@ from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_KEEP_SUCCESSFUL_DATASETS,
     WORKFLOW_KEEP_SUCCESSFUL_DATASETS_TEST_DATA,
     WORKFLOW_WITH_OUTPUT_COLLECTION,
+    WORKFLOW_WITH_STEP_NEVER_STARTED,
 )
 from .framework import (
     managed_history,
@@ -62,6 +63,34 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
         invocations.step_output_collection_element_identifier(element_identifier="forward").wait_for_and_click()
         datatype = invocations.step_output_collection_element_datatype(order_index="1").wait_for_text()
         assert datatype == "txt"
+
+    @selenium_test
+    @managed_history
+    def test_debug_tab_lists_failed_steps_after_step_never_started(self):
+        self.open_debug_tab_of_failed_run(WORKFLOW_WITH_STEP_NEVER_STARTED, "2 failed, 3 of 3 jobs finished.")
+
+        invocations = self.components.invocations
+        assert "first_failure" in invocations.step_title(order_index=1).wait_for_visible().text
+        assert "second_failure" in invocations.step_title(order_index=4).wait_for_visible().text
+        assert "failed" in invocations.step_details(order_index=4).wait_for_visible().text
+        invocations.step_title(order_index=3).assert_absent()
+        self.screenshot("invocation_debug_step_never_started")
+
+        # Opening the step shows its job, not that it hasn't been scheduled
+        invocations.step_details(order_index=4).wait_for_and_click()
+        assert "exit_code_from_file" in invocations.step_job_information_tool_id(order_index=4).wait_for_text()
+
+    def open_debug_tab_of_failed_run(self, workflow: str, jobs_note: str):
+        """Run a workflow whose ``exit_code`` input makes jobs fail, and open its invocation's Debug tab."""
+        self.workflow_populator.run_workflow(
+            workflow,
+            test_data={"exit_code": "1"},
+            history_id=self.current_history_id(),
+            assert_ok=False,
+        )
+        self.invocation_open_latest()
+        self.assert_progress_jobs_note_is(jobs_note)
+        self.components.invocations.invocation_tab(label="Debug").wait_for_and_click()
 
     @retry_assertion_during_transitions
     def assert_progress_jobs_note_is(self, text: str):

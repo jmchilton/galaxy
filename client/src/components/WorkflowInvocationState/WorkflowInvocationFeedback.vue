@@ -46,7 +46,7 @@ const stepsWithErrors = computed(() => {
         return Object.entries(steps.value)
             .filter(([index, step]) => {
                 if (!isWorkflowInput(step.type)) {
-                    const invocationStep = props.invocation.steps[Number(index)];
+                    const invocationStep = findInvocationStep(Number(index));
                     let invocationStepSummary: StepJobSummary | undefined;
                     if (invocationStep) {
                         invocationStepSummary = props.stepsJobsSummary.find((stepJobSummary: StepJobSummary) => {
@@ -67,6 +67,11 @@ const stepsWithErrors = computed(() => {
     }
     return [];
 });
+
+/** Steps that never started have no invocation step, so don't look them up by position */
+function findInvocationStep(stepId: number) {
+    return props.invocation.steps.find((step) => step.order_index === stepId);
+}
 
 async function submit(message: string): Promise<string[][] | undefined> {
     const { error } = await GalaxyApi().POST("/api/invocations/{invocation_id}/error", {

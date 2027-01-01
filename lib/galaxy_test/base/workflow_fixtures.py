@@ -368,6 +368,32 @@ steps:
       queries_0|input2: nested_workflow/workflow_output
 """
 
+# With "1" as the input's content, first_failure fails, so never_started doesn't get an invocation step.
+# second_failure uses copy_exit_code's output so that it's sorted after never_started.
+WORKFLOW_WITH_STEP_NEVER_STARTED = """
+class: GalaxyWorkflow
+inputs:
+  exit_code: data
+steps:
+  first_failure:
+    tool_id: exit_code_from_file
+    in:
+      input: exit_code
+  copy_exit_code:
+    tool_id: cat
+    in:
+      input1: exit_code
+  never_started:
+    tool_id: cat
+    in:
+      input1: exit_code
+      $step: first_failure
+  second_failure:
+    tool_id: exit_code_from_file
+    in:
+      input: copy_exit_code/out_file1
+"""
+
 # WORKFLOW_NESTED_SIMPLE with a nested workflow output marked as an
 # output on the outer workflow.
 WORKFLOW_NESTED_OUTPUT = """

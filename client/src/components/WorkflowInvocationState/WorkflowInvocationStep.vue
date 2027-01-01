@@ -60,7 +60,9 @@ const workflowStepType = computed(() => props.workflowStep.type);
 
 const invocationInput = computed(() => props.invocation.inputs[props.workflowStep.id]);
 
-const invocationStep = computed(() => props.invocation.steps[props.workflowStep.id]);
+const invocationStep = computed(() =>
+    props.invocation.steps.find((step) => step.order_index === props.workflowStep.id),
+);
 
 const invocationStepId = computed(() => invocationStep.value?.id);
 
