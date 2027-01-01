@@ -112,10 +112,6 @@ export async function fetchDatasetsToResponse(payload: FetchDataPayload) {
     return data as FetchDataResponse;
 }
 
-export async function fetchDatasetsToJobId(payload: FetchDataPayload) {
-    return fetchResponseToJobId(await fetchDatasetsToResponse(payload));
-}
-
 /**
  * Fetches datasets into Galaxy via the /api/tools/fetch endpoint.
  * Uses callback-based result handling for upload trackers.

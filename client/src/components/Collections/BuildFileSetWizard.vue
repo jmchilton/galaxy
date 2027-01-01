@@ -54,6 +54,8 @@ const props = defineProps<Props>();
 
 const title = localize("Rule Based Data Import");
 const ruleState = ref(false);
+/** Going back while importing would discard the rules, and the builder couldn't report a failure any more. */
+const importing = ref(false);
 const creatingWhat = ref<RulesCreatingWhat>("datasets");
 const creatingWhatTitle = computed(() => {
     return creatingWhat.value == "datasets" ? "Datasets" : "Collections";
@@ -209,8 +211,11 @@ function onRuleState(newRuleState: boolean) {
     ruleState.value = newRuleState;
 }
 
+function onRuleImporting(newImporting: boolean) {
+    importing.value = newImporting;
+}
+
 function onRuleCreate() {
-    // axios response data for job currently sent, not really used but wanted to document what is available.
     emit("created");
 }
 
@@ -261,6 +266,7 @@ const {
 <template>
     <GenericWizard
         :use="wizard"
+        :is-busy="importing"
         :submit-button-label="importButtonLabel"
         :title="title"
         class="rule-based-import-wizard"
@@ -343,6 +349,7 @@ const {
                 :initial-elements="ruleBuilderElements"
                 :initial-mapping="ruleBuilderModalEntryProps.initialMappings"
                 mode="wizard"
+                @importing="onRuleImporting"
                 @onCreate="onRuleCreate"
                 @validInput="onRuleState" />
         </div>

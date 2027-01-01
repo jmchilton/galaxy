@@ -591,6 +591,9 @@
                 )
             }}
         </RuleModalHeader>
+        <RuleModalMiddle v-if="fetchState.warning">
+            <p>{{ fetchState.warning }}</p>
+        </RuleModalMiddle>
         <RuleModalFooter v-if="mode == 'modal'">
             <GButton class="creator-cancel-btn" tabindex="-1" @click="cancel"> {{ l("Close") }} </GButton>
         </RuleModalFooter>
@@ -599,35 +602,49 @@
         <!-- TODO: steal styling from paired collection builder warning... -->
         <RuleModalHeader>A problem was encountered.</RuleModalHeader>
         <RuleModalMiddle>
-            <p class="errormessagelarge">{{ errorMessage }}</p>
+            <p v-if="errorMessage" class="errormessagelarge">{{ errorMessage }}</p>
+            <FetchFailures v-else class="errormessagelarge" :failed-fetch="fetchState">
+                <template v-slot:retry-hint>Leave it out if you import again.</template>
+            </FetchFailures>
         </RuleModalMiddle>
-        <RuleModalFooter v-if="mode == 'modal'">
-            <GButton tooltip :title="titleCancel" class="creator-cancel-btn" tabindex="-1" @click="cancel">{{
-                l("Close")
-            }}</GButton>
-            <GButton tooltip :title="titleErrorOkay" tabindex="-1" @click="state = 'build'">{{ l("Okay") }}</GButton>
+        <RuleModalFooter>
+            <GButton
+                v-if="mode == 'modal'"
+                tooltip
+                :title="titleCancel"
+                class="creator-cancel-btn"
+                tabindex="-1"
+                @click="cancel"
+                >{{ l("Close") }}</GButton
+            >
+            <GButton
+                tooltip
+                :title="titleErrorOkay"
+                tabindex="-1"
+                data-description="dismiss import error"
+                @click="state = 'build'"
+                >{{ l("Okay") }}</GButton
+            >
         </RuleModalFooter>
     </StateDiv>
 </template>
 
 <script>
 import HotTable from "@handsontable/vue";
-import axios from "axios";
 import { BFormInput, BRow } from "bootstrap-vue";
 import { escape } from "lodash";
 import { mapActions } from "pinia";
 
-import { ERROR_STATES, NON_TERMINAL_STATES } from "@/api/jobs";
-import { fetchDatasetsToJobId, fetchJobErrorMessage } from "@/api/tools";
 import RuleDefs from "@/components/RuleBuilder/rule-definitions";
 import UploadUtils from "@/components/Upload/utils";
-import { getAppRoot } from "@/onload/loadConfig";
+import { useFetchJobMonitor } from "@/composables/fetch";
 import { useHistoryStore } from "@/stores/historyStore";
 import _l from "@/utils/localization";
 import { errorMessageAsString } from "@/utils/simple-error";
 
 import GButton from "./BaseComponents/GButton.vue";
 import GAlert from "@/components/BaseComponents/GAlert.vue";
+import FetchFailures from "@/components/Common/FetchFailures.vue";
 import ColumnSelector from "@/components/RuleBuilder/ColumnSelector.vue";
 import IdentifierDisplay from "@/components/RuleBuilder/IdentifierDisplay.vue";
 import RegularExpressionInput from "@/components/RuleBuilder/RegularExpressionInput.vue";
@@ -662,6 +679,7 @@ export default {
     components: {
         BFormInput,
         BRow,
+        FetchFailures,
         GAlert,
         TooltipOnHover,
         HotTable,
@@ -746,6 +764,9 @@ export default {
             default: "modal", // set to wizard to use embedded formatting
         },
     },
+    setup() {
+        return useFetchJobMonitor();
+    },
     data: function () {
         let orientation = "vertical";
         let mapping;
@@ -820,9 +841,9 @@ export default {
             ruleSource: "",
             ruleSourceJson: null,
             ruleSourceError: null,
+            // Of the builder itself. If it is empty in the state "error", the import failed.
             errorMessage: "",
             jaggedData: false,
-            waitingJobState: "new",
             titleReset: _l("Undo all reordering and discards"),
             titleNumericSort: _l(
                 "By default columns will be sorted lexicographically, check this option if the columns are numeric values and should be sorted as numbers",
@@ -1195,6 +1216,13 @@ export default {
             }
             return valid;
         },
+        importing() {
+            return this.fetchState.status === "waiting";
+        },
+        readyToCreate() {
+            // The wizard's own button stays visible while importing and after an error.
+            return this.state == "build" && this.validInput;
+        },
         validInput() {
             return (
                 this.validName &&
@@ -1266,6 +1294,18 @@ export default {
         },
     },
     watch: {
+        "fetchState.status"(status) {
+            if (status === "imported") {
+                this.startWatchingHistory();
+                this.$emit("onCreate");
+                if (this.oncreate) {
+                    // legacy non-event handling
+                    this.oncreate();
+                }
+            } else if (status === "failed") {
+                this.state = "error";
+            }
+        },
         addColumnRegexType: function (val) {
             if (val == "groups") {
                 this.addColumnRegexGroupCount = 1;
@@ -1285,7 +1325,10 @@ export default {
                 this.addColumnRegexGroupCount = 1;
             }
         },
-        validInput: function (newState) {
+        importing: function (newState) {
+            this.$emit("importing", newState);
+        },
+        readyToCreate: function (newState) {
             this.$emit("validInput", newState);
         },
     },
@@ -1463,45 +1506,6 @@ export default {
         removeMapping(index) {
             this.mapping.splice(index, 1);
         },
-        refreshAndWait(response) {
-            this.startWatchingHistory();
-            this.waitOnJob(response);
-        },
-        waitOnJob(response) {
-            const jobId = response;
-            const handleJobShow = (jobResponse) => {
-                const state = jobResponse.data.state;
-                this.waitingJobState = state;
-                if (NON_TERMINAL_STATES.indexOf(state) !== -1) {
-                    setTimeout(doJobCheck, 1000);
-                } else if (ERROR_STATES.indexOf(state) !== -1) {
-                    this.state = "error";
-                    this.errorMessage =
-                        "Unknown error encountered while running your upload job, this could be a server issue or a problem with the upload definition.";
-                    this.doFullJobCheck(jobId);
-                } else {
-                    this.startWatchingHistory();
-                    this.$emit("onCreate", jobResponse.data);
-                    if (this.oncreate) {
-                        // legacy non-event handling
-                        this.oncreate();
-                    }
-                }
-            };
-            const doJobCheck = () => {
-                axios.get(`${getAppRoot()}api/jobs/${jobId}`).then(handleJobShow).catch(this.renderFetchError);
-            };
-            setTimeout(doJobCheck, 1000);
-        },
-        doFullJobCheck(jobId) {
-            const handleJobShow = (jobResponse) => {
-                const errorMessage = fetchJobErrorMessage(jobResponse.data);
-                if (errorMessage) {
-                    this.errorMessage = errorMessage;
-                }
-            };
-            axios.get(`${getAppRoot()}api/jobs/${jobId}?full=True`).then(handleJobShow).catch(this.renderFetchError);
-        },
         renderFetchError(error) {
             this.state = "error";
             if (error.response) {
@@ -1530,6 +1534,7 @@ export default {
             }
             this.saveSession(JSON.stringify(asJson));
             this.state = "wait";
+            this.errorMessage = "";
             const { collectionName: name, collectionType, hideSourceItems } = this;
             if (this.elementsType == "datasets" || this.elementsType == "library_datasets") {
                 const elements = this.creationElementsFromDatasets();
@@ -1599,7 +1604,8 @@ export default {
                         targets: targets,
                         auto_decompress: true,
                     };
-                    fetchDatasetsToJobId(fetchPayload).then(this.refreshAndWait).catch(this.renderFetchError);
+                    await this.fetchAndWatch(fetchPayload);
+                    this.startWatchingHistory();
                 }
             }
         },
