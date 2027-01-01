@@ -49,6 +49,7 @@ describe("RuleCollectionBuilder metadata menu", () => {
     });
 
     it.each([
+        ["remote_files", [{ uri: "gxfiles://test/a.txt" }], { URL: "gxfiles://test/a.txt" }],
         ["ftp", [{ path: "a.txt" }], { Path: "a.txt" }],
         ["datasets", [{ id: "1", hid: 4, name: "a.txt" }], { "History ID (hid)": 4, Name: "a.txt" }],
         ["library_datasets", [{ id: "1", name: "a.txt" }], { Name: "a.txt" }],

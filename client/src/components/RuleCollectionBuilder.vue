@@ -1095,8 +1095,7 @@ export default {
             } else if (this.elementsType == "ftp") {
                 metadataOptions["path"] = _l("Path");
             } else if (this.elementsType == "remote_files") {
-                metadataOptions["url"] = _l("URL");
-                metadataOptions["url_deferred"] = _l("URL (deferred)");
+                metadataOptions["uri"] = _l("URL");
             } else if (this.elementsType == "library_datasets") {
                 metadataOptions["name"] = _l("Name");
             } else if (this.elementsType == "datasets") {
