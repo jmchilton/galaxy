@@ -1,7 +1,9 @@
+import type { RowGroup } from "./rowGroups";
+
 type Indicator = "forward" | "reverse" | "unpaired";
 type PairType = "paired" | "paired_or_unpaired";
 
-/** What a cell can say, in any case, about the place of a file in its pair. */
+/** What a cell can say, in upper or lower case, about the place of a file in its pair. */
 const SPELLINGS: [string, Indicator][] = [
     ["F", "forward"],
     ["R", "reverse"],
@@ -24,8 +26,12 @@ export function allowedIndicators(pairType: PairType): string[] {
     return spellingsFor(pairType).map(([spelling]) => spelling);
 }
 
-/** Read a cell that says what a file is in its pair. Undefined if it isn't a known indicator. */
-export function parseIndicator(cell: string, pairType: PairType): Indicator | undefined {
+function parseIndicator(cell: string, pairType: PairType): Indicator | undefined {
     const text = cell.toLowerCase();
     return spellingsFor(pairType).find(([spelling]) => spelling.toLowerCase() === text)?.[1];
+}
+
+/** Read what each file of a pair is. Undefined for a file whose indicator isn't known. */
+export function readIndicators(files: RowGroup["files"], pairType: PairType): (Indicator | undefined)[] {
+    return files.map(({ identifier }) => parseIndicator(identifier, pairType));
 }
