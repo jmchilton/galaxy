@@ -1,5 +1,6 @@
 import { getLocalVue } from "@tests/vitest/helpers";
 import { shallowMount, type Wrapper } from "@vue/test-utils";
+import flushPromises from "flush-promises";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -40,6 +41,7 @@ const { server, http } = useServerMock();
 
 /** The server's job states, by the id of the subworkflow's invocation or of the step's job */
 let jobStates: Record<string, Record<string, number>>;
+let subworkflowRequests: number;
 
 function jobsSummary<Model extends "WorkflowInvocation" | "Job" | "ImplicitCollectionJobs">(id: string, model: Model) {
     return { id, model, populated_state: "ok" as const, states: jobStates[id]! };
@@ -53,8 +55,10 @@ describe("WorkflowInvocationFeedback while it stays open", () => {
             "failed-job": { error: 1 },
             "waiting-jobs": { ok: 1, paused: 1 },
         };
+        subworkflowRequests = 0;
         server.use(
             http.get("/api/invocations/{invocation_id}/jobs_summary", ({ params }) => {
+                subworkflowRequests++;
                 return HttpResponse.json(jobsSummary(params.invocation_id, "WorkflowInvocation"));
             }),
             // Untyped, because these only have the fields that the component needs
@@ -62,6 +66,33 @@ describe("WorkflowInvocationFeedback while it stays open", () => {
             http.untyped.get("/api/workflows/workflow/download", () => HttpResponse.json(WORKFLOW)),
             http.untyped.get("/api/datasets/input-dataset", () => HttpResponse.json(INPUT_DATASET)),
         );
+    });
+
+    it("adds steps whose paused jobs are deleted, and only asks for a subworkflow's job states if its jobs changed", async () => {
+        const wrapper = await mountFeedback();
+        await vi.waitFor(() => expect(shownSteps(wrapper)).toEqual({ fails: "error" }));
+        const requestsToOpen = subworkflowRequests;
+
+        jobStates["waiting-jobs"] = { ok: 1, deleted: 1 };
+        await pollJobStates(wrapper);
+        await vi.waitFor(() => expect(shownSteps(wrapper)).toEqual({ fails: "error", waits: "deleted" }));
+        await flushPromises();
+        expect(subworkflowRequests).toBe(requestsToOpen);
+
+        jobStates[SUBWORKFLOW_INVOCATION_ID] = { deleted: 1 };
+        await pollJobStates(wrapper);
+        await vi.waitFor(() => expect(shownSteps(wrapper)).toHaveProperty("waiting_subworkflow", "deleted"));
+        expect(subworkflowRequests).toBe(requestsToOpen + 1);
+    });
+
+    it("removes a subworkflow step once its only failed job ran again successfully", async () => {
+        jobStates[SUBWORKFLOW_INVOCATION_ID] = { ok: 1, error: 1 };
+        const wrapper = await mountFeedback();
+        await vi.waitFor(() => expect(shownSteps(wrapper)).toEqual({ fails: "error", waiting_subworkflow: "error" }));
+
+        jobStates[SUBWORKFLOW_INVOCATION_ID] = { ok: 2 };
+        await pollJobStates(wrapper);
+        await vi.waitFor(() => expect(shownSteps(wrapper)).toEqual({ fails: "error" }));
     });
 
     it("shows the state of a step whose job arrives in the invocation after its job states", async () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import isEqual from "lodash.isequal";
 import { computed, watch } from "vue";
 
 import { GalaxyApi } from "@/api";
@@ -11,7 +12,7 @@ import { errorMessageAsString } from "@/utils/simple-error";
 
 import { isWorkflowInput } from "../Workflow/constants";
 import { failedSubworkflowStep } from "./failedSubworkflowStep";
-import { errorCount } from "./util";
+import { errorCount, isTerminal } from "./util";
 
 import EmailReportForm from "../Common/EmailReportForm.vue";
 import InvocationMessageView from "./InvocationMessage.vue";
@@ -56,6 +57,28 @@ watch(
 /** By position in the workflow. Steps that never started have no invocation step. */
 const invocationSteps = computed(() => new Map(props.invocation.steps.map((step) => [step.order_index, step])));
 const findStepJobSummary = computed(() => stepJobSummaryLookup(props.stepsJobsSummary));
+
+/** The summaries that belong to none of the invocation's own steps. They don't say which subworkflow they're from. */
+const subworkflowStepsJobsSummary = computed(() => {
+    const ownSummaries = new Set(props.invocation.steps.map(findStepJobSummary.value));
+    return props.stepsJobsSummary.filter((summary) => !ownSummaries.has(summary));
+});
+
+// The user may resume or cancel paused jobs while the tab is open. The page around it then polls for new job states.
+watch(subworkflowStepsJobsSummary, (summaries, previousSummaries) => {
+    if (isEqual(summaries, previousSummaries)) {
+        return;
+    }
+    for (const { subworkflow_invocation_id } of props.invocation.steps) {
+        if (subworkflow_invocation_id) {
+            const summary = invocationStore.getInvocationJobsSummaryById(subworkflow_invocation_id);
+            // Jobs that are done only change when the user runs a failed one again
+            if (summary && (!isTerminal(summary) || errorCount(summary) > 0)) {
+                invocationStore.fetchInvocationJobsSummaryForId({ id: subworkflow_invocation_id });
+            }
+        }
+    }
+});
 
 const stepsWithErrors = computed(() => {
     if (steps.value) {
