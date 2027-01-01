@@ -1148,13 +1148,7 @@ export default {
             return valid;
         },
         validRules() {
-            let valid = true;
-            for (const rule of this.rules) {
-                if (rule.error) {
-                    valid = false;
-                }
-            }
-            return valid;
+            return !this.hotData.hasRuleError;
         },
         validOnlyOnePath() {
             let valid = true;

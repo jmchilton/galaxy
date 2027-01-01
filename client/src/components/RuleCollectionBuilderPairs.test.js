@@ -200,6 +200,22 @@ describe("RuleCollectionBuilder pairs", () => {
         );
     });
 
+    it("doesn't create anything while a rule fails", async () => {
+        const wrapper = await mountBuilder({
+            initialElements: [[link(["a"]), "a"]],
+            initialRules: {
+                rules: [{ type: "add_filter_regex", target_column: 0, expression: "(a", invert: false }],
+                mapping: [
+                    { type: "url", columns: [0] },
+                    { type: "list_identifiers", columns: [1] },
+                ],
+            },
+        });
+
+        expect(messages(wrapper)).toEqual(["There is an error with one of your rules."]);
+        expect(createButton(wrapper).props("disabled")).toBe(true);
+    });
+
     it.each([
         ["paired_identifier", "u", "F,R,1,2,R1,R2,forward,reverse"],
         ["paired_or_unpaired_identifier", "x", "F,R,1,2,R1,R2,forward,reverse,unpaired,u"],
