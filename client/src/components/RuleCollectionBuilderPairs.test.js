@@ -52,6 +52,10 @@ function createButton(wrapper) {
     return wrapper.findAllComponents(GButton).wrappers.find((button) => button.classes("create-collection"));
 }
 
+function messages(wrapper) {
+    return wrapper.findAll(".alert-area li").wrappers.map((message) => message.text());
+}
+
 function nestedNames(elements) {
     return Object.fromEntries(
         elements.map(({ name, ...element }) => {
@@ -171,6 +175,22 @@ describe("RuleCollectionBuilder pairs", () => {
         expect(wrapper.find(".errormessagelarge").text()).toBe(
             "Duplicate identifiers detected, collection identifiers must be unique.",
         );
+    });
+
+    it("doesn't create anything while a rule fails", async () => {
+        const wrapper = await mountBuilder({
+            initialElements: [[link(["a"]), "a"]],
+            initialRules: {
+                rules: [{ type: "add_filter_regex", target_column: 0, expression: "(a", invert: false }],
+                mapping: [
+                    { type: "url", columns: [0] },
+                    { type: "list_identifiers", columns: [1] },
+                ],
+            },
+        });
+
+        expect(messages(wrapper)).toEqual(["There is an error with one of your rules."]);
+        expect(createButton(wrapper).props("disabled")).toBe(true);
     });
 
     it.each([

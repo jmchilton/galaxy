@@ -882,7 +882,7 @@ const applyRules = function (data, sources, columns, rules, headersPerRule = [])
             columns = res.columns || columns;
         }
     }
-    return { data, sources, columns, colHeadersPerRule };
+    return { data, sources, columns, colHeadersPerRule, hasRuleError };
 };
 
 export default {
