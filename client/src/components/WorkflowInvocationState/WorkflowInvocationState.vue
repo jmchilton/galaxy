@@ -52,12 +52,15 @@ const emit = defineEmits<{
 
 const invocationStore = useInvocationStore();
 
+const JOB_STATES_POLL_INTERVAL = 3000;
+
 const stepStatesInterval = ref<any>(undefined);
 const jobStatesInterval = ref<any>(undefined);
+/** A request in flight must not start the next poll once the page is closed */
+let unmounted = false;
 const invocationLoaded = ref(false);
 const errorMessage = ref<string | null>(null);
 const cancellingInvocation = ref(false);
-const isPolling = ref(false);
 
 const uniqueMessages = computed(() => {
     const messages = invocation.value?.messages || [];
@@ -122,6 +125,9 @@ const jobStatesTerminal = computed(() => {
     return isTerminal(jobStatesSummary.value);
 });
 const jobStatesSummary = computed(() => invocationStore.getInvocationJobsSummaryById(props.invocationId));
+
+/** Whether the page expects job states to change */
+const isPolling = computed(() => !jobStatesTerminal.value);
 
 /** The job summary for each step in the invocation */
 const stepsJobsSummary = computed(() => {
@@ -230,6 +236,7 @@ watch(
 );
 
 onUnmounted(() => {
+    unmounted = true;
     clearTimeout(stepStatesInterval.value);
     clearTimeout(jobStatesInterval.value);
 });
@@ -242,12 +249,14 @@ async function pollStepStatesUntilTerminal() {
 }
 async function pollJobStatesUntilTerminal() {
     if (!jobStatesTerminal.value && invocation.value) {
-        isPolling.value = true;
         await invocationStore.fetchInvocationJobsSummaryForId({ id: props.invocationId });
         await invocationStore.fetchInvocationStepJobsSummaryForId({ id: props.invocationId });
-        jobStatesInterval.value = setTimeout(pollJobStatesUntilTerminal, 3000);
-    } else {
-        isPolling.value = false;
+        scheduleJobStatesPoll();
+    }
+}
+function scheduleJobStatesPoll() {
+    if (!unmounted) {
+        jobStatesInterval.value = setTimeout(pollJobStatesUntilTerminal, JOB_STATES_POLL_INTERVAL);
     }
 }
 function onError(e: any) {
