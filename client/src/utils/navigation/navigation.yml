@@ -74,11 +74,7 @@ masthead:
       selector: 'log in button'
       type: data-description
     user: '#user.loggedin-only > a.nav-link'
-    username:
-      type: xpath
-      selector: '//a[text()[contains(., "Signed in as")]]'
     window_manager: '#enable-window-manager > .nav-link'
-    workflow: '#workflow .nav-link'
 
 history_selector_modal:
   selectors:
@@ -124,7 +120,6 @@ activity_bar:
 
 preferences:
   selectors:
-    activity_expand: ".activity-panel-footer"
     sign_out: "#g-card-edit-preferences-sign-out"
     change_password: "#g-card-edit-preferences-password"
     manage_information: '#g-card-edit-preferences-information'
@@ -213,7 +208,6 @@ toolbox_filters:
 
 extra_preferences:
   selectors:
-    activity_expand: ".activity-panel-footer"
     # key is "<section>|<input>"
     input: "[id='${key}']"
     element: "[id='form-element-${key}']"
