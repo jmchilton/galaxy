@@ -640,6 +640,8 @@ import Vue from "vue";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
+import { normalizeRows } from "./RuleBuilder/emptyCells";
+
 import GButton from "./BaseComponents/GButton.vue";
 import TooltipOnHover from "components/TooltipOnHover.vue";
 
@@ -1225,12 +1227,9 @@ export default {
                     columns = [];
                 }
             } else {
-                data = this.initialElements.slice();
+                data = normalizeRows(this.initialElements);
                 sources = data.map((el) => null);
-                columns = [];
-                if (this.initialElements) {
-                    this.initialElements[0].forEach(() => columns.push("new"));
-                }
+                columns = data[0].map(() => "new");
             }
             return RuleDefs.applyRules(data, sources, columns, this.rules);
         },

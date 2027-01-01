@@ -8,6 +8,7 @@ import { useServerMock } from "@/api/client/__mocks__";
 import GButton from "./BaseComponents/GButton.vue";
 import RuleComponent from "./RuleBuilder/RuleComponent.vue";
 import RuleDisplay from "./RuleBuilder/RuleDisplay.vue";
+import RuleGrid from "./RuleBuilder/RuleGrid.vue";
 import RuleCollectionBuilder from "./RuleCollectionBuilder.vue";
 
 const { server, http } = useServerMock();
@@ -52,6 +53,34 @@ describe("RuleCollectionBuilder validation", () => {
             http.get("/api/datatypes", ({ response }) => response(200).json([])),
             http.get("/api/genomes", ({ response }) => response(200).json([])),
         );
+    });
+
+    it("filters out identifiers that are only spaces", async () => {
+        const wrapper = await mountBuilder({
+            initialElements: [
+                [link("s1"), "s1"],
+                [link("s2"), " "],
+            ],
+            initialRules: {
+                rules: [{ type: "add_filter_empty", target_column: 1, invert: false }],
+                mapping: LIST_MAPPING,
+            },
+        });
+
+        expect(wrapper.findComponent(RuleGrid).props("data")).toEqual([[link("s1"), "s1"]]);
+        expect(messages(wrapper)).toEqual([]);
+    });
+
+    it("adds the columns of rules in the same place to short rows", async () => {
+        const wrapper = await mountBuilder({
+            initialElements: [[link("s1"), "s1"], [link("s2")]],
+            initialRules: { rules: [{ type: "add_column_rownum", start: 1 }], mapping: LIST_MAPPING },
+        });
+
+        expect(wrapper.findComponent(RuleGrid).props("data")).toEqual([
+            [link("s1"), "s1", "1"],
+            [link("s2"), "", "2"],
+        ]);
     });
 
     it("only reports the rule if a rule failed", async () => {
