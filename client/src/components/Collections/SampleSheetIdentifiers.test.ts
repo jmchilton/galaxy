@@ -192,6 +192,18 @@ describe("SampleSheetWizard identifiers", () => {
         expect(identifiers(wrapper)).toEqual(["a", "a_12", "b", "reads", "reads_2", "c_L001", "SRR100", "single"]);
     });
 
+    it("keeps the names of pairs that are given in a third column", async () => {
+        const wrapper = await pasteIntoSheet("sample_sheet:paired", [
+            [`${BASE}/a_1.fq`, `${BASE}/a_2.fq`, "control"],
+            [`${BASE}/b_1.fq`, `${BASE}/b_2.fq`, ""],
+        ]);
+
+        expect(sheetRows(wrapper)).toEqual([
+            { url: `${BASE}/a_1.fq`, url_1: `${BASE}/a_2.fq`, list_identifiers: "control" },
+            { url: `${BASE}/b_1.fq`, url_1: `${BASE}/b_2.fq`, list_identifiers: "b" },
+        ]);
+    });
+
     it("replaces the rows with those of a sheet that is dropped on them", async () => {
         const row = { url: `${BASE}/2.sf`, list_identifiers: "dropped" };
         server.use(
