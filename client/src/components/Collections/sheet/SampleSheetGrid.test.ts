@@ -466,8 +466,12 @@ describe("SampleSheetGrid", () => {
     });
 
     describe("create payloads", () => {
-        async function fetchTarget(wrapper: Wrapper) {
+        function attemptCreate(wrapper: Wrapper) {
             (wrapper.vm as unknown as { attemptCreate: () => void }).attemptCreate();
+        }
+
+        async function fetchTarget(wrapper: Wrapper) {
+            attemptCreate(wrapper);
             await flushPromises();
             return wrapper.emitted("on-fetch-target")![0]![0] as { elements: object[] };
         }
@@ -536,6 +540,51 @@ describe("SampleSheetGrid", () => {
                 { name: "a", elements: [{ name: "unpaired", url: "https://example.org/a_1.fq" }] },
             ]);
             expect(toastError).not.toHaveBeenCalled();
+        });
+
+        it("names the rows that lack a link, and fetches nothing until they have it", async () => {
+            const wrapper = await mountGrid(
+                [
+                    ["https://example.org/a_1.fq", "https://example.org/a_2.fq", "a"],
+                    ["https://example.org/b_1.fq", "  ", ""],
+                    ["", "https://example.org/c_2.fq", "c"],
+                    ["https://example.org/d_1.fq", "", "d"],
+                ],
+                [],
+                "sample_sheet:paired",
+            );
+            const rows = gridRows(wrapper);
+
+            attemptCreate(wrapper);
+            expect(toastError).toHaveBeenLastCalledWith('"URI 1 (Forward)" is missing for c.');
+
+            setCell(gridColumn(wrapper, "url"), rows, 2, "https://example.org/c_1.fq");
+            attemptCreate(wrapper);
+            expect(toastError).toHaveBeenLastCalledWith(
+                '"URI 2 (Reverse)" is missing for https://example.org/b_1.fq and 1 more.',
+            );
+            expect(wrapper.emitted("on-fetch-target")).toBeUndefined();
+
+            setCell(gridColumn(wrapper, "url_1"), rows, 1, "https://example.org/b_2.fq");
+            setCell(gridColumn(wrapper, "url_1"), rows, 3, "https://example.org/d_2.fq");
+            expect((await fetchTarget(wrapper)).elements).toHaveLength(4);
+        });
+
+        it("finds the missing links of a workbook, also in cells with only spaces", async () => {
+            const workbook = {
+                rows: [
+                    { url: "https://example.org/a_1.fq", url_1: null, list_identifiers: "a" },
+                    { url: "https://example.org/b_1.fq", url_1: " ", list_identifiers: "b" },
+                ],
+                extra_columns: [],
+                parse_log: [],
+            } as unknown as InitialElements;
+            const wrapper = await mountGrid(workbook, [], "sample_sheet:paired");
+
+            attemptCreate(wrapper);
+
+            expect(toastError).toHaveBeenCalledWith('"URI 2 (Reverse)" is missing for a and 1 more.');
+            expect(wrapper.emitted("on-fetch-target")).toBeUndefined();
         });
 
         it("builds a paired sample sheet from existing collection pairs", async () => {

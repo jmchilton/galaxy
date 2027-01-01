@@ -123,8 +123,13 @@ const uriColumns = computed<UriColumn[]>(() => {
 const prefixFields = computed(() => [...uriColumns.value.map(({ field }) => field), "list_identifiers"]);
 
 function uriRow(cells: string[]): UriRow {
-    const prefix = Object.fromEntries(prefixFields.value.map((field, index) => [field, cells[index] ?? ""]));
+    const prefix = Object.fromEntries(prefixFields.value.map((field, index) => [field, cells[index]?.trim() ?? ""]));
     return { ...prefix, ...initialColumnValues() } as UriRow;
+}
+
+/** Only the links of a parsed row, as other columns can refer to its identifier, which has to stay the same then. */
+function trimmedLinks(parsedRow: Record<string, unknown>) {
+    return Object.fromEntries(uriColumns.value.map(({ field }) => [field, String(parsedRow[field] ?? "").trim()]));
 }
 
 const { rowData } = useSampleSheetGrid(() => {
@@ -137,7 +142,7 @@ const { rowData } = useSampleSheetGrid(() => {
         }));
     } else if ("rows" in initialElements) {
         // The workbook parser supplies URI and identifier fields in its open-ended row schema.
-        return initialElements.rows.map((parsedRow) => ({ ...parsedRow }) as UriRow);
+        return initialElements.rows.map((parsedRow) => ({ ...parsedRow, ...trimmedLinks(parsedRow) }) as UriRow);
     } else {
         return initialElements.map(uriRow);
     }
@@ -345,10 +350,6 @@ function fetchElementForRow(row: AgRowData): UrlDataElement | NestedElement {
         if (uri2) {
             childElements = [urlElementForRow(row, "forward", uri, 0), urlElementForRow(row, "reverse", uri2, 1)];
         } else {
-            if (props.collectionType == "sample_sheet:paired") {
-                // Do something better with this exception ideally.
-                throw Error("Unpaired dataset discovered - cannot build collection");
-            }
             childElements = [urlElementForRow(row, "unpaired", uri, 0)];
         }
         element = nestedElement(elementIdentifier, childElements);
@@ -357,7 +358,26 @@ function fetchElementForRow(row: AgRowData): UrlDataElement | NestedElement {
     return element;
 }
 
+/** Names the rows without a link that they need. Edits can't empty one, but pasted data and workbooks can lack it. */
+function missingLinksMessage(): string | undefined {
+    for (const { headerName, field } of uriColumns.value.filter(({ optional }) => !optional)) {
+        const incomplete = (rowData.value as UriRow[]).flatMap((row, index) =>
+            row[field] ? [] : [row.list_identifiers || row.url || row.url_1 || `row ${index + 1}`],
+        );
+        if (incomplete.length > 0) {
+            const others = incomplete.length > 1 ? ` and ${incomplete.length - 1} more` : "";
+            return `"${headerName}" is missing for ${incomplete[0]}${others}.`;
+        }
+    }
+    return undefined;
+}
+
 function attemptCreateViaFetch() {
+    const missingLinks = missingLinksMessage();
+    if (missingLinks) {
+        Toast.error(missingLinks);
+        return;
+    }
     const target: HdcaUploadTarget = {
         destination: { type: "hdca" },
         collection_type: props.collectionType,
