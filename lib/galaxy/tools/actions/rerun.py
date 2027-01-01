@@ -29,8 +29,8 @@ def remap_job_on_rerun(trans: ProvidesHistoryContext, rerun_remap_job_id: int, c
     Put a job in the place of the job it is a rerun of (because that one failed initially).
 
     If a job fails, the user has the option to try the job again with changed parameters. Jobs that wait for the
-    outputs of the old job are resumed with the outputs of the rerun instead, and the output collections of the old
-    job follow the rerun.
+    outputs of the old job are resumed with the outputs of the rerun instead, and the output collections and the
+    workflow run of the old job follow the rerun.
 
     This changes many objects that belong together, so it leaves the commit to the caller.
     """
@@ -47,7 +47,7 @@ def remap_job_on_rerun(trans: ProvidesHistoryContext, rerun_remap_job_id: int, c
     # Before the output collections, because from then on the rerun's own ones can't be told from those of the old job.
     _take_over_places_in_history(old_job, current_job, replacements)
     _take_over_output_collections(old_job, current_job, replacements)
-    _take_over_workflow_step(old_job, current_job)
+    _take_over_workflow_step(old_job, current_job, replacements)
 
 
 def _get_job_to_replace(trans: ProvidesHistoryContext, rerun_remap_job_id: int, current_job: Job) -> Job:
@@ -164,7 +164,10 @@ def _has_same_elements(
     return bool(elements) and elements == new_collection.element_identifiers_and_hda_ids
 
 
-def _take_over_workflow_step(old_job: Job, current_job: Job) -> None:
-    """Make a workflow step or a tool run that is mapped over a collection refer to the rerun."""
+def _take_over_workflow_step(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
+    """Make the step of a workflow run, or a tool run mapped over a collection, refer to the rerun."""
     if implicit_collection_jobs_association := old_job.implicit_collection_jobs_association:
         implicit_collection_jobs_association.job = current_job
+    if invocation_step := old_job.workflow_invocation_step:
+        invocation_step.job = current_job
+        invocation_step.workflow_invocation.replace_datasets(replacements)

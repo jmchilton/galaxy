@@ -68,6 +68,7 @@ from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_WITH_DEFAULT_FILE_DATASET_INPUT,
     WORKFLOW_WITH_DYNAMIC_OUTPUT_COLLECTION,
     WORKFLOW_WITH_FAILING_STEP,
+    WORKFLOW_WITH_FAILING_SUBWORKFLOW_STEP,
     WORKFLOW_WITH_MAPPED_OUTPUT_COLLECTION,
     WORKFLOW_WITH_OUTPUT_COLLECTION,
     WORKFLOW_WITH_OUTPUT_COLLECTION_MAPPING,
@@ -2768,6 +2769,64 @@ test_data:
                 == "ok"
             )
 
+    @skip_without_tool("fail_identifier")
+    @skip_without_tool("cat")
+    def test_workflow_follows_rerun_of_failed_step(self):
+        with self.dataset_populator.test_history() as history_id:
+            summary = self._run_workflow_with_failing_step(WORKFLOW_WITH_FAILING_STEP, history_id)
+            invocation = self.workflow_populator.get_invocation(summary.invocation_id, step_details=True)
+            failed_job_id = invocation["steps"][1]["job_id"]
+            input_id = invocation["inputs"]["0"]["id"]
+            # The first rerun fails as well, so it has to take the place of the failed job for the second one.
+            for failbool, state in [("true", "error"), ("false", "ok")]:
+                rerun = self.dataset_populator.run_tool(
+                    "fail_identifier", self._rerun_inputs(failed_job_id, input_id, failbool), history_id
+                )
+                job_id, output = rerun["jobs"][0]["id"], rerun["outputs"][0]
+                self.dataset_populator.wait_for_job(job_id)
+                invocation = self.workflow_populator.get_invocation(summary.invocation_id, step_details=True)
+                step = invocation["steps"][1]
+                assert step["job_id"] == job_id
+                assert step["jobs"][0]["state"] == state
+                assert step["outputs"]["out_file1"]["id"] == output["id"]
+                assert invocation["outputs"]["result"]["id"] == output["id"]
+                assert output["name"] == "renamed"
+                failed_job_id = job_id
+            self.dataset_populator.wait_for_job(invocation["steps"][2]["job_id"], assert_ok=True)
+            jobs_summary = self._get(f"invocations/{summary.invocation_id}/jobs_summary").json()
+            assert jobs_summary["states"] == {"ok": 2}
+
+    @skip_without_tool("fail_identifier")
+    @skip_without_tool("cat")
+    def test_workflow_follows_rerun_of_failed_subworkflow_step(self):
+        with self.dataset_populator.test_history() as history_id:
+            summary = self._run_workflow_with_failing_step(WORKFLOW_WITH_FAILING_SUBWORKFLOW_STEP, history_id)
+            invocations = self._invocation_with_subworkflow_invocations(summary.invocation_id)
+            failed_step = invocations["nested/innermost"]["steps"][1]
+            failed_id = failed_step["outputs"]["out_file1"]["id"]
+            datasets_before = self._datasets_of_invocations(invocations)
+            assert {where for where, id in datasets_before.items() if id == failed_id} == {
+                "nested/innermost: step fails, out_file1",
+                "nested/innermost: output innermost_result",
+                "nested: step innermost, innermost_result",
+                "nested: output nested_result",
+                ": step nested, nested_result",
+                ": output result",
+                "uses: input uses_input",
+                "uses: step uses_input, output",
+            }
+            rerun = self.dataset_populator.run_tool(
+                "fail_identifier",
+                self._rerun_inputs(failed_step["job_id"], invocations[""]["inputs"]["0"]["id"]),
+                history_id,
+            )
+            rerun_id = rerun["outputs"][0]["id"]
+            invocations = self._invocation_with_subworkflow_invocations(summary.invocation_id)
+            assert invocations["nested/innermost"]["steps"][1]["job_id"] == rerun["jobs"][0]["id"]
+            datasets = self._datasets_of_invocations(invocations)
+            assert datasets == {where: rerun_id if id == failed_id else id for where, id in datasets_before.items()}
+            self.dataset_populator.wait_for_job(invocations["uses"]["steps"][1]["job_id"], assert_ok=True)
+
     @skip_without_tool("output_filter")
     @skip_without_tool("cat")
     def test_workflow_follows_reruns_with_other_outputs(self):
@@ -2776,6 +2835,9 @@ test_data:
                 """
 class: GalaxyWorkflow
 inputs: {}
+outputs:
+  result:
+    outputSource: filters/out_2
 steps:
   filters:
     tool_id: output_filter
@@ -2797,6 +2859,9 @@ steps:
                 outputs = {output["output_name"]: output["id"] for output in rerun["outputs"]}
                 assert sorted(outputs) == output_names
                 job_id = rerun["jobs"][0]["id"]
+                invocation = self.workflow_populator.get_invocation(summary.invocation_id)
+                assert invocation["steps"][0]["job_id"] == job_id
+                assert invocation["outputs"]["result"]["id"] == outputs["out_2"]
                 using_job = self.dataset_populator.get_job_details(using_job_id, full=True).json()
                 assert using_job["inputs"]["input1"]["id"] == outputs["out_2"]
 
@@ -2839,6 +2904,7 @@ steps:
         )
         self.dataset_populator.wait_for_job(rerun["jobs"][0]["id"], assert_ok=True)
         invocation = self.workflow_populator.get_invocation(summary.invocation_id)
+        assert invocation["steps"][0]["job_id"] == rerun["jobs"][0]["id"]
         result = self.dataset_populator.get_history_collection_details(
             history_id, content_id=invocation["output_collections"]["result"]["id"], wait=False
         )
@@ -2847,6 +2913,47 @@ steps:
         datasets = [inner["object"] for outer in result["elements"] for inner in outer["object"]["elements"]]
         assert [dataset["state"] for dataset in datasets] == ["ok"] * 6
         return rerun["jobs"][0]["id"]
+
+    @skip_without_tool("fail_identifier")
+    @skip_without_tool("cat")
+    def test_steps_scheduled_after_rerun_of_failed_step_use_its_output(self):
+        workflow_id = self._upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  input1: data
+steps:
+  fails:
+    tool_id: fail_identifier
+    state:
+      failbool: true
+    in:
+      input1: input1
+  pause:
+    type: pause
+    in:
+      input: fails/out_file1
+  scheduled_later:
+    tool_id: cat
+    in:
+      input1: pause/output
+""")
+        with self.dataset_populator.test_history() as history_id:
+            input_id = self.dataset_populator.new_dataset(history_id, name="fail", wait=True)["id"]
+            invocation_id = self.__invoke_workflow(
+                workflow_id, history_id=history_id, inputs={"0": {"src": "hda", "id": input_id}}
+            )
+            self._wait_for_invocation_non_new(workflow_id, invocation_id)
+            self.dataset_populator.wait_for_history_jobs(history_id, assert_ok=False)
+            failed_job_id = self.workflow_populator.get_invocation(invocation_id)["steps"][1]["job_id"]
+            rerun = self.dataset_populator.run_tool(
+                "fail_identifier", self._rerun_inputs(failed_job_id, input_id), history_id
+            )
+            self.dataset_populator.wait_for_job(rerun["jobs"][0]["id"], assert_ok=True)
+            self.__review_paused_steps(workflow_id, invocation_id, order_index=2)
+            self.workflow_populator.wait_for_invocation_and_completion(invocation_id)
+            invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
+            assert invocation["steps"][2]["outputs"]["output"]["id"] == rerun["outputs"][0]["id"]
+            assert invocation["steps"][3]["jobs"][0]["state"] == "ok"
 
     @skip_without_tool("fail_identifier")
     @skip_without_tool("cat")
@@ -2871,6 +2978,30 @@ steps:
             history_id=history_id,
             assert_ok=False,
         )
+
+    def _invocation_with_subworkflow_invocations(self, invocation_id: str, path: str = "") -> dict[str, dict]:
+        invocation = self.workflow_populator.get_invocation(invocation_id, step_details=True)
+        invocations = {path: invocation}
+        for step in invocation["steps"]:
+            if step["subworkflow_invocation_id"]:
+                step_path = f"{path}/{step['workflow_step_label']}".lstrip("/")
+                invocations.update(
+                    self._invocation_with_subworkflow_invocations(step["subworkflow_invocation_id"], step_path)
+                )
+        return invocations
+
+    def _datasets_of_invocations(self, invocations: dict[str, dict]) -> dict[str, str]:
+        """Map each place at which the invocations refer to a dataset to the id of that dataset."""
+        datasets = {}
+        for path, invocation in invocations.items():
+            for invocation_input in invocation["inputs"].values():
+                datasets[f"{path}: input {invocation_input['label']}"] = invocation_input["id"]
+            for label, output in invocation["outputs"].items():
+                datasets[f"{path}: output {label}"] = output["id"]
+            for step in invocation["steps"]:
+                for name, output in step["outputs"].items():
+                    datasets[f"{path}: step {step['workflow_step_label']}, {name}"] = output["id"]
+        return datasets
 
     def _rerun_inputs(self, failed_job_id: str, input_id: str, failbool: str = "false") -> dict:
         return {

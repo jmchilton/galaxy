@@ -9899,6 +9899,43 @@ class WorkflowInvocation(Base, UsesCreateAndUpdateTime, Dictifiable, Serializabl
         )
         return session.scalars(stmt).first()
 
+    def replace_datasets(self, replacements: dict["HistoryDatasetAssociation", "HistoryDatasetAssociation"]) -> None:
+        """Refer to the given replacements wherever the workflow run refers to the datasets they replace.
+
+        A dataset made by a step of a subworkflow is also recorded by the invocations around it and by the
+        subworkflows it is passed to, so this covers the whole run, whichever of its invocations this is.
+        """
+        if not replacements:
+            return
+        outermost = self
+        while parent := outermost.get_parent_invocation():
+            outermost = parent
+        invocation_ids = outermost._select_recursive_invocation_ids()
+        step_ids = select(WorkflowInvocationStep.id).where(
+            WorkflowInvocationStep.workflow_invocation_id.in_(invocation_ids)
+        )
+        new_ids = {replaced.id: replacement.id for replaced, replacement in replacements.items()}
+        session = required_object_session(self)
+        for association, is_part_of_run in (
+            (
+                WorkflowRequestToInputDatasetAssociation,
+                WorkflowRequestToInputDatasetAssociation.workflow_invocation_id.in_(invocation_ids),
+            ),
+            (
+                WorkflowInvocationStepOutputDatasetAssociation,
+                WorkflowInvocationStepOutputDatasetAssociation.workflow_invocation_step_id.in_(step_ids),
+            ),
+            (
+                WorkflowInvocationOutputDatasetAssociation,
+                WorkflowInvocationOutputDatasetAssociation.workflow_invocation_id.in_(invocation_ids),
+            ),
+        ):
+            session.execute(
+                update(association)
+                .where(association.dataset_id.in_(new_ids), is_part_of_run)
+                .values(dataset_id=case(new_ids, value=association.dataset_id))
+            )
+
     def create_subworkflow_invocation_for_step(self, step):
         assert step.type == "subworkflow"
         subworkflow_invocation = WorkflowInvocation()
