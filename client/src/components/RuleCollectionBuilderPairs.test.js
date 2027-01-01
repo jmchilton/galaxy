@@ -204,4 +204,68 @@ describe("RuleCollectionBuilder pairs", () => {
             `Unknown indicator (${indicator}) of paired status encountered - only values of (${allowed}) are allowed.`,
         );
     });
+
+    it("looks for the partner of a forward file in the same inner list", async () => {
+        const wrapper = await mountWithLinks([
+            ["treated", "a", "2"],
+            ["treated", "a", "1"],
+            ["control", "a", "1"],
+        ]);
+
+        expect(await create(wrapper)).toEqual([
+            "list:list:paired_or_unpaired",
+            {
+                treated: { a: { forward: link(["treated", "a", "1"]), reverse: link(["treated", "a", "2"]) } },
+                control: { a: { unpaired: link(["control", "a", "1"]) } },
+            },
+        ]);
+    });
+
+    it("looks for the partner in the same collection", async () => {
+        const wrapper = await mountBuilder({
+            initialElements: [
+                [link(["one"]), "a", "1", "first"],
+                [link(["two"]), "a", "2", "second"],
+            ],
+            initialMapping: [
+                { type: "url", columns: [0] },
+                { type: "list_identifiers", columns: [1] },
+                { type: "paired_or_unpaired_identifier", columns: [2] },
+                { type: "collection_name", columns: [3] },
+            ],
+        });
+
+        expect(messages(wrapper)).toEqual([expect.stringContaining("no forward file for second / a.")]);
+    });
+
+    it("makes a single file unpaired without a list around it", async () => {
+        const wrapper = await mountWithLinks([["1"]]);
+
+        expect(await create(wrapper)).toEqual(["paired_or_unpaired", { unpaired: link(["1"]) }]);
+    });
+
+    it("names samples whose files don't fit together, and doesn't create them", async () => {
+        const wrapper = await mountWithLinks([
+            ["a", "1"],
+            ["a", "2"],
+            ["only reverse", "2"],
+            ["mixed", "1"],
+            ["mixed", "u"],
+            ["also mixed", "2"],
+            ["also mixed", "u"],
+        ]);
+
+        expect(messages(wrapper)).toEqual([
+            expect.stringContaining("no forward file for only reverse."),
+            expect.stringContaining("for mixed, also mixed."),
+        ]);
+        expect(createButton(wrapper).props("disabled")).toBe(true);
+        expect(wrapper.emitted("validInput")).toEqual([[false]]);
+    });
+
+    it("names only some of many samples", async () => {
+        const wrapper = await mountWithLinks(["a", "b", "c", "d", "e", "f", "g"].map((sample) => [sample, "2"]));
+
+        expect(messages(wrapper)).toEqual([expect.stringContaining("for a, b, c, d, e and 2 more.")]);
+    });
 });

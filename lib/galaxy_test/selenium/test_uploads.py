@@ -471,6 +471,45 @@ PRJDA60709  SAMD00016382    DRX000480   ftp.sra.ebi.ac.uk/vol1/fastq/DRR000/DRR0
         self.screenshot("rules_deferred_datasets_8_download_complete")
 
     @selenium_test
+    def test_rules_samples_without_a_pair(self):
+        self.home()
+        self.upload_rule_start()
+        self.upload_rule_set_data_type("Collections")
+        self.components.upload.rule_source_content.wait_for_and_send_keys(
+            """https://example.org/a_2.txt a 2
+https://example.org/b_1.txt b 1
+https://example.org/b_2.txt b 2
+https://example.org/c_1.txt c 1"""
+        )
+        self._wait_for_upload_modal()
+        self.upload_rule_build()
+        rule_builder = self.components.rule_builder
+        rule_builder._.wait_for_visible()
+        self.rule_builder_set_mapping("url-deferred", "A")
+        self.rule_builder_set_mapping("list-identifiers", "B")
+        self.rule_builder_set_mapping("paired-or-unpaired-identifier", "C")
+        self.rule_builder_set_collection_name("samples")
+        assert "no forward file for a." in rule_builder.validation_messages.wait_for_text()
+        rule_builder.main_button_ok_disabled.wait_for_visible()
+        self.screenshot("rules_samples_without_a_pair_1_message")
+
+        self.rule_builder_filter_count(1)
+        rule_builder.validation_messages.wait_for_absent_or_hidden()
+        rule_builder.main_button_ok_disabled.wait_for_absent()
+        # The button's color fades in, there is nothing in the DOM to wait for.
+        self.sleep_for(self.wait_types.UX_RENDER)
+        self.screenshot("rules_samples_without_a_pair_2_filtered")
+        rule_builder.main_button_ok.wait_for_and_click()
+        self.history_panel_wait_for_hid_state(1, state="deferred", allowed_force_refreshes=1)
+        collection = self.dataset_populator.get_history_collection_details(self.current_history_id(), hid=1)
+        assert collection["collection_type"] == "list:paired_or_unpaired"
+        assert {
+            sample["element_identifier"]: [file["element_identifier"] for file in sample["object"]["elements"]]
+            for sample in collection["elements"]
+        } == {"b": ["forward", "reverse"], "c": ["unpaired"]}
+        self.screenshot("rules_samples_without_a_pair_3_imported")
+
+    @selenium_test
     @pytest.mark.local
     def test_rules_deferred_list(self):
         self.home()

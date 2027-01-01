@@ -23,7 +23,8 @@ paired_or_unpaired_identifier:
     forward reads, and '2', 'r', 'reverse', 'R2', 'R', or 'R2' to indicate 
     reverse reads. Unmatched '1' for 'forward' elements will be 'unpaired' 
     in the resulting list, alternatively this column can be set to 'u' or 
-    'unpaired' to force the element to be unpaired.
+    'unpaired' to force the element to be unpaired. Each '2' or 'reverse' 
+    element needs a 'forward' element.
   importType: "collections"
   advanced: true
 collection_name:

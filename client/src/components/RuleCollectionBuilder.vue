@@ -639,7 +639,7 @@ import Vue from "vue";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { allowedIndicators, readIndicators } from "./RuleBuilder/pairedFiles";
+import { allowedIndicators, describeMismatches, readIndicators } from "./RuleBuilder/pairedFiles";
 import { groupRows } from "./RuleBuilder/rowGroups";
 
 import GButton from "./BaseComponents/GButton.vue";
@@ -1179,6 +1179,10 @@ export default {
             }
             return valid;
         },
+        mappedColumnsExist() {
+            const mappedColumns = this.mapping.flatMap(({ columns }) => columns);
+            return !mappedColumns.some((column) => column >= this.colHeaders.length);
+        },
         validIdentifierColumns() {
             let valid = true;
             const identifierColumns = this.identifierColumns();
@@ -1189,13 +1193,7 @@ export default {
             return valid;
         },
         validInput() {
-            return (
-                this.validName &&
-                this.validRules &&
-                this.validOnlyOnePath &&
-                this.validSourceColumn &&
-                this.validIdentifierColumns
-            );
+            return this.validityErrorMessages.length == 0;
         },
         validityErrorMessages() {
             const messages = [];
@@ -1204,6 +1202,9 @@ export default {
             }
             if (!this.validRules) {
                 messages.push("There is an error with one of your rules.");
+            } else if (this.mappedColumnsExist && this.elementsType != "collection_contents") {
+                // Apply Rules pairs the files on the server, and its table is only a preview.
+                messages.push(...this.pairMismatches);
             }
             if (!this.validOnlyOnePath) {
                 messages.push("Only specify either an FTP Path or a URL.");
@@ -1264,6 +1265,9 @@ export default {
                 pathColumns.unshift(this.mappingAsDict.collection_name.columns[0]);
             }
             return groupRows(this.hotData.data, pathColumns, identifierColumn);
+        },
+        pairMismatches() {
+            return this.mappingAsDict.paired_or_unpaired_identifier ? describeMismatches(this.rowGroups) : [];
         },
     },
     watch: {
@@ -1331,10 +1335,8 @@ export default {
                 });
         }
         // is this comparable to watch immediate in newer Vue code?, I just need that event to
-        // to flair if it is initially okay also.
-        if (this.validInput) {
-            this.$emit("validInput", true);
-        }
+        // to flair initially also. A wizard may still have the state of an earlier builder.
+        this.$emit("validInput", this.validInput);
     },
     mounted() {
         // something bizarre is up with the rendering of hands-on-table, needs a click to render.
@@ -1540,8 +1542,7 @@ export default {
                 rules: this.rules,
                 mapping: this.mapping,
             };
-            var arrayOfColumns = this.mapping.flatMap((m) => m.columns);
-            if (arrayOfColumns.some((m) => m >= this.colHeaders.length)) {
+            if (!this.mappedColumnsExist) {
                 this.errorMessage = "You have undefined columns in your rules.";
                 this.state = "error";
                 return;
@@ -1684,29 +1685,6 @@ export default {
                     elements = subcollection[subElementProp];
                 });
                 files.forEach(({ row }, index) => elements.push(createDatasetDescription(row, identifiers[index])));
-            }
-
-            // Recursively descend elements to handle "paired_or_unpaired" collections
-            const updateUnpairedIdentifiers = (elements) => {
-                for (const value of Object.values(elements)) {
-                    if (typeof value !== "object" || value === null) {
-                        continue;
-                    }
-                    if (value.src === "new_collection" && value.collection_type === "paired_or_unpaired") {
-                        const subElements = value.elements;
-                        if (subElements["forward"] && !subElements["reverse"]) {
-                            subElements["unpaired"] = subElements["forward"];
-                            delete subElements["forward"];
-                        }
-                    }
-                    if (value.elements) {
-                        updateUnpairedIdentifiers(value.elements);
-                    }
-                }
-            };
-
-            if (innermostType === "paired_or_unpaired") {
-                elementsByName.forEach(updateUnpairedIdentifiers);
             }
 
             return Object.fromEntries(elementsByName);
