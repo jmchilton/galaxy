@@ -436,7 +436,7 @@ const collectionCreateError = ref<string | undefined>(undefined);
 const collectionCreated = ref<boolean>(false);
 const importingCollection = ref<HDCASummary | undefined>(undefined);
 
-const { fetchAndWatch, fetchComplete, fetchError, fetchFailed, fetchResponse, waitingOnFetch } = useFetchJobMonitor();
+const { fetchAndWatch, fetchState } = useFetchJobMonitor();
 
 async function onFetchTarget(fetchTarget: HdcaUploadTarget) {
     const fetchPayload: FetchDataPayload = {
@@ -444,37 +444,25 @@ async function onFetchTarget(fetchTarget: HdcaUploadTarget) {
         targets: [fetchTarget],
     };
     collectionCreateError.value = undefined;
-    fetchAndWatch(fetchPayload);
-}
-
-watch(fetchComplete, (newValue) => {
-    if (newValue) {
-        collectionCreated.value = true;
-    }
-});
-
-// The fetch API creates the collection before its job runs: announce it right away
-// so the collection can be selected while its data is imported.
-watch(fetchResponse, (response) => {
+    const response = await fetchAndWatch(fetchPayload);
+    // The fetch API creates the collection before its job runs: announce it right away
+    // so the collection can be selected while its data is imported.
     const collection = (response?.output_collections as HDCASummary[] | undefined)?.[0];
     if (collection) {
         importingCollection.value = collection;
         emit("created-collection", collection);
     }
-});
+}
 
-watch(fetchError, (newValue) => {
-    if (newValue) {
-        collectionCreateError.value = newValue;
-    }
-});
-
-// Only drop the selected collection once its import has failed for good, not when one
-// status poll of a still running job fails.
-watch(fetchFailed, (newValue) => {
-    if (newValue && importingCollection.value) {
-        emit("failed-collection", importingCollection.value.id);
-        importingCollection.value = undefined;
+watch(fetchState, (state) => {
+    if (state.status === "imported") {
+        collectionCreated.value = true;
+    } else if (state.status === "failed") {
+        collectionCreateError.value = state.reason;
+        if (importingCollection.value) {
+            emit("failed-collection", importingCollection.value.id);
+            importingCollection.value = undefined;
+        }
     }
 });
 
@@ -497,7 +485,7 @@ const wizardIsBusy = computed(() => {
         parsingPastedWorkbook.value ||
         fetchingCollection.value ||
         waitingOnCollectionCreateApi.value ||
-        waitingOnFetch.value ||
+        fetchState.value.status === "waiting" ||
         collectionCreated.value
     );
 });
@@ -586,14 +574,14 @@ async function download() {
                 >
             </div>
             <GAlert
-                v-else-if="waitingOnFetch && importingCollection"
+                v-else-if="fetchState.status === 'waiting' && importingCollection"
                 variant="info"
                 data-description="collection importing"
                 show>
                 <LoadingSpan
                     :message="`Sample sheet collection ${importingCollection.name} created, its data is being imported`" />
             </GAlert>
-            <div v-else-if="waitingOnFetch">
+            <div v-else-if="fetchState.status === 'waiting'">
                 <LoadingSpan message="Submitting data import job for sample sheet collection" />
             </div>
             <div v-else-if="waitingOnCollectionCreateApi">

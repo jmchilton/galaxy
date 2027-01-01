@@ -48,7 +48,7 @@ async function onExecute() {
     });
 }
 
-const { fetchAndWatch, fetchComplete, fetchError, waitingOnFetch } = useFetchJobMonitor();
+const { fetchAndWatch, fetchState } = useFetchJobMonitor();
 </script>
 
 <template>
@@ -66,18 +66,24 @@ const { fetchAndWatch, fetchComplete, fetchError, waitingOnFetch } = useFetchJob
                     :title="runTitle"
                     :disabled="!currentHistoryId"
                     size="small"
-                    :wait="waitingOnFetch"
+                    :wait="fetchState.status === 'waiting'"
                     :tooltip="runTooltip"
                     @onClick="onExecute" />
             </GButtonGroup>
         </template>
         <template v-slot>
             <LoadingSpan v-if="!currentHistoryId" />
-            <GAlert v-else-if="fetchComplete" variant="success" show data-description="fetch landing success">
+            <GAlert
+                v-else-if="fetchState.status === 'imported'"
+                variant="success"
+                show
+                data-description="fetch landing success">
                 Data imported successfully.
             </GAlert>
-            <GAlert v-else-if="fetchError" variant="danger" show> Error importing data: {{ fetchError }} </GAlert>
-            <GAlert v-else-if="waitingOnFetch" variant="info" show>
+            <GAlert v-else-if="fetchState.status === 'failed'" variant="danger" show>
+                Error importing data: {{ fetchState.reason }}
+            </GAlert>
+            <GAlert v-else-if="fetchState.status === 'waiting'" variant="info" show>
                 <LoadingSpan message="Importing data" />
             </GAlert>
             <FetchGrids v-else ref="fetchGrids" :targets="props.targets" />
