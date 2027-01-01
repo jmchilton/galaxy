@@ -639,6 +639,8 @@ import Vue from "vue";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
+import { allowedIndicators, parseIndicator } from "./RuleBuilder/pairedFiles";
+
 import GButton from "./BaseComponents/GButton.vue";
 import TooltipOnHover from "components/TooltipOnHover.vue";
 
@@ -1686,25 +1688,13 @@ export default {
                         if (identifierColumnIndex + 1 == numIdentifierColumns) {
                             // At correct final position in nested structure for this dataset.
                             if (["paired", "paired_or_unpaired"].indexOf(collectionTypeAtDepth) > -1) {
-                                if (["f", "1", "r1", "forward"].indexOf(identifier.toLowerCase()) > -1) {
-                                    identifier = "forward";
-                                } else if (["r", "2", "r2", "reverse"].indexOf(identifier.toLowerCase()) > -1) {
-                                    identifier = "reverse";
-                                } else if (
-                                    collectionTypeAtDepth == "paired_or_unpaired" &&
-                                    ["unpaired", "u"].indexOf(identifier.toLowerCase()) > -1
-                                ) {
-                                    // assert collectionTypeAtDepth == paired_or_unpaired
-                                    identifier = "unpaired";
-                                } else {
+                                const indicator = parseIndicator(identifier, collectionTypeAtDepth);
+                                if (!indicator) {
                                     this.state = "error";
-                                    const allowedIndicators = ["F", "R", "1", "2", "R1", "R2", "forward", "reverse"];
-                                    if (collectionTypeAtDepth == "paired_or_unpaired") {
-                                        allowedIndicators.push("unpaired", "u");
-                                    }
-                                    this.errorMessage = `Unknown indicator (${identifier}) of paired status encountered - only values of (${allowedIndicators}) are allowed.`;
+                                    this.errorMessage = `Unknown indicator (${identifier}) of paired status encountered - only values of (${allowedIndicators(collectionTypeAtDepth)}) are allowed.`;
                                     return;
                                 }
+                                identifier = indicator;
                             }
                             const element = createDatasetDescription(dataIndex, identifier);
                             elementsAtDepth.push(element);
