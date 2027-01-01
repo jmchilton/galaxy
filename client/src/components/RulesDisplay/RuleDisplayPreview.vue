@@ -1,11 +1,11 @@
 <template>
     <li class="rule">
         <span class="rule-display">{{ title }} </span>
-        <span v-if="rule.warn" class="rule-warning">
-            {{ rule.warn }}
+        <span v-if="status.warn" class="rule-warning">
+            {{ status.warn }}
         </span>
-        <span v-if="rule.error" class="rule-error">
-            <span class="alert-message">{{ rule.error }}</span>
+        <span v-if="status.error" class="rule-error">
+            <span class="alert-message">{{ status.error }}</span>
         </span>
     </li>
 </template>
@@ -18,6 +18,10 @@ export default {
         rule: {
             required: true,
             type: Object,
+        },
+        status: {
+            type: Object,
+            required: true,
         },
         colHeaders: {
             type: Array,
