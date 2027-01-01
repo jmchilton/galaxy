@@ -26,6 +26,7 @@ from galaxy.model.dataset_collections.rule_target_columns import (
 )
 from galaxy.model.dataset_collections.rule_target_models import (
     COMMON_COLUMN_TARGETS,
+    RuleBuilderMappingTargetKey,
 )
 from galaxy.model.dataset_collections.workbook_util import (
     add_column_validation,
@@ -84,6 +85,10 @@ INSTRUCTIONS_BY_TYPE: dict[FetchWorkbookType, list[str]] = {
 
 EXCEPTION_TOO_MANY_URI_COLUMNS = "Too many URI/URL columns in the supplied workbook."
 EXCEPTION_NO_URIS_FOUND = "Failed to find any URI or URL like column in the supplied workbook."
+EXCEPTION_CHECKSUMS_DO_NOT_MATCH_URIS = (
+    "The supplied workbook has rows with two URIs, so each kind of checksum needs two columns, one for each URI."
+)
+HASH_COLUMN_TYPES: list[RuleBuilderMappingTargetKey] = ["hash_sha1", "hash_md5", "hash_sha256", "hash_sha512"]
 EXTRA_COLUMN_INSTRUCTIONS = [
     "Extra metadata for the uploaded datasets can be specified by just adding columns with special headers to the first sheet of this workbook.",
     "The columns can appear in order on the first sheet of the workbook and the names are fairly flexible - extra white space and casing do not matter.",
@@ -207,6 +212,7 @@ def parse(payload: ParseFetchWorkbook) -> ParsedFetchWorkbook:
     parse_log.extend(inferred_column_log)
     _validate_parsed_column_headers(column_headers)
     raw_rows = _load_row_data(workbook, column_headers, payload)
+    _validate_checksums_of_pairs(raw_rows, column_headers)
     # the rule builder does require splitting the paired data in this way but it might
     # be worth it to do it with an "initial rule" instead to demo how you'd do it
     # with actual rule builder rules? Not sure.
@@ -234,6 +240,24 @@ def _validate_parsed_column_headers(column_headers: list[HeaderColumn]) -> None:
         )
     if len(uri_like_columns) == 0:
         raise RequestParameterInvalidException(EXCEPTION_NO_URIS_FOUND)
+
+
+def _validate_checksums_of_pairs(rows: ParsedRows, column_headers: list[HeaderColumn]) -> None:
+    """Refuse checksums that would be used for both files of a pair, because at most one can match."""
+    uri_like_columns = _uri_like_columns(column_headers)
+    if len(uri_like_columns) != 2:
+        return
+
+    def has_value(row: ParsedRow, column: HeaderColumn) -> bool:
+        return bool(str(row.get(column.name) or "").strip())
+
+    pairs = [row for row in rows if all(has_value(row, c) for c in uri_like_columns)]
+    for column_type in HASH_COLUMN_TYPES:
+        hash_columns = [c for c in column_headers if c.type == column_type]
+        if len(hash_columns) != 2 and any(has_value(row, c) for row in pairs for c in hash_columns):
+            raise RequestParameterInvalidException(
+                f"{EXCEPTION_CHECKSUMS_DO_NOT_MATCH_URIS} Relevant headers are {[c.title for c in hash_columns]}"
+            )
 
 
 def _request_to_columns(request: GenerateFetchWorkbookRequest) -> list[HeaderColumn]:
@@ -315,7 +339,7 @@ def _split_paired_data_if_needed(
         return rows, column_headers, None
 
     hash_columns_to_split: list[tuple[HeaderColumn, HeaderColumn]] = []
-    for column_type in ["hash_sha1", "hash_md5", "hash_sha256", "hash_sha512"]:
+    for column_type in HASH_COLUMN_TYPES:
         hash_columns = [c for c in column_headers if c.type == column_type]
         if len(hash_columns) == 2:
             hash_columns_to_split.append((hash_columns[0], hash_columns[1]))
