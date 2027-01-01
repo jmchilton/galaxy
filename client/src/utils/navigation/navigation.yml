@@ -91,6 +91,10 @@ command_palette:
     option_title: '[data-description="palette option"] .item-title'
     section: '[data-description="palette section ${section}"]'
 
+about:
+  selectors:
+    _: '.about-galaxy'
+
 activity_bar:
   selectors:
     item: '#activity-${id}'
