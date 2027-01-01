@@ -225,6 +225,7 @@ function handleDataUpdated(event: any) {
                     :default-col-def="defaultColDef"
                     :style="style"
                     dom-layout="autoHeight"
+                    :stop-editing-when-cells-lose-focus="true"
                     @cellValueChanged="handleDataUpdated"
                     @gridReady="onGridReady" />
             </div>

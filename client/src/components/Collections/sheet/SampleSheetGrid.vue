@@ -423,6 +423,7 @@ defineExpose({ attemptCreate });
             :column-defs="columnDefs"
             :default-col-def="defaultColDef"
             :style="SAMPLE_SHEET_GRID_STYLE"
+            :stop-editing-when-cells-lose-focus="true"
             @gridReady="onGridReady" />
         <BRow align-h="center" style="margin-top: 10px">
             <BCol v-if="mode === 'uris'" cols="4">
