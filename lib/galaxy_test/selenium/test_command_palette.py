@@ -35,11 +35,7 @@ class TestCommandPalette(SeleniumTestCase):
         # the first row is selected as the results land, so enter runs it
         self.send_enter()
         self.command_palette_wait_for_closed()
-        self._wait_on(
-            lambda: self.current_url.endswith("/datatypes"),
-            "palette navigation result to route to the datatypes page",
-            wait_type=self.wait_types.UX_TRANSITION,
-        )
+        self.wait_for_path("datatypes")
         self.wait_for_xpath_visible('//h1[text()="Datatypes"]')
 
     @selenium_test
