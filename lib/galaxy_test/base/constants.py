@@ -6,3 +6,6 @@ ONE_TO_SIX_WITH_TABS = "1\t2\t3\n4\t5\t6\n"
 ONE_TO_SIX_ON_WINDOWS = "1\t2\t3\r4\t5\t6\r"
 ONE_TO_SIX_WITH_SPACES_ON_WINDOWS = "1 2 3\r4 5 6\r"
 ONE_TO_SIX_WITH_TABS_NO_TRAILING_NEWLINE = "1\t2\t3\n4\t5\t6"
+
+# Not valid base64, so importing it fails like a broken link, without needing a server to answer.
+UNAVAILABLE_URL = "base64://a"

@@ -1,9 +1,10 @@
 import { createTestingPinia } from "@pinia/testing";
 import { getLocalVue, withPlugins } from "@tests/vitest/helpers";
-import { mount, type VueWrapper } from "@vue/test-utils";
+import { mockFetchImports } from "@tests/vitest/mockFetchImport";
+import { enableAutoUnmount, mount, type VueWrapper } from "@vue/test-utils";
 import flushPromises from "flush-promises";
 import { setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, onMounted, type SetupContext } from "vue";
 
 import type { SampleSheetColumnDefinitions } from "@/api";
@@ -11,6 +12,9 @@ import { useServerMock } from "@/api/client/__mocks__";
 import type { ParsedSampleSheetWorkbook } from "@/components/Collections/wizard/types";
 
 import SampleSheetWizard from "./SampleSheetWizard.vue";
+
+// A form that is left mounted keeps polling its job during later tests.
+enableAutoUnmount(afterEach);
 
 vi.mock("./sheet/SampleSheetGrid.vue", () => ({
     default: {
@@ -58,26 +62,26 @@ const PasteDataStub = {
     },
 };
 
-const { server, http } = useServerMock();
+const serverMock = useServerMock();
+const { server, http } = serverMock;
 
 /** Serves one fetch per import: import N creates `hdca-N` with a job `job-N` that ends in `jobStates[N - 1]`. */
 function serveFetchJobs(...jobStates: string[]) {
-    let fetchCount = 0;
-    server.use(
-        http.post("/api/tools/fetch", ({ response }) => {
-            fetchCount++;
-            return response.untyped(
-                Response.json({
-                    jobs: [{ id: `job-${fetchCount}` }],
-                    outputs: [],
-                    output_collections: [{ id: `hdca-${fetchCount}`, name: "my sheet", hid: 3, output_name: "output" }],
-                }),
-            );
-        }),
-        http.get("/api/jobs/{job_id}", ({ params, response }) => {
-            const jobNumber = Number(params.job_id.replace("job-", ""));
-            return response.untyped(Response.json({ id: params.job_id, state: jobStates[jobNumber - 1], stderr: "" }));
-        }),
+    mockFetchImports(
+        serverMock,
+        ...jobStates.map((jobState, index) => ({
+            jobState,
+            items: [
+                {
+                    id: `hdca-${index + 1}`,
+                    hid: 3,
+                    name: "my sheet",
+                    history_content_type: "dataset_collection" as const,
+                    populated_state: "ok",
+                    job_source_id: `job-${index + 1}`,
+                },
+            ],
+        })),
     );
 }
 

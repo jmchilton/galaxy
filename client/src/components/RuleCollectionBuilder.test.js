@@ -1,4 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { createTestingPinia } from "@pinia/testing";
+import { getLocalVue, withPlugins } from "@tests/vitest/helpers";
+import { mockFetchImports } from "@tests/vitest/mockFetchImport";
+import { enableAutoUnmount, mount } from "@vue/test-utils";
+import flushPromises from "flush-promises";
+import { setActivePinia } from "pinia";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { useServerMock } from "@/api/client/__mocks__";
 
 import RuleCollectionBuilder, { UI_ONLY_RULE_KEYS } from "./RuleCollectionBuilder.vue";
 
@@ -36,6 +44,9 @@ function leakedModel() {
 // sessions, ruleSource -> view-source + localStorage). Exercise it directly against a
 // minimal context to avoid rendering the (unrelated, render-brittle) full component.
 const resetSource = RuleCollectionBuilder.methods.resetSource;
+
+// A form that is left mounted keeps polling its job during later tests.
+enableAutoUnmount(afterEach);
 
 describe("RuleCollectionBuilder.resetSource serialization", () => {
     it("strips UI-only keys from the serialized output while leaving the live model intact", () => {
@@ -93,5 +104,85 @@ describe("RuleCollectionBuilder add-column-regex group count", () => {
         const ctx = { addColumnRegexGroupCount: 0 };
         groupCountWatcher.call(ctx, 0, 2);
         expect(ctx.addColumnRegexGroupCount).toBe(1);
+    });
+});
+
+describe("RuleCollectionBuilder import", () => {
+    const serverMock = useServerMock();
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const { server, http } = serverMock;
+        server.use(
+            http.get("/api/genomes", ({ response }) => response(200).json([])),
+            http.get("/api/datatypes", ({ response }) => response(200).json([])),
+        );
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    function dataset(hid) {
+        const item = { id: `hda-${hid}`, hid, name: `${hid}.txt`, history_content_type: "dataset", state: "ok" };
+        return { ...item, creating_job: "job-1" };
+    }
+
+    /** Mounts the builder on two URLs and imports them as datasets. */
+    async function mountAndImport() {
+        const pinia = createTestingPinia({
+            createSpy: vi.fn,
+            stubActions: false,
+            initialState: {
+                historyStore: {
+                    storedCurrentHistoryId: "history-1",
+                    storedHistories: { "history-1": { id: "history-1" } },
+                },
+            },
+        });
+        setActivePinia(pinia);
+        const wrapper = mount(RuleCollectionBuilder, {
+            props: {
+                elementsType: "raw",
+                importType: "datasets",
+                initialElements: [
+                    ["https://example.org/1.txt", "1.txt"],
+                    ["https://example.org/2.txt", "2.txt"],
+                ],
+                initialMapping: [
+                    { type: "url", columns: [0] },
+                    { type: "name", columns: [1] },
+                ],
+                mode: "wizard",
+                gridImplementation: "ag",
+            },
+            global: { ...withPlugins(getLocalVue(), pinia), stubs: { RuleGrid: true } },
+        });
+        await flushPromises();
+        await wrapper.vm.attemptCreate();
+        await flushPromises();
+        await vi.advanceTimersByTimeAsync(1000);
+        await flushPromises();
+        return wrapper;
+    }
+
+    it("is done once all datasets are imported", async () => {
+        mockFetchImports(serverMock, { items: [dataset(1), dataset(2)] });
+        const wrapper = await mountAndImport();
+        expect(wrapper.emitted("onCreate")).toHaveLength(1);
+    });
+
+    it("waits while the import job is running", async () => {
+        mockFetchImports(serverMock, { jobState: "running", items: [dataset(1), dataset(2)] });
+        const wrapper = await mountAndImport();
+        expect(wrapper.emitted("onCreate")).toBeUndefined();
+        expect(wrapper.text()).toContain("Datasets submitted to Galaxy for creation");
+    });
+
+    it("shows that the import job failed", async () => {
+        mockFetchImports(serverMock, { jobState: "error" });
+        const wrapper = await mountAndImport();
+        expect(wrapper.emitted("onCreate")).toBeUndefined();
+        expect(wrapper.text()).toContain("Unknown error encountered while running your data import job");
     });
 });
