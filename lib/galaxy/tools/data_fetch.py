@@ -553,12 +553,6 @@ def _has_src_to_path(
             except Exception as e:
                 raise Exception(f"Failed to fetch url {url}. {str(e)}")
 
-            if not is_dataset:
-                # Actual target dataset will validate and put results in dict
-                # that gets passed back to Galaxy.
-                for hash_dict in item.get("hashes") or []:
-                    _handle_hash_validation(hash_dict["hash_function"], hash_dict["hash_value"], path)
-
         if name is None:
             name = url.split("/")[-1]
     elif src == "pasted":
@@ -570,12 +564,18 @@ def _has_src_to_path(
         path = item["path"]
         if name is None:
             name = os.path.basename(path)
+
+    # Actual target dataset will validate and put results in dict
+    # that gets passed back to Galaxy.
+    if not is_dataset:
+        for hash_dict in _item_hashes(item):
+            _handle_hash_validation(hash_dict["hash_function"], hash_dict["hash_value"], path)
     return name, path, is_link
 
 
 def _item_hashes(item: dict[str, Any]) -> list[dict[str, Any]]:
     """Collect the checksums in an item's ``hashes`` list and in its MD5 and SHA keys."""
-    hashes = item.get("hashes", [])
+    hashes = list(item.get("hashes") or [])
     for key in HASH_NAMES:
         if hash_value := item.get(key):
             hashes.append({"hash_function": key, "hash_value": hash_value})
