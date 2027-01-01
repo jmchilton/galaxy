@@ -129,6 +129,40 @@ class TestActivityBar(SeleniumTestCase):
         libraries.wait_for_absent_or_hidden()
         self._wait_for_more_panel_to_list_as_hidden("libraries")
 
+    @selenium_test
+    def test_toggle_and_close_side_panel(self):
+        self.home_and_wait_for_user()
+        activity_bar = self.components.activity_bar
+        toolbox = self.components._.toolbox_panel
+        toolbox.wait_for_visible()
+        activity_bar.active_item(id="tools").wait_for_visible()
+
+        activity_bar.item(id="tools").wait_for_and_click()
+        activity_bar.panel.wait_for_absent_or_hidden()
+        activity_bar.active_item(id="tools").assert_absent()
+        activity_bar.item(id="tools").wait_for_and_click()
+        toolbox.wait_for_visible()
+
+        activity_bar.item(id="visualizations").wait_for_and_click()
+        activity_bar.active_item(id="visualizations").wait_for_visible()
+        toolbox.wait_for_absent_or_hidden()
+        activity_bar.panel_for(id="visualizations").wait_for_visible()
+        self.components.visualization.show_all_button.wait_for_visible()
+
+        # the open panel is the user's, so a reload brings it back
+        self.home_and_wait_for_user()
+        activity_bar.panel_for(id="visualizations").wait_for_visible()
+        activity_bar.active_item(id="visualizations").wait_for_visible()
+
+        activity_bar.close_panel.wait_for_and_click()
+        activity_bar.panel.wait_for_absent_or_hidden()
+        activity_bar.active_item(id="visualizations").assert_absent()
+        self.screenshot("activity_bar_side_panel_closed")
+
+        self.home_and_wait_for_user()
+        activity_bar.panel.wait_for_absent_or_hidden()
+        activity_bar.close_panel.wait_for_absent_or_hidden()
+
     def _wait_for_more_panel_to_list_as_shown(self, activity_id: str):
         self.activity_bar_open_more()
         # the row of an activity that is on the bar offers to hide it
