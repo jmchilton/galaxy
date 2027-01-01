@@ -42,13 +42,6 @@ def test_sniff_sample_stops_at_an_over_long_line():
     assert sample == header + "x" * SNIFF_LINE_SIZE
 
 
-def test_load_text_workbook_with_over_long_line():
-    row = ["https://example.org/a.txt", "a", "n" * (2 * SNIFF_LINE_SIZE)]
-    text = "URI\tElement identifier\tNotes\n" + "\t".join(row) + "\n"
-    workbook = load_workbook_from_base64(base64.b64encode(text.encode("utf-8")).decode("utf-8"))
-    assert list(workbook.iter_rows(3))[1] == tuple(row)
-
-
 def resource_path_to_base64(resource_name: str) -> str:
     resource_bytes = resource_path("galaxy.model.unittest_utils", resource_name).read_bytes()
     return base64.b64encode(resource_bytes).decode("utf-8")

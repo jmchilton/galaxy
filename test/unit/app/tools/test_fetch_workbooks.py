@@ -425,8 +425,7 @@ def test_validate_parsed_column_headers():
 
 
 def _parse_csv(*lines: str) -> ParsedFetchWorkbook:
-    content = base64.b64encode("\n".join(lines).encode()).decode()
-    return parse(ParseFetchWorkbook(content=content))
+    return parse(ParseFetchWorkbook(content=_text_base64("\n".join(lines))))
 
 
 def unittest_file_to_base64(filename: str) -> str:
