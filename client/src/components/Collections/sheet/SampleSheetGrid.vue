@@ -25,12 +25,14 @@ import {
 } from "@/api/tools";
 import { useCollectionCreation } from "@/components/Collections/common/useCollectionCreation";
 import { useWorkbookDropHandling } from "@/components/Collections/common/useWorkbooks";
+import { identifierProblem } from "@/components/Collections/sheet/identifiers";
 import {
     downloadWorkbook,
     downloadWorkbookForCollection,
     initialValue,
 } from "@/components/Collections/sheet/workbooks";
 import type { InitialElements, ParsedFetchWorkbookColumn } from "@/components/Collections/wizard/types";
+import { enforceColumnUniqueness } from "@/components/Landing/gridHelpers";
 import { Toast } from "@/composables/toast";
 import { useUploadConfigurations } from "@/composables/uploadConfigurations";
 import { useAgGrid } from "@/composables/useAgGrid";
@@ -274,26 +276,8 @@ function elementIdentifierColumn(): ColDef {
         field: "list_identifiers",
         editable: true,
         cellEditorParams: {},
-        valueSetter: (params) => {
-            const newValue = params.newValue;
-            const rowIndex = params.node?.rowIndex ?? -1;
-            let isDuplicate = false;
-
-            params.api.forEachNode((node) => {
-                if (node.rowIndex !== rowIndex && node.data.element_identifier === newValue) {
-                    Toast.error("Element identifier values must be unique, supplied value already exists.");
-                    isDuplicate = true;
-                }
-            });
-
-            if (isDuplicate) {
-                return false; // Prevent duplicate values
-            } else {
-                params.data[params.colDef.field!] = newValue;
-                return true;
-            }
-        },
     };
+    enforceColumnUniqueness(baseDef);
     return baseDef;
 }
 
@@ -425,6 +409,11 @@ function urlDataElementWithSelectedMetadata(elementIdentifier: string, uri: stri
 }
 
 async function attemptCreateViaFetch() {
+    const problem = identifierProblem(rowData.value);
+    if (problem) {
+        Toast.error(problem);
+        return;
+    }
     const columnDefinitions: ColumnDefinition[] = props.columnDefinitions ?? [];
     const elements: (UrlDataElement | NestedElement)[] = [];
     if (props.collectionType == "sample_sheet") {
