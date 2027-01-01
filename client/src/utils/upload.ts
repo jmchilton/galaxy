@@ -46,14 +46,9 @@ import {
     type PastedDataElement,
     type UrlDataElement,
 } from "@/api/tools";
-import {
-    COMMON_FILTERS,
-    DEFAULT_FILTER,
-    guessInitialFilterType,
-    guessNameForPair,
-} from "@/components/Collections/pairing";
 import type { PreparedUpload } from "@/components/Panels/Upload/types";
 import type { UploadRowModel } from "@/components/Upload/model";
+import { getPairNames } from "@/composables/upload/collectionElements";
 import type { SupportedCollectionType, UploadCollectionConfig } from "@/composables/upload/collectionTypes";
 import type { NewUploadItem } from "@/composables/upload/uploadItemTypes";
 import { uploadApiOptionDefaults } from "@/composables/upload/uploadOptionModel";
@@ -713,8 +708,6 @@ export interface CollectionUploadOptions {
 /**
  * Builds nested paired elements from a flat list of data elements.
  * Groups consecutive pairs with "forward"/"reverse" names inside NestedElement wrappers.
- * Uses the shared pairing abstractions from @/components/Collections/pairing for
- * pair name extraction (synchronized with the backend via auto_pairing_spec.yml).
  *
  * IMPORTANT: The files array order must match depth-first element traversal order.
  * For list:paired, the backend's replace_file_srcs iterates depth-first:
@@ -722,49 +715,19 @@ export interface CollectionUploadOptions {
  * This matches the original item order, so no reordering is needed.
  */
 function buildPairedElements(items: ApiUploadItem[], dataElements: ApiDataElement[]): NestedElement[] {
-    const pairs: NestedElement[] = [];
-    const usedNames = new Set<string>();
-
-    // Use the shared filter detection to determine forward/reverse naming convention
-    const filterType = guessInitialFilterType(items) ?? DEFAULT_FILTER;
-    const [forwardFilter, reverseFilter] = COMMON_FILTERS[filterType];
-
-    for (let i = 0; i < items.length; i += 2) {
-        if (i + 1 >= items.length) {
-            console.warn(`Skipping unpaired file at index ${i}: ${items[i]?.name}`);
-            break;
-        }
-
-        const item1 = items[i]!;
-        const item2 = items[i + 1]!;
-
-        const basePairName =
-            guessNameForPair(item1, item2, forwardFilter, reverseFilter, true) || `pair_${Math.floor(i / 2) + 1}`;
-        let pairName = basePairName;
-        let counter = 1;
-        while (usedNames.has(pairName)) {
-            pairName = `${basePairName}_${counter}`;
-            counter++;
-        }
-        usedNames.add(pairName);
-
-        const nestedElement: NestedElement = {
-            name: pairName,
-            elements: [
-                { ...dataElements[i]!, name: "forward" },
-                { ...dataElements[i + 1]!, name: "reverse" },
-            ],
-            auto_decompress: false,
-            dbkey: "?",
-            ext: "auto",
-            space_to_tab: false,
-            to_posix_lines: false,
-            deferred: false,
-        };
-        pairs.push(nestedElement);
-    }
-
-    return pairs;
+    return getPairNames(items).map((name, index) => ({
+        name,
+        elements: [
+            { ...dataElements[2 * index]!, name: "forward" },
+            { ...dataElements[2 * index + 1]!, name: "reverse" },
+        ],
+        auto_decompress: false,
+        dbkey: "?",
+        ext: "auto",
+        space_to_tab: false,
+        to_posix_lines: false,
+        deferred: false,
+    }));
 }
 
 /**
