@@ -5741,7 +5741,22 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload files to Galaxy */
+        /**
+         * Upload files to Galaxy
+         * @description Starts a job that imports data into a history or a data library, for instance from URLs.
+         *
+         *     The job imports everything in the request, so it can end in the state `ok` although some of the data could
+         *     not be downloaded. Once it is done, also check the datasets and collections that it created:
+         *
+         *     - a dataset that could not be imported has the `state` `error`, and the reason is in its `misc_info`
+         *     - a collection with an element that could not be imported has the `populated_state` `failed`, and the reason
+         *       is in its `populated_state_message`, unless the request sets `allow_failed_collections`
+         *     - an archive of separate datasets that could not be downloaded adds no datasets
+         *
+         *     The response lists datasets in `outputs` and collections in `output_collections`, but only those that exist
+         *     before the job runs. It leaves out collections without a `name`, datasets in nested `elements`, the datasets
+         *     of an archive or directory (`elements_from`) and library datasets. Look for these in the history or library.
+         */
         post: operations["fetch_form_api_tools_fetch_post"];
         delete?: never;
         options?: never;
