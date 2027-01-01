@@ -56,4 +56,14 @@ describe("RuleCollectionBuilder checksums", () => {
             [{ hash_function: "MD5", hash_value: "def" }],
         ]);
     });
+
+    it.each([
+        ["hash_sha1", "SHA-1"],
+        ["hash_sha256", "SHA-256"],
+        ["hash_sha512", "SHA-512"],
+    ])("sends a %s column with the API's name for the hash function", async (checksumColumnType, hashFunction) => {
+        const [dataset] = await requestedDatasets(checksumColumnType, ["abc"]);
+
+        expect(dataset.hashes).toEqual([{ hash_function: hashFunction, hash_value: "abc" }]);
+    });
 });

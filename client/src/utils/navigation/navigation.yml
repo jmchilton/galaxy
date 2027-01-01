@@ -1384,6 +1384,11 @@ job_details:
       selector: '//td[@id="galaxy-tool-id"][normalize-space(text()) = "${tool_id}"]'
     tool_exit_code: '#exit-code'
 
+file_set_wizard:
+  selectors:
+    workbook_shortcut_file_input: '[data-description="workbook shortcut file input"]'
+    wizard_submit_button: '.wizard-actions .go-next-btn.btn-primary'
+
 zip_import_wizard:
   selectors:
     _: '.zip-import-wizard'
