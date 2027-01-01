@@ -67,8 +67,8 @@
                     v-if="remapAllowed"
                     id="rerun_remap_job_id"
                     v-model="useJobRemapping"
-                    :title="remapTitle"
-                    :help="remapHelp"
+                    :title="remapTexts.title"
+                    :help="remapTexts.help"
                     type="boolean" />
                 <FormElement
                     id="use_cached_job"
@@ -134,6 +134,22 @@ import FormDisplay from "@/components/Form/FormDisplay.vue";
 import FormElement from "@/components/Form/FormElement.vue";
 import LoadingSpan from "@/components/LoadingSpan.vue";
 import ToolEntryPoints from "@/components/ToolEntryPoints/ToolEntryPoints.vue";
+
+// What a rerun can replace, by the values of `job_remap`. If it's just `true`, other jobs wait for the failed one.
+const REMAP_TEXTS = {
+    job_produced_collection_elements: {
+        title: "Replace elements in collection?",
+        help: "The previous run of this tool failed. Use this option to replace the failed element(s) in the dataset collection that were produced during the previous tool run.",
+    },
+    job_in_workflow_run: {
+        title: "Replace the failed job in the workflow run?",
+        help: "The previous run of this tool failed and was part of a workflow run. Use this option to replace it, and its output(s), with this tool run.",
+    },
+};
+const RESUME_DEPENDENCIES_TEXTS = {
+    title: "Resume dependencies from this job?",
+    help: "The previous run of this tool failed and other tools were waiting for it to finish successfully. Use this option to resume those tools using the new output(s) of this tool run.",
+};
 
 export default {
     components: {
@@ -253,19 +269,8 @@ export default {
         errorContentPretty() {
             return JSON.stringify(this.errorContent, null, 4);
         },
-        remapTitle() {
-            if (this.remapAllowed === "job_produced_collection_elements") {
-                return "Replace elements in collection?";
-            } else {
-                return "Resume dependencies from this job?";
-            }
-        },
-        remapHelp() {
-            if (this.remapAllowed === "job_produced_collection_elements") {
-                return "The previous run of this tool failed. Use this option to replace the failed element(s) in the dataset collection that were produced during the previous tool run.";
-            } else {
-                return "The previous run of this tool failed and other tools were waiting for it to finish successfully. Use this option to resume those tools using the new output(s) of this tool run.";
-            }
+        remapTexts() {
+            return REMAP_TEXTS[this.remapAllowed] ?? RESUME_DEPENDENCIES_TEXTS;
         },
         initialized() {
             return this.formData !== undefined;

@@ -1305,6 +1305,37 @@ steps:
       input1: fails/out_file1
 """
 
+WORKFLOW_WITH_FAILING_LAST_STEPS = """
+class: GalaxyWorkflow
+inputs:
+  input1: data
+outputs:
+  shown_result:
+    outputSource: shown/out_file1
+  hidden_result:
+    outputSource: hidden/out_file1
+steps:
+  shown:
+    tool_id: fail_identifier
+    state:
+      failbool: true
+    in:
+      input1: input1
+    outputs:
+      out_file1:
+        rename: shown output
+  hidden:
+    tool_id: fail_identifier
+    state:
+      failbool: true
+    in:
+      input1: input1
+    outputs:
+      out_file1:
+        rename: hidden output
+        hide: true
+"""
+
 WORKFLOW_WITH_FAILING_SUBWORKFLOW_STEP = """
 class: GalaxyWorkflow
 inputs:

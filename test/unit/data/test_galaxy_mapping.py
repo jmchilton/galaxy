@@ -516,6 +516,28 @@ class TestMappings(BaseModelTestCase):
         # A job without output datasets, for example.
         invocation.replace_datasets({})
 
+    def test_failed_mapped_over_job_without_outputs_is_remappable(self):
+        user = model.User(email=random_email(), password="password")
+        step = model.WorkflowStep()
+        step.order_index = 0
+        step.type = "tool"
+        workflow = _workflow_from_steps(user, [step])
+        self.persist(workflow)
+        invocation = _invocation_for_workflow(user, workflow)
+        invocation_step = model.WorkflowInvocationStep()
+        add_object_to_object_session(invocation_step, invocation)
+        invocation_step.workflow_invocation = invocation
+        invocation_step.workflow_step = step
+        invocation_step.implicit_collection_jobs = model.ImplicitCollectionJobs(populated_state="ok")
+        job = model.Job()
+        job.state = model.Job.states.ERROR
+        association = model.ImplicitCollectionJobsJobAssociation()
+        association.order_index = 0
+        association.implicit_collection_jobs = invocation_step.implicit_collection_jobs
+        association.job = job
+        self.persist(invocation, association)
+        assert job.remappable() == "job_in_workflow_run"
+
     def test_scheduled_does_not_replace_completed(self):
         user = model.User(email=random_email(), password="password")
         workflow = _workflow_from_steps(user, [])

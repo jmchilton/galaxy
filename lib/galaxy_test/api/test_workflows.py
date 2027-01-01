@@ -67,6 +67,7 @@ from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_WITH_CUSTOM_REPORT_1_TEST_DATA,
     WORKFLOW_WITH_DEFAULT_FILE_DATASET_INPUT,
     WORKFLOW_WITH_DYNAMIC_OUTPUT_COLLECTION,
+    WORKFLOW_WITH_FAILING_LAST_STEPS,
     WORKFLOW_WITH_FAILING_STEP,
     WORKFLOW_WITH_FAILING_SUBWORKFLOW_STEP,
     WORKFLOW_WITH_MAPPED_OUTPUT_COLLECTION,
@@ -2970,6 +2971,34 @@ steps:
                 self._assert_status_code_is(response, 400)
                 assert "job not created by current user" in response.json()["err_msg"]
             assert self.workflow_populator.get_invocation(summary.invocation_id, step_details=True) == invocation
+
+    @skip_without_tool("fail_identifier")
+    def test_rerun_of_failed_last_step(self):
+        with self.dataset_populator.test_history() as history_id:
+            summary = self._run_workflow_with_failing_step(WORKFLOW_WITH_FAILING_LAST_STEPS, history_id)
+            invocation = self.workflow_populator.get_invocation(summary.invocation_id)
+            input_id = invocation["inputs"]["0"]["id"]
+            output_ids = {}
+            for step in invocation["steps"][1:]:
+                failed_job_id = step["job_id"]
+                assert self.dataset_populator.build_for_rerun(failed_job_id)["job_remap"] == "job_in_workflow_run"
+                inputs = self._rerun_inputs(failed_job_id, input_id)
+                rerun = self.dataset_populator.run_tool("fail_identifier", inputs, history_id)
+                output_ids[step["workflow_step_label"]] = rerun["outputs"][0]["id"]
+                self.dataset_populator.wait_for_job(rerun["jobs"][0]["id"], assert_ok=True)
+                # The failed job isn't part of the run anymore.
+                assert self.dataset_populator.build_for_rerun(failed_job_id)["job_remap"] is False
+            # The new outputs have the places of the failed ones, except for the one that its step hides.
+            visible = self.dataset_populator.get_history_contents(history_id, {"visible": True})
+            assert [(content["hid"], content["id"]) for content in visible] == [(1, input_id), (2, output_ids["shown"])]
+            hidden_output = self.dataset_populator.get_history_dataset_details(
+                history_id, dataset_id=output_ids["hidden"], assert_ok=False
+            )
+            assert hidden_output["hid"] == 3
+            self.workflow_populator.wait_for_invocation_and_completion(summary.invocation_id)
+            crate = self._get_ro_crate(summary.invocation_id, include_files=True)
+            files = [entity["name"] for entity in crate.get_entities() if entity.id.startswith("datasets/")]
+            assert sorted(files) == ["fail", "shown output"]
 
     def _run_workflow_with_failing_step(self, workflow: str, history_id: str) -> RunJobsSummary:
         return self._run_workflow(

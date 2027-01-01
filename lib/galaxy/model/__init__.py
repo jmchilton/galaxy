@@ -2553,9 +2553,11 @@ class Job(Base, JobLike, UsesCreateAndUpdateTime, Dictifiable, Serializable):
             return self.user_id == user_id
         return session_id is not None and self.session_id == session_id
 
-    def remappable(self):
+    def remappable(self) -> Union[bool, Literal["job_produced_collection_elements", "job_in_workflow_run"]]:
         """
         Check whether job is remappable when rerun
+
+        The rerun form uses the returned value to tell the user what the rerun would replace.
         """
         if self.state == self.states.ERROR:
             try:
@@ -2565,6 +2567,8 @@ class Job(Base, JobLike, UsesCreateAndUpdateTime, Dictifiable, Serializable):
                 if self.output_dataset_collection_instances:
                     # We'll want to replace this item
                     return "job_produced_collection_elements"
+                if self.effective_workflow_invocation_step:
+                    return "job_in_workflow_run"
             except Exception:
                 log.exception(f"Error trying to determine if job {self.id} is remappable")
         return False

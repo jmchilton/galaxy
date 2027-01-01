@@ -25,6 +25,27 @@ steps:
       parameter: bool_param
 """
 
+WORKFLOW_WITH_FAILING_LAST_STEP = """
+class: GalaxyWorkflow
+inputs:
+  input1: data
+outputs:
+  result:
+    outputSource: fails/out_file1
+steps:
+  fails:
+    tool_id: fail_identifier
+    state:
+      failbool: true
+    in:
+      input1: input1
+test_data:
+  input1:
+    value: 1.fasta
+    type: File
+    name: fail
+"""
+
 
 class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows):
     ensure_registered = True
@@ -98,7 +119,7 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
 
         # Override the boolean default of true to false before submitting.
         # The boolean is the workflow's only input, hence step_index 0.
-        self._toggle_workflow_run_boolean(parameter="0", target=False)
+        self._toggle_boolean(parameter="0", target=False)
         self.screenshot("workflow_run_boolean_false_before_submit")
 
         self.workflow_run_submit()
@@ -125,7 +146,7 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
         self.screenshot("workflow_rerun_boolean_preserved_false")
 
         # Toggling the value back to true should flag it as changed.
-        self._toggle_workflow_run_boolean(parameter="0", target=True)
+        self._toggle_boolean(parameter="0", target=True)
         form_element.changed_value_badge.wait_for_visible()
         self.screenshot("workflow_rerun_boolean_changed_input")
 
@@ -179,6 +200,36 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
         self.workflow_run_wait_for_ok(hid=3, expand=True)
         self.screenshot("workflow_rerun_unset_optional_data_input_submitted")
 
+    @selenium_test
+    @managed_history
+    def test_replace_failed_last_step_of_workflow_run(self):
+        """Rerun the failed last job of a workflow run, so that the run has the new job and its output."""
+        history_id = self.current_history_id()
+        self.workflow_populator.run_workflow(WORKFLOW_WITH_FAILING_LAST_STEP, history_id=history_id, assert_ok=False)
+        self.home()
+        self.history_panel_wait_for_hid_state(2, "error")
+        self.hda_click_primary_action_button(2, "rerun")
+        remap_text = self.components.tool_form.parameter_div(parameter="rerun_remap_job_id").wait_for_text()
+        assert "Replace the failed job in the workflow run?" in remap_text
+        self._toggle_boolean(parameter="failbool", target=False)
+        self._toggle_boolean(parameter="rerun_remap_job_id", target=True)
+        self.screenshot("tool_form_replace_failed_job_in_workflow_run")
+        self.tool_form_execute()
+
+        # The new dataset has the place of the failed one.
+        self.history_panel_wait_for_hid_ok(2)
+        self.content_item_by_attributes(hid=2, state="error").assert_absent()
+        self.content_item_by_attributes(hid=3).assert_absent()
+        self.screenshot("history_panel_replaced_failed_dataset")
+
+        self._invocations_panel_open_latest_invocation()
+        invocations = self.components.invocations
+        self._assert_jobs_progress("1 of 1 jobs complete.")
+        invocations.invocation_tab(label="Steps").wait_for_and_click()
+        invocations.step_details(order_index="1").wait_for_and_click()
+        assert invocations.step_job_information_state(order_index="1").wait_for_text() == "ok"
+        self.screenshot("invocation_steps_view_with_replaced_failed_job")
+
     @retry_assertion_during_transitions
     def _assert_input_table_has_parameter(self, label: str, value: str):
         table = self.wait_for_selector('[data-description="input table"]')
@@ -186,10 +237,26 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
         assert label in text, f"Expected input label '{label}' in inputs table, got: {text!r}"
         assert value in text, f"Expected input value '{value}' in inputs table, got: {text!r}"
 
-    def _toggle_workflow_run_boolean(self, parameter: str, target: bool):
+    @retry_assertion_during_transitions
+    def _assert_jobs_progress(self, expected: str):
+        # The page first says that there is no summary of the jobs yet.
+        assert self.components.invocations.progress_jobs_note.wait_for_text() == expected
+
+    def _toggle_boolean(self, parameter: str, target: bool):
         checkbox = self.components.tool_form.parameter_checkbox_input(parameter=parameter).wait_for_present()
         if checkbox.is_selected() != target:
-            self.execute_script("arguments[0].click();", checkbox)
+            self.execute_script_click(checkbox)
+
+            def switch_stopped_moving(driver=None):
+                animations = "arguments[0].parentElement.getAnimations({ subtree: true })"
+                # Playwright only keeps waiting for None, not for False.
+                return self.execute_script(f"return {animations}.length === 0;", checkbox) or None
+
+            self._wait_on_custom(
+                switch_stopped_moving,
+                f"switch of parameter [{parameter}] to stop moving",
+                wait_type=self.wait_types.UX_TRANSITION,
+            )
 
     @retry_assertion_during_transitions
     def _assert_history_name_is(self, expected_name=None):
