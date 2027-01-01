@@ -1084,9 +1084,11 @@ invocations:
     progress_steps_note: '[data-description="workflow invocation state"] .steps-progress .progress-note'
     progress_jobs_note: '[data-description="workflow invocation state"] .jobs-progress .progress-note'
     graph: '[data-description="workflow invocation state"] .invocation-graph'
+    cancel_button: '[data-description="header cancel invocation button"]'
     workflow_rerun_button: '[data-button-rerun][data-title="Rerun Workflow with same inputs"]'
     change_history_rerun_confirm: '#change-history-rerun-workflow .btn-primary'
     invocation_tab: '.nav-item[title="${label}"] > a.nav-link'
+    invocation_tab_enabled: '.nav-item[title="${label}"] > a.nav-link:not([aria-disabled="true"])'
     invocation_details_tab:
       type: xpath
       selector: '//a[text()="${label}"]'

@@ -31,6 +31,10 @@ describe("jobsProgressText", () => {
         );
     });
 
+    it("says how many jobs are paused when none failed, for example over quota", () => {
+        expect(jobsProgressText(summaryWithStates({ ok: 1, paused: 2 }), true)).toBe("2 paused, 1 of 3 jobs finished.");
+    });
+
     it("doesn't mention failures when jobs were only deleted", () => {
         expect(jobsProgressText(summaryWithStates({ ok: 5, deleted: 3 }), true)).toBe(
             "3 deleted, 8 of 8 jobs finished.",
