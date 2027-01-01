@@ -1,3 +1,4 @@
+from galaxy_test.base.populators import RunJobsSummary
 from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_KEEP_SUCCESSFUL_DATASETS,
     WORKFLOW_KEEP_SUCCESSFUL_DATASETS_TEST_DATA,
@@ -105,16 +106,47 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
         invocations.invocation_tab_enabled(label="Export").wait_for_visible()
         self.screenshot("invocation_debug_paused_job")
 
-        # The run can still be cancelled, which deletes the paused job
+        # The run can still be cancelled, which deletes the paused job. The open tab follows.
+        invocations.invocation_tab(label="Steps").wait_for_and_click()
+        invocations.step_in_state(order_index=2, state="paused").wait_for_visible()
         invocations.cancel_button.wait_for_and_click()
         invocations.cancel_button.wait_for_absent(wait_type=self.wait_types.JOB_COMPLETION)
         self.assert_progress_jobs_note_is("1 failed, 1 deleted, 2 of 2 jobs finished.")
+        invocations.step_in_state(order_index=2, state="deleted").wait_for_visible()
+        invocations.invocation_tab(label="Debug").wait_for_and_click()
         assert "waits" in invocations.step_title(order_index=2).wait_for_visible().text
         self.screenshot("invocation_debug_cancelled_paused_job")
 
-    def open_debug_tab_of_failed_run(self, workflow: str, jobs_note: str):
+    @selenium_test
+    @managed_history
+    def test_resumed_paused_job(self):
+        run = self.open_debug_tab_of_failed_run(WORKFLOW_WITH_PAUSED_JOB, "1 failed, 1 paused, 1 of 2 jobs finished.")
+        invocations = self.components.invocations
+        invocations.invocation_tab(label="Steps").wait_for_and_click()
+        invocations.step_in_state(order_index=2, state="paused").wait_for_visible()
+
+        # Running the failed job again with an input that lets it succeed resumes the paused one. The open tab follows.
+        history_id = self.current_history_id()
+        succeeds = self.dataset_populator.new_dataset(history_id, content="0")
+        [failed_job] = run.jobs_for_tool("exit_code_from_file")
+        [paused_job] = run.jobs_for_tool("cat")
+        rerun = self.dataset_populator.run_tool(
+            "exit_code_from_file",
+            {"input": {"src": "hda", "id": succeeds["id"]}, "rerun_remap_job_id": failed_job["id"]},
+            history_id,
+        )
+        self.dataset_populator.wait_for_job(rerun["jobs"][0]["id"], assert_ok=True)
+        self.dataset_populator.wait_for_job(paused_job["id"], assert_ok=True)
+        # The run can be cancelled until the page knows that all its jobs are done
+        invocations.cancel_button.wait_for_absent(wait_type=self.wait_types.JOB_COMPLETION)
+        invocations.step_in_state(order_index=2, state="ok").wait_for_visible()
+        invocations.invocation_tab_enabled(label="Report").wait_for_visible()
+        self.history_panel_wait_for_hid_ok(3)
+        self.screenshot("invocation_steps_resumed_job")
+
+    def open_debug_tab_of_failed_run(self, workflow: str, jobs_note: str) -> RunJobsSummary:
         """Run a workflow whose ``exit_code`` input makes jobs fail, and open its invocation's Debug tab."""
-        self.workflow_populator.run_workflow(
+        run = self.workflow_populator.run_workflow(
             workflow,
             test_data={"exit_code": "1"},
             history_id=self.current_history_id(),
@@ -123,6 +155,7 @@ class TestWorkflowInvocationDetails(SeleniumTestCase):
         self.invocation_open_latest()
         self.assert_progress_jobs_note_is(jobs_note)
         self.components.invocations.invocation_tab(label="Debug").wait_for_and_click()
+        return run
 
     @retry_assertion_during_transitions
     def assert_progress_jobs_note_is(self, text: str):

@@ -66,7 +66,8 @@ export function pausedCount(jobSummary: InvocationJobsSummary): number {
     return countStates(jobSummary, ["paused"]);
 }
 
-const UNSETTLED_STATES = NON_TERMINAL_STATES.filter((state) => state !== "paused");
+/** The states of jobs that go on without outside action */
+export const UNSETTLED_STATES = NON_TERMINAL_STATES.filter((state) => state !== "paused");
 
 /**
  * Whether no job goes on without outside action: all have finished, or are paused until the user resumes them.

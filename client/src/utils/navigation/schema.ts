@@ -506,6 +506,7 @@ interface Rootinvocations extends Component {
     input_details_name: SelectorTemplate;
     step_title: SelectorTemplate;
     step_details: SelectorTemplate;
+    step_in_state: SelectorTemplate;
     step_output_collection: SelectorTemplate;
     step_output_collection_toggle: SelectorTemplate;
     step_output_collection_element_identifier: SelectorTemplate;
