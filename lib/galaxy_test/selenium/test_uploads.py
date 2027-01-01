@@ -523,7 +523,7 @@ PRJDA60709  SAMD00016382    DRX000480   ftp.sra.ebi.ac.uk/vol1/fastq/DRR000/DRR0
         self.get("rules")
         wizard = self.components.file_set_wizard
         with tempfile.NamedTemporaryFile("w", suffix=".csv") as workbook:
-            workbook.write(f"URI,Name,SHA256\n{url},right checksum,{checksum}\n{url},wrong checksum,{'0' * 64}\n")
+            workbook.write(f"SHA256,URI,Name\n{checksum},{url},right checksum\n{'0' * 64},{url},wrong checksum\n")
             workbook.flush()
             wizard.workbook_shortcut_file_input.wait_for_present().send_keys(workbook.name)
             self.components.rule_builder.table.wait_for_visible()
