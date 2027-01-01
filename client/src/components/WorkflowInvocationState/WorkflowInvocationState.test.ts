@@ -22,6 +22,7 @@ const selectors = {
     invocationDebugTab: ".invocation-debug-tab",
     invocationReportTab: ".invocation-report-tab",
     invocationExportTab: ".invocation-export-tab",
+    cancelButton: "[data-description='header cancel invocation button']",
     fullPageHeading: "anonymous-stub[h1='true']",
 };
 
@@ -188,7 +189,7 @@ vi.mock("@/stores/workflowStore", async () => {
  * @param fullPage Whether to render the header as well or just the invocation state tabs
  * @returns The mounted wrapper
  */
-async function mountWorkflowInvocationState(invocationId: string, isFullPage = false) {
+async function mountWorkflowInvocationState(invocationId: string, isFullPage = true) {
     const pinia = createTestingPinia({ createSpy: vi.fn });
     setActivePinia(pinia);
 
@@ -399,14 +400,9 @@ async function advanceSeconds(seconds: number) {
     }
 }
 
-/**
- * This is a somewhat hacky way to determine if the invocation and job states are terminal without
- * exposing the internals of the component. This is just to restore the previous behavior of the test
- * and it only uses the wrapper to check the props of the invocation summary component.
- */
+/** The user can cancel an invocation until it and its jobs are terminal */
 function isInvocationAndJobTerminal(wrapper: Wrapper<Vue>): boolean {
-    const invocationSummary = wrapper.find(selectors.invocationSummary);
-    return invocationSummary.exists() && invocationSummary.html().includes('invocationandjobterminal="true"');
+    return wrapper.find(selectors.invocationSummary).exists() && !wrapper.find(selectors.cancelButton).exists();
 }
 
 /** Asserts that the invocation was fetched in the store the given number of times */
