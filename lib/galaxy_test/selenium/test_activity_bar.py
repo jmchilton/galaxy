@@ -1,3 +1,4 @@
+from galaxy_test.base.decorators import requires_new_history
 from galaxy_test.base.workflow_fixtures import WORKFLOW_SIMPLE_CAT_TWICE
 from .framework import (
     selenium_test,
@@ -215,6 +216,30 @@ class TestActivityBar(SeleniumTestCase):
         multiview.wait_for_and_click()
         activity_bar.panel.wait_for_absent_or_hidden()
         self.wait_for_path("histories/view_multiple")
+
+    @selenium_test
+    @requires_new_history
+    def test_history_graphs_panel(self):
+        chosen_id, other_id = (self.dataset_populator.new_history(self._get_random_name()) for _ in range(2))
+        self.home_and_wait_for_user()
+        activity_bar = self.components.activity_bar
+        panel = activity_bar.history_graphs_panel
+        activity_bar.item(id="historygraph").wait_for_and_click()
+        activity_bar.active_item(id="historygraph").wait_for_visible()
+        activity_bar.panel_for(id="historygraph").wait_for_visible()
+        panel.history_card(history_id=chosen_id).wait_for_visible()
+        panel.history_card(history_id=other_id).wait_for_visible()
+        # no graph is open yet, so no card is marked, not even the current history's
+        panel.any_current_history_card.assert_absent()
+        self.screenshot("activity_bar_history_graphs_panel")
+
+        panel.history_card(history_id=chosen_id).wait_for_and_click()
+        self.wait_for_path(f"histories/{chosen_id}/graph")
+        panel.current_history_card(history_id=chosen_id).wait_for_visible()
+        panel.current_history_card(history_id=other_id).assert_absent()
+        activity_bar.active_item(id="historygraph").wait_for_visible()
+        self.wait_for_loading_messages_to_clear()
+        self.screenshot("activity_bar_history_graph_chosen")
 
     def _wait_for_more_panel_to_list_as_shown(self, activity_id: str):
         self.activity_bar_open_more()

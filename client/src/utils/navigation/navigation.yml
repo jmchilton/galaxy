@@ -118,6 +118,15 @@ activity_bar:
       hide: '.flex-panel[data-activity-id="settings"] .activity-settings-item[data-activity-id="${id}"] [data-description="hide activity"]'
       show: '.flex-panel[data-activity-id="settings"] .activity-settings-item[data-activity-id="${id}"] [data-description="show activity"]'
 
+  # the panel the History Graphs activity opens
+  history_graphs_panel:
+    selectors:
+      history_card: '.flex-panel[data-activity-id="historygraph"] #g-card-history-${history_id}'
+      # the card of the history whose graph is open
+      current_history_card: '.flex-panel[data-activity-id="historygraph"] #g-card-history-${history_id}.g-card-current'
+      # the card of whichever history has its graph open
+      any_current_history_card: '.flex-panel[data-activity-id="historygraph"] .g-card-current'
+
 preferences:
   selectors:
     sign_out: "#g-card-edit-preferences-sign-out"
