@@ -38,10 +38,7 @@ from galaxy.exceptions import RequestParameterInvalidException
 from galaxy.model.dataset_collections.rule_target_models import (
     ColumnTarget,
 )
-from galaxy.util import (
-    CHUNK_SIZE,
-    iter_start_of_line,
-)
+from galaxy.util import iter_start_of_line
 
 Base64StringT = str
 
@@ -165,18 +162,19 @@ class CsvDialectInferenceMessage(BaseModel):
 
 
 SNIFF_SAMPLE_SIZE = 1024
+SNIFF_LINE_SIZE = 8192
 
 
 def _sniff_sample(file_like: StringIO) -> str:
     """Return whole lines from the start of ``file_like`` adding up to at least ``SNIFF_SAMPLE_SIZE`` characters.
 
     The sniffer only accepts a delimiter that every sampled line contains equally often,
-    so the sample must not end in a partial line. A line is read up to ``CHUNK_SIZE``
+    so the sample must not end in a partial line. A line is read up to ``SNIFF_LINE_SIZE``
     characters; a longer line ends the sample there.
     """
     lines: list[str] = []
     size = 0
-    for line in iter_start_of_line(file_like, CHUNK_SIZE):
+    for line in iter_start_of_line(file_like, SNIFF_LINE_SIZE):
         lines.append(line)
         size += len(line)
         if size >= SNIFF_SAMPLE_SIZE or not line.endswith("\n"):
