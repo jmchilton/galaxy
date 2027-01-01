@@ -379,6 +379,7 @@
                                     :rule="rule"
                                     :index="index"
                                     :col-headers="colHeadersPerRule[index]"
+                                    :status="hotData.ruleStatuses[index]"
                                     @edit="editRule(rule, index)"
                                     @remove="removeRule(index)" />
                                 <IdentifierDisplay
@@ -1145,13 +1146,7 @@ export default {
             return valid;
         },
         validRules() {
-            let valid = true;
-            for (const rule of this.rules) {
-                if (rule.error) {
-                    valid = false;
-                }
-            }
-            return valid;
+            return this.hotData.ruleStatuses.every(({ error }) => !error);
         },
         linkMappings() {
             const { url, url_deferred, ftp_path } = this.mappingAsDict;
@@ -1355,9 +1350,11 @@ export default {
             this.activeRuleIndex = null;
         },
         handleRuleSave(ruleType) {
-            const rule = this.activeRule;
-            if (rule) {
+            if (this.activeRule) {
+                // Vue doesn't notice a property that is added to the rule, so replace the rule.
+                const rule = { ...this.activeRule };
                 RULES[ruleType].save(this, rule);
+                this.rules.splice(this.activeRuleIndex, 1, rule);
             } else {
                 const rule = { type: ruleType };
                 RULES[ruleType].save(this, rule);

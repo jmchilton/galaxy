@@ -1,5 +1,7 @@
 import _ from "underscore";
 
+import RuleDefs from "@/components/RuleBuilder/rule-definitions";
+
 /** Visits tool inputs.
  * @param{dict}   inputs    - Nested dictionary of input elements
  * @param{dict}   callback  - Called with the mapped dictionary object and corresponding model node
@@ -132,10 +134,9 @@ export function validateInputs(index, values, allowEmptyValueOnRequiredInput = f
                 return [inputId, "No collection identifiers defined, specify at least one collection identifier."];
             }
             if (inputValue.rules && inputValue.rules.length > 0) {
-                for (const rule of inputValue.rules) {
-                    if (rule.error) {
-                        return [inputId, "Error detected in one or more rules."];
-                    }
+                const { ruleStatuses } = RuleDefs.applyRules([], [], [], inputValue.rules);
+                if (ruleStatuses.some(({ error }) => error)) {
+                    return [inputId, "Error detected in one or more rules."];
                 }
             }
         }
