@@ -229,6 +229,52 @@ describe("SampleSheetWizard", () => {
         expect(wrapper.text()).not.toContain("Failed to create sample sheet collection");
     });
 
+    it("stops asking for a running job once the form is gone", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            serveFetchJobs("running");
+            let jobPolls = 0;
+            server.use(
+                http.get("/api/jobs/{job_id}", ({ params, response }) => {
+                    jobPolls++;
+                    return response.untyped(Response.json({ id: params.job_id, state: "running", stderr: "" }));
+                }),
+            );
+            const wrapper = await mountAtFillGrid();
+            await wrapper.find(".grid-import").trigger("click");
+            await flushPromises();
+            wrapper.unmount();
+            const pollsWhileMounted = jobPolls;
+            await vi.advanceTimersByTimeAsync(30000);
+            expect(jobPolls).toBe(pollsWhileMounted);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("doesn't ask for the job if the form is gone before Galaxy accepts the import", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            serveFetchJobs("running");
+            let jobPolls = 0;
+            server.use(
+                http.get("/api/jobs/{job_id}", ({ params, response }) => {
+                    jobPolls++;
+                    return response.untyped(Response.json({ id: params.job_id, state: "running", stderr: "" }));
+                }),
+            );
+            const wrapper = await mountAtFillGrid();
+            await wrapper.find(".grid-import").trigger("click");
+            wrapper.unmount();
+            await flushPromises();
+            await vi.advanceTimersByTimeAsync(3000);
+            await flushPromises();
+            expect(jobPolls).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("clears the previous failure when a retried collection create succeeds", async () => {
         let createCalls = 0;
         server.use(
