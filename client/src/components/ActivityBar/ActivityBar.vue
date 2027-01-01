@@ -475,10 +475,12 @@ defineExpose({
                 </li>
             </BNav>
         </div>
+        <!-- data-activity-id falls through to the panel's root element, where E2E tests read it -->
         <FlexPanel
             v-if="isSideBarOpen && !hidePanel"
             v-model:reactive-width="sidePanelWidth"
             side="left"
+            :data-activity-id="activityStore.toggledSideBar"
             :collapsible="false">
             <ToolPanel v-if="isActiveSideBar('tools')" />
             <UploadPanel v-else-if="isActiveSideBar('upload')" />

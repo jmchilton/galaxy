@@ -88,7 +88,11 @@ function executeActivity(activity: Activity) {
 <template>
     <div>
         <ul v-if="foundActivities" class="list-unstyled mb-0">
-            <li v-for="activity in filteredActivities" :key="activity.id" class="activity-settings-item">
+            <li
+                v-for="activity in filteredActivities"
+                :key="activity.id"
+                class="activity-settings-item"
+                :data-activity-id="activity.id">
                 <button class="activity-settings-open p-2" type="button" @click="executeActivity(activity)">
                     <span class="activity-settings-title d-block">
                         <FontAwesomeIcon class="mr-1" :icon="activity.icon" />
@@ -115,6 +119,7 @@ function executeActivity(activity: Activity) {
                         <GButton
                             v-if="activity.visible"
                             tooltip
+                            data-description="hide activity"
                             size="small"
                             transparent
                             icon-only
@@ -126,6 +131,7 @@ function executeActivity(activity: Activity) {
                         <GButton
                             v-else
                             tooltip
+                            data-description="show activity"
                             transparent
                             icon-only
                             color="blue"
@@ -138,7 +144,7 @@ function executeActivity(activity: Activity) {
                 </div>
             </li>
         </ul>
-        <div v-else>
+        <div v-else data-description="no matching activities">
             <GAlert v-localize class="py-1 px-2" show> No matching activities found. </GAlert>
         </div>
     </div>

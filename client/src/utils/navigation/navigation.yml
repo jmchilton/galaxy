@@ -97,7 +97,28 @@ command_palette:
 
 activity_bar:
   selectors:
+    item: '#activity-${id}'
+    active_item: '.activity-item.nav-item-active #activity-${id}'
+    close_panel: '[data-description="close activity panel"]'
     more: '#activity-settings'
+    # the side panel, whichever activity has it open
+    panel: '.activity-panel'
+    # the side panel while activity ${id} has it open
+    panel_for: '.flex-panel[data-activity-id="${id}"] .activity-panel'
+
+  # the panel the More button opens, titled Options in the workflow editor;
+  # every selector starts from the side panel the "settings" activity has open
+  more_panel:
+    selectors:
+      _: '.flex-panel[data-activity-id="settings"]'
+      search: '.flex-panel[data-activity-id="settings"] [data-description="filter text input"]'
+      clear_search: '.flex-panel[data-activity-id="settings"] [data-description="reset query"]'
+      reset: '.flex-panel[data-activity-id="settings"] [data-description="restore factory settings"]'
+      no_matches: '.flex-panel[data-activity-id="settings"] [data-description="no matching activities"]'
+      items: '.flex-panel[data-activity-id="settings"] .activity-settings-item'
+      open_activity: '.flex-panel[data-activity-id="settings"] .activity-settings-item[data-activity-id="${id}"] .activity-settings-open'
+      hide: '.flex-panel[data-activity-id="settings"] .activity-settings-item[data-activity-id="${id}"] [data-description="hide activity"]'
+      show: '.flex-panel[data-activity-id="settings"] .activity-settings-item[data-activity-id="${id}"] [data-description="show activity"]'
 
 preferences:
   selectors:
@@ -190,6 +211,7 @@ toolbox_filters:
 
 extra_preferences:
   selectors:
+    activity_expand: ".activity-panel-footer"
     # key is "<section>|<input>"
     input: "[id='${key}']"
     element: "[id='form-element-${key}']"
