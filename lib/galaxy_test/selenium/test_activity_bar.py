@@ -233,3 +233,26 @@ class TestActivityBar(SeleniumTestCase):
 
     def _wait_for_listed_ids(self, ids: list[str], description: str):
         self._wait_on(lambda: self.activity_bar_more_listed_ids() == ids, f"the More panel to list {description}")
+
+
+class TestAnonymousActivityBar(SeleniumTestCase):
+    @selenium_test
+    def test_anonymous_bar(self):
+        self.home()
+        activity_bar = self.components.activity_bar
+        # Until Galaxy knows nobody is logged in, the bar shows every default activity.
+        self.components.masthead.logged_out_only.wait_for_visible()
+        for activity_id in ["upload", "tools", "workflows", "visualizations", "histories", "pages"]:
+            activity_bar.item(id=activity_id).wait_for_visible()
+        logged_in_only = ["libraries", "invocation", "historygraph", "multiview", "datasets", "recent-downloads"]
+        for activity_id in logged_in_only:
+            activity_bar.item(id=activity_id).assert_absent()
+        activity_bar.more.assert_absent()
+        activity_bar.item(id="admin").assert_absent()
+        self.screenshot("activity_bar_anonymous")
+
+        self.register()
+        self.home_and_wait_for_user()
+        for activity_id in logged_in_only:
+            activity_bar.item(id=activity_id).wait_for_visible()
+        activity_bar.item(id="admin").assert_absent()
