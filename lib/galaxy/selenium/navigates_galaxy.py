@@ -3462,7 +3462,8 @@ class NavigatesGalaxy(HasDriverProxy[WaitType]):
         grid.cell(row_index=row_index, column_identifier=column_identifier).wait_for_and_double_click()
         input = grid.cell_input(row_index=row_index, column_identifier=column_identifier)
         if clear:
-            input.wait_for_and_clear_and_send_keys(text)
+            # Selenium's plain clear() takes the focus away, which closes the cell in some grids.
+            input.wait_for_and_clear_aggressive_and_send_keys(text)
         else:
             input.wait_for_and_send_keys(text)
         self.send_enter(input.wait_for_present())
