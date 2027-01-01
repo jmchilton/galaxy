@@ -342,6 +342,18 @@ def test_hdca_collection_element_failed():
         )
 
 
+def test_hdca_failed_message_names_a_limited_number_of_elements():
+    with _execute_context() as execute_context:
+        elements = [
+            {"src": "pasted", "paste_content": "1.2.3", "name": f"element{i}", "MD5": "invalidhash"} for i in range(25)
+        ]
+        target = {"destination": {"type": "hdca"}, "collection_type": "list", "elements": elements}
+        execute_context.execute_request({"targets": [target]})
+        message = _unnamed_output(execute_context)["error_message"]
+        assert message.count("Failed to validate upload") == 20, message
+        assert message.endswith("and 5 more."), message
+
+
 @skip_if_github_down
 def test_hdca_allow_failed_collections():
     with _execute_context() as execute_context:

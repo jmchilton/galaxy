@@ -423,7 +423,11 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
     failed_elements = list(_failed_elements(elements)) if is_collection else []
     # A dataset in error can't stand in for a nested collection, so that always fails the whole collection.
     if any("elements_from" in e or not upload_config.allow_failed_collections for _, e in failed_elements):
-        details = "\n".join(f"- {identifier}: {e['error_message']}" for identifier, e in failed_elements)
+        details = "\n".join(
+            f"- {identifier}: {e['error_message']}" for identifier, e in failed_elements[:MAX_REPORTED_ELEMENTS]
+        )
+        if (unreported := len(failed_elements) - MAX_REPORTED_ELEMENTS) > 0:
+            details += f"\n\nand {unreported} more."
         fetched_target["error_message"] = f"Failed to fetch collection element(s):\n\n{details}"
         elements = []
     fetched_target["elements"] = elements
@@ -431,6 +435,8 @@ def _fetch_target(upload_config: "UploadConfig", target: dict[str, Any]):
 
 
 EXPANSION_ERROR = "Error expanding elements/items for upload destination."
+# The message of a failed collection is part of every history listing it's in.
+MAX_REPORTED_ELEMENTS = 20
 
 
 def _expand_elements_from(upload_config: "UploadConfig", item: dict[str, Any]) -> list[dict[str, Any]]:
