@@ -410,13 +410,15 @@ function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeInd
     // of all paired sample sheets. typeIndex is 1 for the reverse element of paired sample sheets.
     if (extraColumns.value.length > 0) {
         for (const extraColumn of extraColumns.value) {
-            const extraValue = row[extraColumn.type] as string | undefined;
             const extraColumnType = extraColumn.type;
+            // Most metadata is read from the first column of its type, because a file has only one of each.
+            const extraValue = row[extraColumnType] as string | undefined;
+            // Checksums and tags are read from every column. Excel cells can be numbers.
+            const ownText = String(row[columnToRowKey(extraColumn)] ?? "").trim();
             if (isChecksumColumnType(extraColumnType)) {
                 // Files of a pair share the other metadata, but each has its own checksum.
-                const checksum = String(row[columnToRowKey(extraColumn)] ?? "").trim();
-                if (checksum && typeIndex === extraColumn.type_index) {
-                    urlElement[HASH_FUNCTIONS[extraColumnType]] = checksum;
+                if (ownText && typeIndex === extraColumn.type_index) {
+                    urlElement[HASH_FUNCTIONS[extraColumnType]] = ownText;
                 }
             } else if (extraColumnType == "dbkey") {
                 urlElement.dbkey = extraValue || dbKey.value || "?";
@@ -424,12 +426,9 @@ function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeInd
                 urlElement.ext = extraValue || extension.value || "auto";
             } else if (extraColumnType == "name" && extraValue) {
                 urlElement.name = extraValue;
-            } else if (extraColumnType == "tags") {
-                const cell = String(row[columnToRowKey(extraColumn)] ?? "");
-                if (cell) {
-                    const tags = cell.split(",").map((tag) => tag.trim());
-                    urlElement.tags = [...(urlElement.tags ?? []), ...tags];
-                }
+            } else if (extraColumnType == "tags" && ownText) {
+                const tags = ownText.split(",").map((tag) => tag.trim());
+                urlElement.tags = [...(urlElement.tags ?? []), ...tags];
             } else if (extraColumnType == "info") {
                 urlElement.info = extraValue;
             }
