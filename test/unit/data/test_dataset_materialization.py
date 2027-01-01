@@ -228,11 +228,12 @@ def test_requested_transform_actions_on_deferred_hdas_preserved():
     assert deferred_dataset.sources[0].requested_transform == [{"action": "spaces_to_tabs"}]
 
 
-def test_hash_validate_source_of_download(bed_2_uri, file_sources):
+@pytest.mark.parametrize("hash_value", ["f568c29421792b1b1df4474dafae01f1", "F568C29421792B1B1DF4474DAFAE01F1"])
+def test_hash_validate_source_of_download(bed_2_uri, file_sources, hash_value):
     fixture_context = setup_fixture_context_with_history()
     store_dict = deferred_hda_model_store_dict(source_uri=bed_2_uri)
     store_dict["datasets"][0]["file_metadata"]["sources"][0]["hashes"] = [
-        {"model_class": "DatasetSourceHash", "hash_function": "MD5", "hash_value": "f568c29421792b1b1df4474dafae01f1"}
+        {"model_class": "DatasetSourceHash", "hash_function": "MD5", "hash_value": hash_value}
     ]
     perform_import_from_store_dict(fixture_context, store_dict)
     deferred_hda = fixture_context.history.datasets[0]

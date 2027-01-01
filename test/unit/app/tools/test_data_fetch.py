@@ -32,6 +32,7 @@ LPED_DATATYPES_CONF = """<?xml version="1.0"?>
     "hash_value, error_message",
     [
         ("471ddd37fc297fba09b893b88739ece9", None),
+        ("471DDD37FC297FBA09B893B88739ECE9", None),
         (
             "thisisbad",
             "Failed to validate upload with [MD5] - expected [thisisbad] got [471ddd37fc297fba09b893b88739ece9]",
@@ -73,6 +74,7 @@ def test_simple_path_get(hash_value: str, error_message: Optional[str]):
             assert hda_result["error_message"] == error_message
         else:
             assert "error_message" not in hda_result
+            assert hda_result["hashes"] == [{"hash_function": "MD5", "hash_value": "471ddd37fc297fba09b893b88739ece9"}]
 
 
 @skip_if_github_down
