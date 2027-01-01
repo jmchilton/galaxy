@@ -7052,6 +7052,8 @@ export interface components {
         };
         /** Body_fetch_form_api_tools_fetch_post */
         Body_fetch_form_api_tools_fetch_post: {
+            /** Allow Failed Collections */
+            allow_failed_collections?: unknown;
             /** Files */
             files?: string[] | null;
             /** History Id */
@@ -9558,6 +9560,34 @@ export interface components {
         /** DataElementsFromTarget */
         DataElementsFromTarget: {
             /**
+             * Md5
+             * @description The MD5 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on MD5 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/MD5).
+             *
+             */
+            MD5?: string | null;
+            /**
+             * Sha-1
+             * @description The SHA1 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA1 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-1).
+             *
+             */
+            "SHA-1"?: string | null;
+            /**
+             * Sha-256
+             * @description The SHA-256 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA-256 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-2).
+             *
+             */
+            "SHA-256"?: string | null;
+            /**
+             * Sha-512
+             * @description The SHA-512 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA-512 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-2).
+             *
+             */
+            "SHA-512"?: string | null;
+            /**
              * Auto Decompress
              * @description This is a boolean value that indicates whether the dataset should be automatically decompressed if it is
              *     compressed. If set to true, Galaxy will attempt to decompress the dataset if it is compressed and it is not
@@ -9574,6 +9604,8 @@ export interface components {
             elements_from: components["schemas"]["ElementsFromType"];
             /** Ftp Path */
             ftp_path?: string | null;
+            /** Hashes */
+            hashes?: components["schemas"]["FetchDatasetHash"][] | null;
             /** Path */
             path?: string | null;
             /** Server Dir */
@@ -11205,11 +11237,41 @@ export interface components {
         /** ExtraFiles */
         ExtraFiles: {
             /**
+             * Md5
+             * @description The MD5 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on MD5 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/MD5).
+             *
+             */
+            MD5?: string | null;
+            /**
+             * Sha-1
+             * @description The SHA1 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA1 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-1).
+             *
+             */
+            "SHA-1"?: string | null;
+            /**
+             * Sha-256
+             * @description The SHA-256 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA-256 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-2).
+             *
+             */
+            "SHA-256"?: string | null;
+            /**
+             * Sha-512
+             * @description The SHA-512 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA-512 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-2).
+             *
+             */
+            "SHA-512"?: string | null;
+            /**
              * Fuzzy Root
              * @description Prevent Galaxy from checking for a single file in a directory and re-interpreting the archive
              * @default true
              */
             fuzzy_root: boolean | null;
+            /** Hashes */
+            hashes?: components["schemas"]["FetchDatasetHash"][] | null;
             /** Items From */
             items_from?: string | null;
             src: components["schemas"]["Src"];
@@ -11268,6 +11330,11 @@ export interface components {
         };
         /** FetchDataPayload */
         FetchDataPayload: {
+            /**
+             * Allow Failed Collections
+             * @description Create a collection even if some of its files can't be fetched or don't match their checksum, with those files in error. By default the whole collection fails. A nested collection made from an archive or a directory always fails the whole collection if that can't be fetched, checked or unpacked.
+             */
+            allow_failed_collections?: boolean | null;
             /**
              * History Id
              * @example 0123456789ABCDEF
@@ -11971,6 +12038,34 @@ export interface components {
         /** FtpImportTarget */
         FtpImportTarget: {
             /**
+             * Md5
+             * @description The MD5 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on MD5 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/MD5).
+             *
+             */
+            MD5?: string | null;
+            /**
+             * Sha-1
+             * @description The SHA1 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA1 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-1).
+             *
+             */
+            "SHA-1"?: string | null;
+            /**
+             * Sha-256
+             * @description The SHA-256 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA-256 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-2).
+             *
+             */
+            "SHA-256"?: string | null;
+            /**
+             * Sha-512
+             * @description The SHA-512 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA-512 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-2).
+             *
+             */
+            "SHA-512"?: string | null;
+            /**
              * Auto Decompress
              * @description This is a boolean value that indicates whether the dataset should be automatically decompressed if it is
              *     compressed. If set to true, Galaxy will attempt to decompress the dataset if it is compressed and it is not
@@ -11986,6 +12081,8 @@ export interface components {
             destination: components["schemas"]["HdcaDestination"];
             /** Ftp Path */
             ftp_path: string;
+            /** Hashes */
+            hashes?: components["schemas"]["FetchDatasetHash"][] | null;
             items_from?: components["schemas"]["ElementsFromType"] | null;
             /** Name */
             name?: string | null;
@@ -13614,6 +13711,34 @@ export interface components {
         /** HdcaDataItemsFromTarget */
         HdcaDataItemsFromTarget: {
             /**
+             * Md5
+             * @description The MD5 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on MD5 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/MD5).
+             *
+             */
+            MD5?: string | null;
+            /**
+             * Sha-1
+             * @description The SHA1 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA1 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-1).
+             *
+             */
+            "SHA-1"?: string | null;
+            /**
+             * Sha-256
+             * @description The SHA-256 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA-256 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-2).
+             *
+             */
+            "SHA-256"?: string | null;
+            /**
+             * Sha-512
+             * @description The SHA-512 checksum of the dataset. This is a hash of the dataset contents that can be used to verify the
+             *     integrity of the dataset. More information on SHA-512 checksums can be found on [Wikipedia](https://en.wikipedia.org/wiki/SHA-2).
+             *
+             */
+            "SHA-512"?: string | null;
+            /**
              * Auto Decompress
              * @description This is a boolean value that indicates whether the dataset should be automatically decompressed if it is
              *     compressed. If set to true, Galaxy will attempt to decompress the dataset if it is compressed and it is not
@@ -13629,6 +13754,8 @@ export interface components {
             destination: components["schemas"]["HdcaDestination"];
             /** Ftp Path */
             ftp_path?: string | null;
+            /** Hashes */
+            hashes?: components["schemas"]["FetchDatasetHash"][] | null;
             items_from: components["schemas"]["ElementsFromType"];
             /** Name */
             name?: string | null;
