@@ -95,13 +95,11 @@ describe("RuleCollectionBuilder validation", () => {
         expect(isCreateEnabled(wrapper)).toBe(true);
     });
 
-    it("explains on Create that a mapped column doesn't exist", async () => {
+    it("reports a mapped column that doesn't exist", async () => {
         const wrapper = await mountBuilder({ initialElements: [[link("s1")]], initialMapping: LIST_MAPPING });
-        expect(isCreateEnabled(wrapper)).toBe(true);
 
-        await createButton(wrapper).vm.$emit("click");
-
-        expect(wrapper.text()).toContain("You have undefined columns in your rules.");
+        expect(messages(wrapper)).toEqual(["You have undefined columns in your rules."]);
+        expect(isCreateEnabled(wrapper)).toBe(false);
     });
 
     it("accepts existing datasets if their rules have an empty link column", async () => {
