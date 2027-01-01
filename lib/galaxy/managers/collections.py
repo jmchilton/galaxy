@@ -818,19 +818,16 @@ class DatasetCollectionManager:
                         elements_at_depth = sub_collection["elements"]
 
         # Recursively descend elements to handle "paired_or_unpaired" collections
-        def update_unpaired_identifiers(elements):
-            for value in elements.values():
-                if not isinstance(value, dict):
-                    continue
-                if value.get("src") == "new_collection" and value.get("collection_type") == "paired_or_unpaired":
-                    sub_elements = value["elements"]
-                    if "forward" in sub_elements and "reverse" not in sub_elements:
-                        sub_elements["unpaired"] = sub_elements.pop("forward")
-                if "elements" in value:
-                    update_unpaired_identifiers(value["elements"])
+        def update_unpaired_identifiers(elements, collection_type):
+            if collection_type == "paired_or_unpaired":
+                if "forward" in elements and "reverse" not in elements:
+                    elements["unpaired"] = elements.pop("forward")
+            else:
+                for sub_collection in elements.values():
+                    update_unpaired_identifiers(sub_collection["elements"], sub_collection["collection_type"])
 
         if collection_type_description.collection_type.endswith("paired_or_unpaired"):
-            update_unpaired_identifiers(elements)
+            update_unpaired_identifiers(elements, collection_type_description.collection_type)
 
         return elements
 

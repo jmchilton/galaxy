@@ -1141,6 +1141,9 @@ class TestToolsApi(ApiTestCase, TestsTools):
     def test_apply_rules_create_paired_or_unpaired_list(self):
         self._apply_rules_and_check(rules_test_data.EXAMPLE_CREATE_PAIRED_OR_UNPAIRED_COLLECTION)
 
+    def test_apply_rules_create_unpaired_from_unmatched_forward(self):
+        self._apply_rules_and_check(rules_test_data.EXAMPLE_CREATE_UNPAIRED_FROM_UNMATCHED_FORWARD)
+
     def test_apply_rules_flatten_with_indices(self):
         self._apply_rules_and_check(rules_test_data.EXAMPLE_FLATTEN_USING_INDICES)
 

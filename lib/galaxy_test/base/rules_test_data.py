@@ -442,6 +442,37 @@ EXAMPLE_CREATE_PAIRED_OR_UNPAIRED_COLLECTION = {
 }
 
 
+def check_example_create_unpaired_from_unmatched_forward(hdca, dataset_populator):
+    assert hdca["collection_type"] == "paired_or_unpaired"
+    assert [element["element_identifier"] for element in hdca["elements"]] == ["unpaired"], hdca
+
+
+EXAMPLE_CREATE_UNPAIRED_FROM_UNMATCHED_FORWARD = {
+    "rules": {
+        "rules": [
+            {
+                "type": "add_column_metadata",
+                "value": "identifier0",
+            },
+        ],
+        "mapping": [
+            {
+                "type": "paired_or_unpaired_identifier",
+                "columns": [0],
+            },
+        ],
+    },
+    "test_data": {
+        "type": "list",
+        "elements": [
+            {"identifier": "1", "class": "File", "contents": "TestData123forward"},
+        ],
+    },
+    "check": check_example_create_unpaired_from_unmatched_forward,
+    "output_hid": 4,
+}
+
+
 def check_example_flatten_paired_or_unpaired(hdca, dataset_populator):
     assert hdca["collection_type"] == "list"
     assert hdca["element_count"] == 3
