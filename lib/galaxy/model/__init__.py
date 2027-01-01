@@ -9862,6 +9862,13 @@ class WorkflowInvocation(Base, UsesCreateAndUpdateTime, Dictifiable, Serializabl
         this invocation.
         """
         session = required_object_session(self)
+        stmt = select(func.max(WorkflowInvocationStep.update_time)).where(
+            WorkflowInvocationStep.workflow_invocation_id.in_(self._select_recursive_invocation_ids())
+        )
+        return session.execute(stmt).scalar_one_or_none()
+
+    def _select_recursive_invocation_ids(self):
+        """Select the id of this invocation and of its subworkflow invocations at any depth."""
         association = WorkflowInvocationToSubworkflowInvocationAssociation
         invocation_ids = select(literal(self.id).label("id")).cte("invocation_ids", recursive=True)
         invocation_ids = invocation_ids.union_all(
@@ -9869,10 +9876,7 @@ class WorkflowInvocation(Base, UsesCreateAndUpdateTime, Dictifiable, Serializabl
                 association.workflow_invocation_id == invocation_ids.c.id
             )
         )
-        stmt = select(func.max(WorkflowInvocationStep.update_time)).where(
-            WorkflowInvocationStep.workflow_invocation_id.in_(select(invocation_ids.c.id))
-        )
-        return session.execute(stmt).scalar_one_or_none()
+        return select(invocation_ids.c.id)
 
     def get_parent_invocation(self) -> Optional["WorkflowInvocation"]:
         """Return the invocation this invocation is a subworkflow invocation of, if it is one."""
