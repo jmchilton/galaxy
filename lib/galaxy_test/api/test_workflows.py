@@ -67,6 +67,7 @@ from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_WITH_CUSTOM_REPORT_1_TEST_DATA,
     WORKFLOW_WITH_DEFAULT_FILE_DATASET_INPUT,
     WORKFLOW_WITH_DYNAMIC_OUTPUT_COLLECTION,
+    WORKFLOW_WITH_FAILING_STEP,
     WORKFLOW_WITH_MAPPED_OUTPUT_COLLECTION,
     WORKFLOW_WITH_OUTPUT_COLLECTION,
     WORKFLOW_WITH_OUTPUT_COLLECTION_MAPPING,
@@ -2766,6 +2767,37 @@ test_data:
                 replaced_hdca["elements"][0]["object"]["elements"][0]["object"]["elements"][0]["object"]["state"]
                 == "ok"
             )
+
+    @skip_without_tool("fail_identifier")
+    @skip_without_tool("cat")
+    def test_workflow_not_changed_by_rerun_of_other_user(self):
+        with self.dataset_populator.test_history() as history_id:
+            summary = self._run_workflow_with_failing_step(WORKFLOW_WITH_FAILING_STEP, history_id)
+            self.workflow_populator.wait_for_invocation_and_completion(summary.invocation_id)
+            invocation = self.workflow_populator.get_invocation(summary.invocation_id, step_details=True)
+            self.dataset_populator.make_public(history_id)
+            with self._different_user(), self.dataset_populator.test_history() as other_history_id:
+                input_id = self.dataset_populator.new_dataset(other_history_id, name="fail")["id"]
+                inputs = self._rerun_inputs(invocation["steps"][1]["job_id"], input_id)
+                response = self.dataset_populator.run_tool_raw("fail_identifier", inputs, other_history_id)
+                self._assert_status_code_is(response, 400)
+                assert "job not created by current user" in response.json()["err_msg"]
+            assert self.workflow_populator.get_invocation(summary.invocation_id, step_details=True) == invocation
+
+    def _run_workflow_with_failing_step(self, workflow: str, history_id: str) -> RunJobsSummary:
+        return self._run_workflow(
+            workflow,
+            test_data={"input1": {"value": "1.fasta", "type": "File", "name": "fail"}},
+            history_id=history_id,
+            assert_ok=False,
+        )
+
+    def _rerun_inputs(self, failed_job_id: str, input_id: str, failbool: str = "false") -> dict:
+        return {
+            "input1": {"values": [{"src": "hda", "id": input_id}]},
+            "failbool": failbool,
+            "rerun_remap_job_id": failed_job_id,
+        }
 
     @skip_without_tool("multi_data_optional")
     def test_workflow_list_list_multi_data_map_over(self):

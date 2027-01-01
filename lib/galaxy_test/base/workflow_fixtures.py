@@ -1282,6 +1282,29 @@ WORKFLOW_WITH_DATA_TAG_FILTER = r"""{
     "version": 3
 }"""
 
+WORKFLOW_WITH_FAILING_STEP = """
+class: GalaxyWorkflow
+inputs:
+  input1: data
+outputs:
+  result:
+    outputSource: fails/out_file1
+steps:
+  fails:
+    tool_id: fail_identifier
+    state:
+      failbool: true
+    in:
+      input1: input1
+    outputs:
+      out_file1:
+        rename: renamed
+  waits:
+    tool_id: cat
+    in:
+      input1: fails/out_file1
+"""
+
 WORKFLOW_KEEP_SUCCESSFUL_DATASETS = """
 class: GalaxyWorkflow
 inputs:
