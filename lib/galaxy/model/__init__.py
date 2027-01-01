@@ -7740,6 +7740,14 @@ class DatasetCollection(Base, Dictifiable, UsesAnnotations, Serializable):
         return results
 
     @property
+    def element_identifiers_and_hda_ids(self) -> list[tuple[tuple[str, ...], int]]:
+        """The identifiers that lead to each dataset, outermost first, and the id of that dataset."""
+        stmt = self._build_nested_collection_attributes_stmt(
+            element_attributes=("element_identifier",), hda_attributes=("id",)
+        )
+        return [(row[:-1], row[-1]) for row in required_object_session(self).execute(stmt).tuples()]
+
+    @property
     def waiting_for_elements(self):
         top_level_waiting = self.populated_state == DatasetCollection.populated_states.NEW
         if not top_level_waiting and self.has_subcollections:

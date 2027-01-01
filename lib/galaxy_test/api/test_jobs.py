@@ -637,6 +637,45 @@ steps:
             self.dataset_populator.wait_for_job(job["id"])
         return failed, waiting
 
+    @skip_without_tool("collection_creates_list")
+    def test_rerun_with_other_input_replaces_whole_output_collection(self):
+        with self.dataset_populator.test_history() as history_id:
+            collection_id = None
+            inputs: dict[str, Any] = {}
+            # Each run replaces the one before: with other elements, fewer, more and in another order.
+            for identifiers in [("a", "b"), ("b", "c"), ("b",), ("b", "c"), ("c", "b")]:
+                fetch_response = self.dataset_collection_populator.create_list_in_history(
+                    history_id, contents=[(identifier, identifier) for identifier in identifiers], wait=True
+                ).json()
+                inputs["input1"] = {"src": "hdca", "id": fetch_response["output_collections"][0]["id"]}
+                run = self.dataset_populator.run_tool("collection_creates_list", inputs, history_id)
+                inputs["rerun_remap_job_id"] = run["jobs"][0]["id"]
+                self.dataset_populator.wait_for_job(run["jobs"][0]["id"], assert_ok=True)
+                collection_id = collection_id or run["output_collections"][0]["id"]
+                details = self.dataset_populator.get_history_collection_details(history_id, content_id=collection_id)
+                assert [element["element_identifier"] for element in details["elements"]] == list(identifiers)
+                assert {element["object"]["id"] for element in details["elements"]} == {
+                    output["id"] for output in run["outputs"]
+                }
+
+    @skip_without_tool("output_collection_filter")
+    def test_rerun_without_output_collection_leaves_it(self):
+        with self.dataset_populator.test_history() as history_id:
+            inputs = {"output_type": "a"}
+            run = self.dataset_populator.run_tool("output_collection_filter", inputs, history_id)
+            job_id, collection_id = run["jobs"][0]["id"], run["output_collections"][0]["id"]
+            self.dataset_populator.wait_for_job(job_id, assert_ok=True)
+            inputs = {"output_type": "b", "rerun_remap_job_id": job_id}
+            rerun = self.dataset_populator.run_tool("output_collection_filter", inputs, history_id)
+            self.dataset_populator.wait_for_job(rerun["jobs"][0]["id"], assert_ok=True)
+            details = self.dataset_populator.get_history_collection_details(history_id, content_id=collection_id)
+            assert details["job_source_id"] == job_id
+            other_collection_id = rerun["output_collections"][0]["id"]
+            assert self._visible_contents(history_id) == [
+                ("dataset_collection", collection_id),
+                ("dataset_collection", other_collection_id),
+            ]
+
     def _visible_contents(self, history_id: str) -> list[tuple[str, str]]:
         contents = self.dataset_populator.get_history_contents(history_id, {"visible": True})
         return [(content["history_content_type"], content["id"]) for content in contents]

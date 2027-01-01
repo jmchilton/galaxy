@@ -2800,6 +2800,54 @@ steps:
                 using_job = self.dataset_populator.get_job_details(using_job_id, full=True).json()
                 assert using_job["inputs"]["input1"]["id"] == outputs["out_2"]
 
+    @skip_without_tool("collection_creates_dynamic_nested")
+    def test_workflow_follows_rerun_that_discovers_collection_elements(self):
+        with self.dataset_populator.test_history() as history_id:
+            self._rerun_step_that_discovers_collection_elements(history_id)
+
+    @skip_without_tool("collection_creates_dynamic_nested")
+    def test_workflow_follows_cached_rerun_that_discovered_collection_elements(self):
+        with self.dataset_populator.test_history() as history_id:
+            job = self.dataset_populator.run_tool("collection_creates_dynamic_nested", {}, history_id)["jobs"][0]
+            self.dataset_populator.wait_for_job(job["id"], assert_ok=True)
+            rerun_job_id = self._rerun_step_that_discovers_collection_elements(history_id, use_cached_job=True)
+            rerun_job = self.dataset_populator.get_job_details(rerun_job_id, full=True).json()
+            assert rerun_job["copied_from_job_id"] == job["id"]
+
+    def _rerun_step_that_discovers_collection_elements(self, history_id: str, **inputs) -> str:
+        summary = self._run_workflow(
+            """
+class: GalaxyWorkflow
+inputs: {}
+outputs:
+  result:
+    outputSource: discovers/list_output
+steps:
+  discovers:
+    tool_id: collection_creates_dynamic_nested
+    state:
+      fail_bool: true
+""",
+            history_id=history_id,
+            assert_ok=False,
+        )
+        invocation = self.workflow_populator.get_invocation(summary.invocation_id)
+        rerun = self.dataset_populator.run_tool(
+            "collection_creates_dynamic_nested",
+            {"rerun_remap_job_id": invocation["steps"][0]["job_id"], **inputs},
+            history_id,
+        )
+        self.dataset_populator.wait_for_job(rerun["jobs"][0]["id"], assert_ok=True)
+        invocation = self.workflow_populator.get_invocation(summary.invocation_id)
+        result = self.dataset_populator.get_history_collection_details(
+            history_id, content_id=invocation["output_collections"]["result"]["id"], wait=False
+        )
+        assert result["visible"]
+        assert result["job_state_summary"]["ok"] == 1
+        datasets = [inner["object"] for outer in result["elements"] for inner in outer["object"]["elements"]]
+        assert [dataset["state"] for dataset in datasets] == ["ok"] * 6
+        return rerun["jobs"][0]["id"]
+
     @skip_without_tool("fail_identifier")
     @skip_without_tool("cat")
     def test_workflow_not_changed_by_rerun_of_other_user(self):

@@ -10,6 +10,7 @@ from galaxy.exceptions import (
 from galaxy.job_execution.actions.post import ActionBox
 from galaxy.managers.context import ProvidesHistoryContext
 from galaxy.model import (
+    DatasetCollection,
     HistoryDatasetAssociation,
     Job,
     WorkflowRequestInputParameter,
@@ -122,14 +123,45 @@ def _take_over_places_in_history(old_job: Job, current_job: Job, replacements: R
 
 
 def _take_over_output_collections(old_job: Job, current_job: Job, replacements: ReplacementsT) -> None:
+    new_collections = {
+        jtodc.name: jtodc.dataset_collection_instance.collection
+        for jtodc in current_job.output_dataset_collection_instances
+    }
     # Each association leaves the relationship as its job is changed, so go through a copy.
     for jtodc in list(old_job.output_dataset_collection_instances):
-        jtodc.job = current_job
         hdca = jtodc.dataset_collection_instance
-        hdca.collection.replace_failed_elements(replacements)
+        old_collection = hdca.collection
+        # The collections of a mapped over step belong to all of its jobs, see _take_over_workflow_step.
+        if hdca.job == old_job:
+            new_collection = new_collections.get(jtodc.name)
+            if not new_collection:
+                # The settings of the rerun filter this output out.
+                continue
+            hdca.job = current_job
+            if not _has_same_elements(old_collection, new_collection, replacements):
+                hdca.collection = new_collection
+        jtodc.job = current_job
+        # Other jobs can wait for elements of the old collection, so also do this if it isn't used here anymore.
+        old_collection.replace_failed_elements(replacements)
         hdca.update()
     for jtoidca in old_job.output_dataset_collections:
         jtoidca.dataset_collection.replace_failed_elements(replacements)
+
+
+def _has_same_elements(
+    old_collection: DatasetCollection, new_collection: DatasetCollection, replacements: ReplacementsT
+) -> bool:
+    """
+    Whether the old collection is like that of the rerun, once its datasets are replaced.
+
+    That isn't so if the jobs discover the elements, which a rerun only does once it's done, or if the collection is
+    structured like an input and the rerun has another one.
+    """
+    new_hda_ids = {old_output.id: new_output.id for old_output, new_output in replacements.items()}
+    elements = [
+        (identifiers, new_hda_ids.get(hda_id)) for identifiers, hda_id in old_collection.element_identifiers_and_hda_ids
+    ]
+    return bool(elements) and elements == new_collection.element_identifiers_and_hda_ids
 
 
 def _take_over_workflow_step(old_job: Job, current_job: Job) -> None:
