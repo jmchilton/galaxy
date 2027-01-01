@@ -1,9 +1,9 @@
 import { createTestingPinia } from "@pinia/testing";
 import { getLocalVue } from "@tests/vitest/helpers";
-import { shallowMount, type Wrapper } from "@vue/test-utils";
+import { enableAutoDestroy, shallowMount, type Wrapper } from "@vue/test-utils";
 import flushPromises from "flush-promises";
 import { PiniaVuePlugin, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import invocationData from "../Workflow/test/json/invocation.json";
 
@@ -11,6 +11,8 @@ import WorkflowInvocationState from "./WorkflowInvocationState.vue";
 
 const localVue = getLocalVue();
 localVue.use(PiniaVuePlugin);
+// Stops the polling of each test's components
+enableAutoDestroy(afterEach);
 
 const selectors = {
     invocationSummary: ".invocation-overview",
@@ -47,6 +49,16 @@ const invocationById = {
         ...invocationData,
         id: "terminal-error-jobs",
     },
+    "paused-jobs": {
+        ...invocationData,
+        id: "paused-jobs",
+    },
+    "paused-running-error-jobs": {
+        ...invocationData,
+        id: "paused-running-error-jobs",
+        // Jobs can run again in a completed run, when the user resumes them
+        state: "completed",
+    },
 };
 
 // Jobs summary constants
@@ -81,6 +93,21 @@ const invocationJobsSummaryById = {
         states: {
             ok: 1,
             error: 1,
+        },
+    },
+    "paused-jobs": {
+        ...invocationDataJobsSummary,
+        states: {
+            ok: 1,
+            paused: 1,
+        },
+    },
+    "paused-running-error-jobs": {
+        ...invocationDataJobsSummary,
+        states: {
+            running: 1,
+            error: 1,
+            paused: 1,
         },
     },
 };
@@ -266,6 +293,47 @@ describe("WorkflowInvocationState check 'Debug' tab", () => {
         expect(wrapper.find(selectors.invocationDebugTab).exists()).toBe(true);
     });
 });
+
+describe("WorkflowInvocationState with paused jobs", () => {
+    it("has no 'Debug' tab if no job failed", async () => {
+        const wrapper = await mountWorkflowInvocationState("paused-jobs", true);
+        expect(wrapper.find(selectors.invocationDebugTab).exists()).toBe(false);
+    });
+
+    it("has no 'Debug' tab and disables 'Report' and 'Export' while another job runs", async () => {
+        const wrapper = await mountWorkflowInvocationState("paused-running-error-jobs", true);
+        expect(wrapper.find(selectors.invocationDebugTab).exists()).toBe(false);
+        expect(wrapper.find(selectors.invocationReportTab).attributes("disabled")).toBe("true");
+        expect(wrapper.find(selectors.invocationExportTab).attributes("disabled")).toBe("true");
+    });
+});
+
+describe("WorkflowInvocationState polling for job states", () => {
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        mockFetchInvocationJobsSummaryForId.mockClear();
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("polls every 3 seconds while a job runs", async () => {
+        await mountWorkflowInvocationState("non-terminal-jobs");
+        assertJobsSummaryFetched(1);
+
+        await advanceSeconds(9);
+        assertJobsSummaryFetched(4);
+    });
+});
+
+/** Runs the timers one second at a time, so that each poll can finish and schedule the next one */
+async function advanceSeconds(seconds: number) {
+    for (let i = 0; i < seconds; i++) {
+        vi.advanceTimersByTime(1000);
+        await flushPromises();
+    }
+}
 
 /**
  * This is a somewhat hacky way to determine if the invocation and job states are terminal without
