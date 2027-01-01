@@ -31,6 +31,7 @@ import {
     initialValue,
 } from "@/components/Collections/sheet/workbooks";
 import { HASH_FUNCTIONS, isChecksumColumnType } from "@/components/Collections/wizard/checksumColumns";
+import { columnToRowKey } from "@/components/Collections/wizard/fetchWorkbooks";
 import type { InitialElements, ParsedFetchWorkbookColumn } from "@/components/Collections/wizard/types";
 import { Toast } from "@/composables/toast";
 import { useUploadConfigurations } from "@/composables/uploadConfigurations";
@@ -264,7 +265,7 @@ function generateGridColumnDefs(columnDefinitions: SampleSheetColumnDefinitions)
     for (const extraColumn of extraColumns.value) {
         const baseDef: ColDef = {
             headerName: extraColumn.title,
-            field: extraColumn.type,
+            field: columnToRowKey(extraColumn),
             editable: true,
             cellEditorParams: {},
         };
@@ -411,10 +412,11 @@ function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeInd
         for (const extraColumn of extraColumns.value) {
             const extraValue = row[extraColumn.type] as string | undefined;
             const extraColumnType = extraColumn.type;
-            const extraColumnTypeIndex = extraColumn.type_index ?? 0;
             if (isChecksumColumnType(extraColumnType)) {
-                if (extraValue && typeIndex === extraColumnTypeIndex) {
-                    urlElement[HASH_FUNCTIONS[extraColumnType]] = extraValue;
+                // Files of a pair share the other metadata, but each has its own checksum.
+                const checksum = String(row[columnToRowKey(extraColumn)] ?? "").trim();
+                if (checksum && typeIndex === extraColumn.type_index) {
+                    urlElement[HASH_FUNCTIONS[extraColumnType]] = checksum;
                 }
             } else if (extraColumnType == "dbkey") {
                 urlElement.dbkey = extraValue || dbKey.value || "?";
