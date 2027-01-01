@@ -28,7 +28,7 @@ async function mountBuilder(propsData) {
         localVue: getLocalVue(),
         pinia: createTestingPinia({ createSpy: jest.fn }),
         propsData: { elementsType: "raw", gridImplementation: "ag", ...propsData },
-        stubs: { StateDiv: false, RuleModalMiddle: false },
+        stubs: { StateDiv: false },
     });
     await wrapper.setData({ collectionName: "samples" });
     await flushPromises();
@@ -194,10 +194,26 @@ describe("RuleCollectionBuilder pairs", () => {
             ["a", "F"],
         ]);
 
-        expect(await create(wrapper)).toBeUndefined();
-        expect(wrapper.find(".errormessagelarge").text()).toBe(
-            "Duplicate identifiers detected, collection identifiers must be unique.",
-        );
+        expect(messages(wrapper)).toEqual([expect.stringContaining("the same pair indicator for a.")]);
+        expect(createButton(wrapper).props("disabled")).toBe(true);
+    });
+
+    it("refuses files with the same identifier in an inner list", async () => {
+        const rows = [
+            ["treated", "a"],
+            ["treated", "a"],
+            ["control", "a"],
+        ];
+        const wrapper = await mountBuilder({
+            initialElements: rows.map((row) => [link(row), ...row]),
+            initialMapping: [
+                { type: "url", columns: [0] },
+                { type: "list_identifiers", columns: [1, 2] },
+            ],
+        });
+
+        expect(messages(wrapper)).toEqual([expect.stringContaining("with the identifier treated / a.")]);
+        expect(createButton(wrapper).props("disabled")).toBe(true);
     });
 
     it("doesn't create anything while a rule fails", async () => {
@@ -217,15 +233,15 @@ describe("RuleCollectionBuilder pairs", () => {
     });
 
     it.each([
-        ["paired_identifier", "u", "F,R,1,2,R1,R2,forward,reverse"],
-        ["paired_or_unpaired_identifier", "x", "F,R,1,2,R1,R2,forward,reverse,unpaired,u"],
+        ["paired_identifier", "u", "F, R, 1, 2, R1, R2, forward, reverse"],
+        ["paired_or_unpaired_identifier", "x", "F, R, 1, 2, R1, R2, forward, reverse, unpaired, u"],
     ])("refuses an unknown indicator (%s)", async (pairMapping, indicator, allowed) => {
         const wrapper = await mountWithLinks([["a", indicator]], { pairMapping });
 
-        expect(await create(wrapper)).toBeUndefined();
-        expect(wrapper.find(".errormessagelarge").text()).toBe(
-            `Unknown indicator (${indicator}) of paired status encountered - only values of (${allowed}) are allowed.`,
-        );
+        expect(messages(wrapper)).toEqual([
+            `There is an unknown pair indicator: a / "${indicator}". Use one of ${allowed}.`,
+        ]);
+        expect(createButton(wrapper).props("disabled")).toBe(true);
     });
 
     it("looks for the partner of a forward file in the same inner list", async () => {

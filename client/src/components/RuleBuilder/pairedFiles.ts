@@ -1,7 +1,7 @@
 import type { RowGroup } from "./rowGroups";
 
 type Indicator = "forward" | "reverse" | "unpaired";
-type PairType = "paired" | "paired_or_unpaired";
+export type PairType = "paired" | "paired_or_unpaired";
 
 /** What a cell can say, in upper or lower case, about the place of a file in its pair. */
 const SPELLINGS: [string, Indicator][] = [

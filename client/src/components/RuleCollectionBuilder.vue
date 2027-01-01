@@ -639,8 +639,8 @@ import Vue from "vue";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { describePairProblems } from "./RuleBuilder/identifierProblems";
-import { allowedIndicators, readIndicators } from "./RuleBuilder/pairedFiles";
+import { describeIdentifierProblems } from "./RuleBuilder/identifierProblems";
+import { readIndicators } from "./RuleBuilder/pairedFiles";
 import { groupRows } from "./RuleBuilder/rowGroups";
 
 import GButton from "./BaseComponents/GButton.vue";
@@ -1203,8 +1203,10 @@ export default {
             }
             if (!this.validRules) {
                 messages.push("There is an error with one of your rules.");
-            } else if (this.mappedColumnsExist && this.elementsType != "collection_contents") {
-                // Apply Rules pairs the files on the server, and its table is only a preview.
+            } else if (!this.mappedColumnsExist) {
+                messages.push("You have undefined columns in your rules.");
+            } else if (this.elementsType != "collection_contents") {
+                // Apply Rules builds its collection on the server, and its table is only a preview.
                 messages.push(...this.identifierProblems);
             }
             if (!this.validOnlyOnePath) {
@@ -1273,7 +1275,7 @@ export default {
             return ["paired", "paired_or_unpaired"].includes(innermostType) ? innermostType : undefined;
         },
         identifierProblems() {
-            return this.pairType == "paired_or_unpaired" ? describePairProblems(this.rowGroups) : [];
+            return this.collectionType ? describeIdentifierProblems(this.rowGroups, this.pairType) : [];
         },
     },
     watch: {
@@ -1548,11 +1550,6 @@ export default {
                 rules: this.rules,
                 mapping: this.mapping,
             };
-            if (!this.mappedColumnsExist) {
-                this.errorMessage = "You have undefined columns in your rules.";
-                this.state = "error";
-                return;
-            }
             this.saveSession(JSON.stringify(asJson));
             this.state = "wait";
             const { collectionName: name, collectionType, hideSourceItems } = this;
@@ -1661,18 +1658,6 @@ export default {
                 const identifiers = this.pairType
                     ? readIndicators(files, this.pairType)
                     : files.map(({ identifier }) => identifier);
-                const unknown = files.find((_file, index) => identifiers[index] === undefined);
-                if (unknown) {
-                    this.state = "error";
-                    this.errorMessage = `Unknown indicator (${unknown.identifier}) of paired status encountered - only values of (${allowedIndicators(this.pairType)}) are allowed.`;
-                    return;
-                }
-                if (new Set(identifiers).size < identifiers.length) {
-                    this.state = "error";
-                    this.errorMessage = "Duplicate identifiers detected, collection identifiers must be unique.";
-                    return;
-                }
-
                 const [collectionName, ...listIdentifiers] = hasNameColumn ? path : [this.collectionName, ...path];
                 if (!elementsByName.has(collectionName)) {
                     elementsByName.set(collectionName, []);
