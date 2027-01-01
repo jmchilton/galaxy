@@ -115,8 +115,10 @@ describe("pairs of numbered samples", () => {
     const numbers = Array.from({ length: 24 }, (_, index) => index + 1);
 
     test.each([
+        ["with the filters after the number", numbers.map((number) => `sample_${number}_#`)],
         ["with the filters before the number", numbers.map((number) => `reads_#_sample_${number}`)],
         ["with the filters before a date", ["s_#_2024_01_11", "s_#_2024_01_21", "s_#_2024_01_30"]],
+        ["with the filters in different places", ["reads_#_s_11", "reads_#_s_12", "reads_#_s_13", "s_14_#"]],
     ])("%s", (_, samples) => {
         const fileName = (sample: string, read: string) => `${sample.replace("#", read)}.fq`;
         const expected = samples.map((sample) => ({
@@ -135,6 +137,26 @@ describe("pairs of numbered samples", () => {
             expect(unpaired).toEqual([]);
             expect(pairs).toEqual(expected);
         }
+    });
+
+    test("that lack their other file are not pairs", () => {
+        const files = ["s_12_1.fq", "s_22_1.fq"].map(mockDataset);
+        expect(autoPairWithCommonFilters(files, true).pairs).toEqual([]);
+    });
+});
+
+describe("files with the same names in several folders", () => {
+    test.each([
+        ["are paired in their folder", ["s1/a_1", "s2/a_2", "s2/a_1", "s1/a_2"], ["s1+s1", "s2+s2"]],
+        ["are paired across folders otherwise", ["s1/a_1", "s1/a_2", "fwd/b_1", "rev/b_2"], ["s1+s1", "fwd+rev"]],
+    ])("%s", (_, paths, expected) => {
+        const files = paths.map((path) => {
+            const [folder, name] = path.split("/") as [string, string];
+            return { name, folder };
+        });
+        const { pairs } = autoPairWithCommonFilters(files, true);
+
+        expect(pairs.map(({ forward, reverse }) => `${forward.folder}+${reverse.folder}`)).toEqual(expected);
     });
 });
 

@@ -10,6 +10,13 @@ export const DEFAULT_FILTER: CommonFiltersType = "illumina";
 
 export interface HasName {
     name: string | null;
+    /** Where the file is from, if this is known. Files in the same place are more likely to be a pair. */
+    folder?: string;
+}
+
+/** A filter like _1 is for a whole number, and doesn't match the start of _12. */
+function filterRegExp(filter: string): RegExp {
+    return new RegExp(/\d$/.test(filter) ? `(?:${filter})(?!\\d)` : filter);
 }
 
 export function guessInitialFilterType(elements: HasName[]): CommonFiltersType | null {
@@ -41,6 +48,18 @@ export function guessInitialFilterType(elements: HasName[]): CommonFiltersType |
     }
 }
 
+const FILTER_PLACE = "\0";
+
+/** Marks the place of the filter in a name. Files are a pair if only this part of their names differs. */
+type FilterMarker = (name: string, filter: RegExp) => string;
+
+const markFirstMatch: FilterMarker = (name, filter) => name.replace(filter, FILTER_PLACE);
+
+const markLastMatch: FilterMarker = (name, filter) => {
+    const match = [...name.matchAll(new RegExp(filter, "g"))].pop();
+    return match ? name.slice(0, match.index) + FILTER_PLACE + name.slice(match.index! + match[0].length) : name;
+};
+
 function _defaultName(fwd: HasName, rev: HasName): string {
     return fwd.name + "_and_" + rev.name;
 }
@@ -54,9 +73,14 @@ export function _guessNameForPair(
 ) {
     const fwdName = fwd.name;
     const revName = rev.name;
-    const fwdNameFilter = fwdName?.replace(forwardFilter, "");
-    const revNameFilter = revName?.replace(reverseFilter, "");
-    if (!fwdNameFilter || !revNameFilter || !fwdName || !revName) {
+    if (!fwdName || !revName) {
+        return _defaultName(fwd, rev);
+    }
+    const differsInLastMatch = markLastMatch(fwdName, forwardFilter) === markLastMatch(revName, reverseFilter);
+    const markFilter = differsInLastMatch ? markLastMatch : markFirstMatch;
+    const fwdNameFilter = markFilter(fwdName, forwardFilter).replace(FILTER_PLACE, "");
+    const revNameFilter = markFilter(revName, reverseFilter).replace(FILTER_PLACE, "");
+    if (!fwdNameFilter || !revNameFilter) {
         return _defaultName(fwd, rev);
     }
     let lcs = naiveStartingAndEndingLCS(fwdNameFilter, revNameFilter);
@@ -96,8 +120,8 @@ export function guessNameForPair(
     return _guessNameForPair(
         fwd,
         rev,
-        new RegExp(forwardFilter || ""),
-        new RegExp(reverseFilter || ""),
+        filterRegExp(forwardFilter || ""),
+        filterRegExp(reverseFilter || ""),
         willRemoveExtensions,
     );
 }
@@ -144,7 +168,7 @@ export function createPair<T extends HasName>(fwd: T, rev: T, name: string): { f
 }
 
 export function splitElementsByFilter<T extends HasName>(elements: T[], forwardFilter: string, reverseFilter: string) {
-    const filters = [new RegExp(forwardFilter), new RegExp(reverseFilter)];
+    const filters = [filterRegExp(forwardFilter), filterRegExp(reverseFilter)];
     const split: [T[], T[]] = [[], []];
     elements.forEach((e) => {
         filters.forEach((filter, i) => {
@@ -156,12 +180,12 @@ export function splitElementsByFilter<T extends HasName>(elements: T[], forwardF
     return split;
 }
 
-/** Finds the file to pair with a name. A file that isn't free has a partner already. */
+/** Finds the file to pair with a marked name. A file that isn't free has a partner already. */
 type FindPartner<T> = (name: string, isFree: (file: T) => boolean) => T | undefined;
 
-function findSameName<T>(names: Map<T, string>): FindPartner<T> {
+function findSameName<T>(markedNames: Map<T, string>): FindPartner<T> {
     const filesByName = new Map<string, T[]>();
-    names.forEach((name, file) => {
+    markedNames.forEach((name, file) => {
         const files = filesByName.get(name) ?? [];
         filesByName.set(name, files);
         files.push(file);
@@ -170,11 +194,11 @@ function findSameName<T>(names: Map<T, string>): FindPartner<T> {
 }
 
 /** Finds the most similar name, if 99% of it is the same, counted from both ends. */
-function findSimilarName<T>(names: Map<T, string>): FindPartner<T> {
+function findSimilarName<T>(markedNames: Map<T, string>): FindPartner<T> {
     return (name, isFree) => {
         let partner: T | undefined;
         let bestScore = 0;
-        for (const [file, possible] of names) {
+        for (const [file, possible] of markedNames) {
             if (isFree(file)) {
                 const sameLength = naiveStartingAndEndingLCS(name, possible).length;
                 const score = sameLength / Math.max(name.length, possible.length);
@@ -198,21 +222,24 @@ export function autoDetectPairs<T extends HasName>(
     reverseFilter: string,
     willRemoveExtensions: boolean,
 ): GenericPair<T>[] {
-    const forwardRegExp = new RegExp(forwardFilter);
-    const reverseRegExp = new RegExp(reverseFilter);
+    const forwardRegExp = filterRegExp(forwardFilter);
+    const reverseRegExp = filterRegExp(reverseFilter);
 
     /** Pair the files that are not in `paired` yet, and add them to it. Files can be in both lists. */
-    function findPairs(partnerFinder: (names: Map<T, string>) => FindPartner<T>, paired: Set<T>) {
-        const nameWithoutFilter = ({ name }: T, filter: RegExp) => (name ?? "").replace(filter, "");
+    function findPairs(
+        partnerFinder: (markedNames: Map<T, string>) => FindPartner<T>,
+        markFilter: FilterMarker,
+        { paired = new Set<T>(), inSameFolder = false } = {},
+    ) {
+        const markedName = ({ name, folder }: T, filter: RegExp) =>
+            (inSameFolder && folder ? `${folder}/` : "") + markFilter(name ?? "", filter);
         const unpairedB = listB.filter((file) => !paired.has(file));
-        const findPartner = partnerFinder(
-            new Map(unpairedB.map((file) => [file, nameWithoutFilter(file, reverseRegExp)])),
-        );
+        const findPartner = partnerFinder(new Map(unpairedB.map((file) => [file, markedName(file, reverseRegExp)])));
         const pairs: [T, T][] = [];
         for (const forward of listA) {
             if (!paired.has(forward)) {
                 const isFree = (file: T) => file !== forward && !paired.has(file);
-                const reverse = findPartner(nameWithoutFilter(forward, forwardRegExp), isFree);
+                const reverse = findPartner(markedName(forward, forwardRegExp), isFree);
                 if (reverse) {
                     pairs.push([forward, reverse]);
                     paired.add(forward).add(reverse);
@@ -222,8 +249,27 @@ export function autoDetectPairs<T extends HasName>(
         return pairs;
     }
 
+    /** How many pairs there are, and in how many places of the names the filters match, not counting other numbers. */
+    function countPairs(markFilter: FilterMarker) {
+        const pairs = findPairs(findSameName, markFilter);
+        const places = pairs.map(([{ name }]) => markFilter(name ?? "", forwardRegExp).replace(/\d+/g, "0"));
+        return { pairs: pairs.length, places: new Set(places).size };
+    }
+
+    // s_1_1 and s_2_1 can be two samples, or the two files of one. Prefer what pairs more files, and then what
+    // finds the filters in the same place of all names. If this is the same, they are more often at the end.
+    const byLast = countPairs(markLastMatch);
+    const byFirst = countPairs(markFirstMatch);
+    const isFirstBetter =
+        byFirst.pairs > byLast.pairs || (byFirst.pairs === byLast.pairs && byFirst.places < byLast.places);
+    const markers = isFirstBetter ? [markFirstMatch, markLastMatch] : [markLastMatch, markFirstMatch];
+
     const paired = new Set<T>();
-    const pairs = [...findPairs(findSameName, paired), ...findPairs(findSimilarName, paired)];
+    const pairs = [
+        ...markers.flatMap((markFilter) => findPairs(findSameName, markFilter, { paired, inSameFolder: true })),
+        ...markers.flatMap((markFilter) => findPairs(findSameName, markFilter, { paired })),
+        ...findPairs(findSimilarName, markFirstMatch, { paired }),
+    ];
     return pairs.map(([forward, reverse]) => {
         const name = guessNameForPair(forward, reverse, forwardFilter, reverseFilter, willRemoveExtensions);
         return createPair(forward, reverse, name);
