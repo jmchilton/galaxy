@@ -1185,6 +1185,10 @@ export default {
             }
             return valid;
         },
+        mappedColumnsExist() {
+            const mappedColumns = this.mapping.flatMap(({ columns }) => columns);
+            return !mappedColumns.some((column) => column >= this.colHeaders.length);
+        },
         validIdentifierColumns() {
             let valid = true;
             const identifierColumns = this.identifierColumns();
@@ -1195,13 +1199,7 @@ export default {
             return valid;
         },
         validInput() {
-            return (
-                this.validName &&
-                this.validRules &&
-                this.validOnlyOnePath &&
-                this.validSourceColumn &&
-                this.validIdentifierColumns
-            );
+            return this.validityErrorMessages.length == 0;
         },
         validityErrorMessages() {
             const messages = [];
@@ -1551,8 +1549,7 @@ export default {
                 rules: this.rules,
                 mapping: this.mapping,
             };
-            var arrayOfColumns = this.mapping.flatMap((m) => m.columns);
-            if (arrayOfColumns.some((m) => m >= this.colHeaders.length)) {
+            if (!this.mappedColumnsExist) {
                 this.errorMessage = "You have undefined columns in your rules.";
                 this.state = "error";
                 return;
