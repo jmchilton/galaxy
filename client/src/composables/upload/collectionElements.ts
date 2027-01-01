@@ -13,9 +13,37 @@ interface CollectionUploadItem {
 }
 
 /**
- * Builds collection element identifiers based on collection type.
+ * Names the pairs that consecutive items form in a list of pairs. Each name is different.
  * Uses the shared pairing abstractions from @/components/Collections/pairing for
  * pair name extraction (synchronized with the backend via auto_pairing_spec.yml).
+ *
+ * @param items - The items in the order of the collection, a last one without a partner is skipped
+ * @returns One name for each pair: the first is for items 0 and 1, the second for items 2 and 3
+ */
+export function getPairNames(items: CollectionUploadItem[]): string[] {
+    // Use the shared filter detection to determine forward/reverse naming convention
+    const filterType = guessInitialFilterType(items) ?? DEFAULT_FILTER;
+    const [forwardFilter, reverseFilter] = COMMON_FILTERS[filterType];
+
+    const names: string[] = [];
+    for (let i = 0; i + 1 < items.length; i += 2) {
+        const baseName =
+            guessNameForPair(items[i]!, items[i + 1]!, forwardFilter, reverseFilter, true) ||
+            `pair_${names.length + 1}`;
+        let name = baseName;
+        for (let number = 1; names.includes(name); number++) {
+            name = `${baseName}_${number}`;
+        }
+        names.push(name);
+    }
+    if (items.length % 2 !== 0) {
+        console.warn(`Skipping unpaired file at index ${items.length - 1}: ${items.at(-1)?.name}`);
+    }
+    return names;
+}
+
+/**
+ * Builds collection element identifiers based on collection type.
  *
  * @param items - Upload items with dataset IDs
  * @param datasetIds - Array of created dataset IDs (in upload order)
@@ -36,57 +64,13 @@ export function buildCollectionElements(
         }));
     }
     // List of pairs: group consecutive files into pairs
-    const pairs: CollectionElementIdentifiers = [];
-    const usedNames = new Set<string>();
-
-    // Use the shared filter detection to determine forward/reverse naming convention
-    const filterType = guessInitialFilterType(items) ?? DEFAULT_FILTER;
-    const [forwardFilter, reverseFilter] = COMMON_FILTERS[filterType];
-
-    for (let i = 0; i < items.length; i += 2) {
-        if (i + 1 >= items.length) {
-            // Odd number of files - skip last one or handle as error
-            console.warn(`Skipping unpaired file at index ${i}: ${items[i]?.name}`);
-            break;
-        }
-
-        const item1 = items[i];
-        const item2 = items[i + 1];
-
-        if (!item1 || !item2) {
-            continue;
-        }
-
-        const basePairName =
-            guessNameForPair(item1, item2, forwardFilter, reverseFilter, true) || `pair_${Math.floor(i / 2) + 1}`;
-        let pairName = basePairName;
-
-        // Ensure unique pair names by adding suffix if needed
-        let counter = 1;
-        while (usedNames.has(pairName)) {
-            pairName = `${basePairName}_${counter}`;
-            counter++;
-        }
-        usedNames.add(pairName);
-
-        pairs.push({
-            collection_type: "paired",
-            src: "new_collection" as const,
-            name: pairName,
-            element_identifiers: [
-                {
-                    name: "forward",
-                    src: "hda" as const,
-                    id: datasetIds[i],
-                },
-                {
-                    name: "reverse",
-                    src: "hda" as const,
-                    id: datasetIds[i + 1],
-                },
-            ],
-        });
-    }
-
-    return pairs;
+    return getPairNames(items).map((name, index) => ({
+        collection_type: "paired",
+        src: "new_collection" as const,
+        name,
+        element_identifiers: [
+            { name: "forward", src: "hda" as const, id: datasetIds[2 * index] },
+            { name: "reverse", src: "hda" as const, id: datasetIds[2 * index + 1] },
+        ],
+    }));
 }
