@@ -29,3 +29,54 @@ class TestPanels(SeleniumTestCase):
         history_panel.wait_for_visible()
         panels.history_panel_expand.wait_for_absent_or_hidden()
         assert self.history_panel_name() == history_name
+
+    @selenium_test
+    def test_resize_left_panel_with_keyboard(self):
+        self.home_and_wait_for_user()
+        handle = self.components._.left_panel_drag
+        initial_width = self._left_panel_width()
+
+        self.press(Key.ARROW_RIGHT, element=handle.wait_for_visible())
+        wider = self._wait_for_left_panel_width_to_change(initial_width)
+        step = wider - initial_width
+        assert step > 0
+        self.press(Key.ARROW_RIGHT, element=handle.wait_for_visible())
+        widest = self._wait_for_left_panel_width_to_change(wider)
+        # every key press moves the edge by the same step
+        assert self._same_width(widest - wider, step)
+        self.screenshot("left_panel_widened_with_keyboard")
+        self.press(Key.ARROW_LEFT, element=handle.wait_for_visible())
+        self._wait_for_left_panel_width(wider)
+
+        # the width is the user's, so a reload keeps it
+        self.home_and_wait_for_user()
+        self._wait_for_left_panel_width(wider)
+
+    def _left_panel_width(self) -> float:
+        """The rendered width in pixels of the left panel, the Activity Bar's side panel."""
+        width = self.components._.left_panel.wait_for_visible().value_of_css_property("width")
+        return float(width.removesuffix("px"))
+
+    @staticmethod
+    def _same_width(width: float, other: float) -> bool:
+        """Whether two rendered widths are equal; a browser may report one a fraction of a pixel off."""
+        return abs(width - other) < 0.5
+
+    def _wait_for_left_panel_width(self, expected: float) -> None:
+        self._wait_on(
+            lambda: self._same_width(self._left_panel_width(), expected),
+            f"the left panel to be {expected}px wide",
+            wait_type=self.wait_types.UX_TRANSITION,
+        )
+
+    def _wait_for_left_panel_width_to_change(self, previous: float) -> float:
+        def changed_width() -> float | None:
+            width = self._left_panel_width()
+            return None if self._same_width(width, previous) else width
+
+        width: float = self._wait_on(
+            changed_width,
+            f"the left panel's width to change from {previous}px",
+            wait_type=self.wait_types.UX_TRANSITION,
+        )
+        return width
