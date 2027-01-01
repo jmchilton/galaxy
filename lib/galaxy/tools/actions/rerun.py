@@ -112,8 +112,13 @@ def _take_over_places_in_history(old_job: Job, current_job: Job, replacements: R
         (jtodc.name, jtodc.dataset_collection_instance.history_id)
         for jtodc in old_job.output_dataset_collection_instances
     }
+    # The collection of a mapped over job lacks a dataset that only the rerun makes, so that one stays visible.
+    additional_datasets = {jtod.name for jtod in current_job.output_datasets} - {
+        jtod.name for jtod in old_job.output_datasets
+    }
     for output_association in current_job.output_datasets + current_job.output_dataset_collection_instances:
-        if (output_association.name, output_association.item.history_id) in old_collections:
+        name = output_association.name
+        if name not in additional_datasets and (name, output_association.item.history_id) in old_collections:
             output_association.item.visible = False
     if current_job.history_id == old_job.history_id:
         for old_output, new_output in replacements.items():

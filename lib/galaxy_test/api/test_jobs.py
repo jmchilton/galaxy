@@ -572,27 +572,28 @@ steps:
             assert element_dataset_ids == {output["id"] for output in rerun["outputs"]}
 
     @skip_without_tool("output_filter_with_input")
-    def test_rerun_of_mapped_over_job_shows_additional_output(self):
+    @pytest.mark.parametrize("produced_before", [[False], [True, False]])
+    def test_rerun_of_mapped_over_job_shows_additional_output(self, produced_before: list[bool]):
         with self.dataset_populator.test_history() as history_id:
             fetch_response = self.dataset_collection_populator.create_list_in_history(
                 history_id, contents=[("a", "a"), ("b", "b")], wait=True
             ).json()
             hdca = self.dataset_collection_populator.wait_for_fetched_collection(fetch_response)
-            inputs: dict[str, Any] = {
-                "input_1": {"batch": True, "values": [{"src": "hdca", "id": hdca["id"]}]},
-                "produce_out_1": False,
-            }
-            run = self.dataset_populator.run_tool("output_filter_with_input", inputs, history_id)
-            self.dataset_populator.wait_for_history(history_id, assert_ok=True)
-            visible = self._visible_contents(history_id)
-            job_id = run["jobs"][0]["id"]
-            inputs = self.dataset_populator.build_for_rerun(job_id)["state_inputs"]
-            inputs.update({"produce_out_1": True, "rerun_remap_job_id": job_id})
-            rerun = self.dataset_populator.run_tool("output_filter_with_input", inputs, history_id)
-            self.dataset_populator.wait_for_history(history_id, assert_ok=True)
+            inputs: dict[str, Any] = {"input_1": {"batch": True, "values": [{"src": "hdca", "id": hdca["id"]}]}}
+            visible = None
+            # Each run after the first one replaces a job of the one before.
+            for produce_out_1 in [*produced_before, True]:
+                inputs["produce_out_1"] = produce_out_1
+                run = self.dataset_populator.run_tool("output_filter_with_input", inputs, history_id)
+                self.dataset_populator.wait_for_history(history_id, assert_ok=True)
+                visible = visible or self._visible_contents(history_id)
+                job_id = run["jobs"][0]["id"]
+                inputs = self.dataset_populator.build_for_rerun(job_id)["state_inputs"]
+                inputs["rerun_remap_job_id"] = job_id
             # The other output is in the collection of the first run.
-            outputs = {output["output_name"]: output["id"] for output in rerun["outputs"]}
+            outputs = {output["output_name"]: output["id"] for output in run["outputs"]}
             assert outputs.keys() == {"out_1", "out_3"}
+            assert visible
             assert set(self._visible_contents(history_id)) == {*visible, ("dataset", outputs["out_1"])}
 
     @skip_without_tool("detect_errors_aggressive")
