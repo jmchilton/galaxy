@@ -1190,6 +1190,13 @@ class NavigatesGalaxy(HasDriver):
             filter_input.clear()
             filter_input.send_keys(f"{count}")
 
+    def rule_builder_filter_empty(self, column_label, screenshot_name=None):
+        rule_builder = self.components.rule_builder
+        rule_builder.menu_button_filter.wait_for_and_click()
+        with self.rule_builder_rule_editor("add-filter-empty"):
+            self.select2_set_value(rule_builder.rule_editor_column_selector(rule_type="add-filter-empty"), column_label)
+            self.screenshot_if(screenshot_name)
+
     def rule_builder_sort(self, column_label, screenshot_name=None):
         rule_builder = self.components.rule_builder
         rule_builder.menu_button_rules.wait_for_and_click()

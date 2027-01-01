@@ -508,6 +508,42 @@ PRJDA60709  SAMD00016382    DRX000480   ftp.sra.ebi.ac.uk/vol1/fastq/DRR000/DRR0
         self.history_panel_wait_for_hid_state(hid, state="deferred", allowed_force_refreshes=1)
         self.screenshot("rules_deferred_list_7_download_complete")
 
+    @selenium_test
+    def test_rules_rows_without_identifier(self):
+        self.home()
+        self.upload_rule_start()
+        self.upload_rule_set_data_type("Collections")
+        self.components.upload.rule_source_content.wait_for_and_send_keys(
+            """https://example.org/s1.txt s1
+https://example.org/s2.txt
+https://example.org/s3.txt s3"""
+        )
+        self._wait_for_upload_modal()
+        self.upload_rule_build()
+        rule_builder = self.components.rule_builder
+        rule_builder._.wait_for_visible()
+        self.rule_builder_set_mapping("url-deferred", "A")
+        self.rule_builder_set_mapping("list-identifiers", "B")
+        self.rule_builder_set_collection_name("samples")
+        assert (
+            "Column B has no identifier in row 2 (https://example.org/s2.txt)."
+            in rule_builder.validation_messages.wait_for_text()
+        )
+        rule_builder.main_button_ok_disabled.wait_for_visible()
+        self.screenshot("rules_rows_without_identifier_1_message")
+
+        self.rule_builder_filter_empty("B", screenshot_name="rules_rows_without_identifier_2_filter_edit")
+        rule_builder.validation_messages.wait_for_absent_or_hidden()
+        rule_builder.main_button_ok_disabled.wait_for_absent()
+        # The button's color fades in, there is nothing in the DOM to wait for.
+        self.sleep_for(self.wait_types.UX_RENDER)
+        self.screenshot("rules_rows_without_identifier_3_filtered")
+        rule_builder.main_button_ok.wait_for_and_click()
+        self.history_panel_wait_for_hid_state(1, state="deferred", allowed_force_refreshes=1)
+        collection = self.dataset_populator.get_history_collection_details(self.current_history_id(), hid=1)
+        assert [element["element_identifier"] for element in collection["elements"]] == ["s1", "s3"]
+        self.screenshot("rules_rows_without_identifier_4_imported")
+
     def _read_rules_test_data_file(self, name):
         with open(self.test_data_resolver.get_filename(os.path.join("rules", name))) as f:
             return f.read()
