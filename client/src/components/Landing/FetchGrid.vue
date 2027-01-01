@@ -8,7 +8,7 @@ import type { CardAction } from "@/components/Common/GCard.types";
 import { useAgGrid } from "@/composables/useAgGrid";
 
 import { type DerivedColumn, type FetchTable, fetchTargetToTable, type RowsType, tableToRequest } from "./fetchModels";
-import { enforceColumnUniqueness, useGridHelpers } from "./gridHelpers";
+import { enforceColumnUniqueness, makeUrlColumn, useGridHelpers } from "./gridHelpers";
 
 import GAlert from "@/components/BaseComponents/GAlert.vue";
 import GCard from "@/components/Common/GCard.vue";
@@ -75,7 +75,9 @@ function derivedColumnToAgColumnDefinition(column: DerivedColumn): ColDef {
         filter: false,
         resizable: true,
     };
-    if (column.type === "file_type") {
+    if (column.type === "url") {
+        makeUrlColumn(colDef);
+    } else if (column.type === "file_type") {
         makeExtensionColumn(colDef);
     } else if (column.type === "dbkey") {
         makeDbkeyColumn(colDef);
