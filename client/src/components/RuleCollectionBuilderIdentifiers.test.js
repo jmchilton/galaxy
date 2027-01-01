@@ -96,6 +96,55 @@ describe("RuleCollectionBuilder validation", () => {
         expect(wrapper.emitted("validInput")).toEqual([[false]]);
     });
 
+    it("names the rows without a collection name or a link", async () => {
+        const wrapper = await mountBuilder({
+            initialElements: [
+                [link("s1"), "s1", "treated"],
+                [link("s2"), "s2", ""],
+                ["", "s3", "control"],
+            ],
+            initialMapping: [...LIST_MAPPING, { type: "collection_name", columns: [2] }],
+        });
+
+        expect(messages(wrapper)).toEqual([
+            expect.stringContaining(`Column C has no collection name in row 2 (${link("s2")}).`),
+            expect.stringContaining("Column A has no link in row 3 (s3)."),
+        ]);
+    });
+
+    it("names the rows without an FTP path when importing separate datasets", async () => {
+        const wrapper = await mountBuilder({
+            importType: "datasets",
+            initialElements: [
+                ["one.txt", "one"],
+                [" ", "two"],
+            ],
+            initialMapping: [
+                { type: "ftp_path", columns: [0] },
+                { type: "name", columns: [1] },
+            ],
+        });
+
+        expect(messages(wrapper)).toEqual([expect.stringContaining("Column A has no path in row 2 (two).")]);
+    });
+
+    it.each(["paired_identifier", "paired_or_unpaired_identifier"])(
+        "warns that filtering out half of a pair leaves an incomplete pair (%s)",
+        async (pairMapping) => {
+            const wrapper = await mountBuilder({
+                initialElements: [
+                    [link("s1"), "s1", "1"],
+                    ["", "s1", "2"],
+                ],
+                initialMapping: [...LIST_MAPPING, { type: pairMapping, columns: [2] }],
+            });
+
+            expect(messages(wrapper)).toEqual([
+                expect.stringMatching(/^Column A has no link in row 2 \(s1, 2\)\..* incomplete pairs\.$/),
+            ]);
+        },
+    );
+
     it("filters out identifiers that are only spaces", async () => {
         const wrapper = await mountBuilder({
             initialElements: [

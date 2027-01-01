@@ -1166,7 +1166,17 @@ export default {
             return !mappedColumns.some((column) => column >= this.colHeaders.length);
         },
         requiredColumns() {
-            return this.identifierColumns().map((column) => ({ column, content: "identifier" }));
+            const columns = this.identifierColumns().map((column) => ({ column, content: "identifier" }));
+            const { collection_name } = this.mappingAsDict;
+            if (collection_name && columns.length > 0) {
+                columns.push({ column: collection_name.columns[0], content: "collection name" });
+            }
+            if (!this.exisistingDatasets) {
+                for (const mapping of this.linkMappings) {
+                    columns.push({ column: mapping.columns[0], content: mapping.type == "ftp_path" ? "path" : "link" });
+                }
+            }
+            return columns;
         },
         emptyCellMessages() {
             return describeEmptyCells(this.hotData.data, this.requiredColumns, {
@@ -1618,8 +1628,12 @@ export default {
         },
         describeRow(rowIndex) {
             const { data, sources } = this.hotData;
+            const row = data[rowIndex];
             const [linkMapping] = this.linkMappings;
-            return linkMapping ? data[rowIndex][linkMapping.columns[0]] : sources[rowIndex]?.name;
+            const link = linkMapping && row[linkMapping.columns[0]];
+            const nameColumns = [...this.identifierColumns(), ...(this.mappingAsDict.name?.columns ?? [])];
+            const names = nameColumns.map((column) => row[column]).filter(Boolean);
+            return link || sources[rowIndex]?.name || names.join(", ");
         },
         buildRequestElements(createDatasetDescription, createSubcollectionDescription, subElementProp) {
             const data = this.hotData.data;
