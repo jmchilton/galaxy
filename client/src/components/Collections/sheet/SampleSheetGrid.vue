@@ -30,6 +30,7 @@ import {
     downloadWorkbookForCollection,
     initialValue,
 } from "@/components/Collections/sheet/workbooks";
+import { HASH_FUNCTIONS, isChecksumColumnType } from "@/components/Collections/wizard/checksumColumns";
 import type { InitialElements, ParsedFetchWorkbookColumn } from "@/components/Collections/wizard/types";
 import { Toast } from "@/composables/toast";
 import { useUploadConfigurations } from "@/composables/uploadConfigurations";
@@ -411,7 +412,11 @@ function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeInd
             const extraValue = row[extraColumn.type] as string | undefined;
             const extraColumnType = extraColumn.type;
             const extraColumnTypeIndex = extraColumn.type_index ?? 0;
-            if (extraColumnType == "dbkey") {
+            if (isChecksumColumnType(extraColumnType)) {
+                if (extraValue && typeIndex === extraColumnTypeIndex) {
+                    urlElement[HASH_FUNCTIONS[extraColumnType]] = extraValue;
+                }
+            } else if (extraColumnType == "dbkey") {
                 urlElement.dbkey = extraValue || dbKey.value || "?";
             } else if (extraColumnType == "file_type") {
                 urlElement.ext = extraValue || extension.value || "auto";
@@ -421,14 +426,6 @@ function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeInd
                 urlElement.tags = extraValue.split(",").map((tag) => tag.trim());
             } else if (extraColumnType == "info") {
                 urlElement.info = extraValue;
-            } else if (extraColumnType == "hash_md5" && typeIndex === extraColumnTypeIndex && extraValue) {
-                urlElement.MD5 = extraValue;
-            } else if (extraColumnType == "hash_sha1" && typeIndex === extraColumnTypeIndex && extraValue) {
-                urlElement["SHA-1"] = extraValue;
-            } else if (extraColumnType == "hash_sha256" && typeIndex === extraColumnTypeIndex && extraValue) {
-                urlElement["SHA-256"] = extraValue;
-            } else if (extraColumnType == "hash_sha512" && typeIndex === extraColumnTypeIndex && extraValue) {
-                urlElement["SHA-512"] = extraValue;
             }
         }
     }
