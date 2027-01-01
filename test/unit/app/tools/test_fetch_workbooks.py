@@ -187,6 +187,15 @@ def test_parsed_paired_with_hashes():
     )
 
 
+def test_one_checksum_column_is_enough_without_pairs_to_check():
+    parsed = _parse_csv(
+        "List Identifier,URI 1,URI 2 (Optional),MD5",
+        "s1,https://a.org/1.fq,,abc",
+        "s2,https://a.org/2_1.fq,https://a.org/2_2.fq, ",
+    )
+    assert parsed.rows[0]["hash_md5"] == "abc"
+
+
 def test_parsed_list_with_auto_identifiers():
     content = unittest_file_to_base64("fetch_workbook_list_without_ids_example.xlsx")
     parse_request = ParseFetchWorkbook(
@@ -328,6 +337,11 @@ def test_validate_parsed_column_headers():
     with pytest.raises(RequestParameterInvalidException) as exception_info:
         _validate_parsed_column_headers(headers)
     assert EXCEPTION_NO_URIS_FOUND in str(exception_info.value)
+
+
+def _parse_csv(*lines: str) -> ParsedFetchWorkbook:
+    content = base64.b64encode("\n".join(lines).encode()).decode()
+    return parse(ParseFetchWorkbook(content=content))
 
 
 def unittest_file_to_base64(filename: str) -> str:
