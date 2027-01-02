@@ -20,10 +20,9 @@ function copyHeader() {
 <template>
     <div class="paste-sample-sheet-header-help">
         <p class="mb-1">
-            Paste one URI per line, or a table copied from a spreadsheet. A table needs these columns in this order,
-            with or without the header row:
+            Paste one URI per line, or a table copied from a spreadsheet. A table can have a header row. Without one,
+            its columns must be separated by tabs. The columns must be in this order:
             <code data-description="sample sheet paste header">{{ header.join(" | ") }}</code>
-            Without the header row, separate the columns with tabs.
         </p>
         <GButton size="small" data-description="copy sample sheet paste header" @click="copyHeader">
             <FontAwesomeIcon :icon="faCopy" fixed-width />
