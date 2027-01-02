@@ -421,3 +421,66 @@ export function autoPairWithCommonFilters<T extends HasName>(elements: T[], will
         return { filterType, forwardFilter: undefined, reverseFilter: undefined, pairs: [], unpaired: elements };
     }
 }
+
+const WORD_END = "(?![A-Za-z0-9])";
+
+/** One of the marks of `COMMON_FILTERS` at the end of a word, so not the `_R` of `_Rep1` or the `_1` of `_12`. */
+const READ_MARK = new RegExp(
+    `(${Object.values(COMMON_FILTERS)
+        .flat()
+        .map((mark) => mark.replaceAll(".", "\\."))
+        .join("|")})${WORD_END}`,
+);
+
+/** Trim Galore adds this to the mark that a name has already, as in `a_R1_val_1`. */
+const TRIMMED_MARK = new RegExp(`_val_[12]${WORD_END}`);
+
+/** Other ways to name the reads, which explain why the text of two names differs. */
+const OTHER_READ_LABEL = new RegExp(`(^|[^A-Za-z0-9])(fwd|rev|forward|reverse|r[12]|read[12])${WORD_END}`, "i");
+
+const REVERSE_MARKS = new Map<string, string>(Object.values(COMMON_FILTERS));
+
+/** Splits a name into text and marks that take turns: `a_R1.fastq` becomes `a`, `_R1` and `.fastq`. */
+function splitAtMarks(name: string | null): string[] {
+    return (name ?? "").replace(TRIMMED_MARK, "").split(READ_MARK);
+}
+
+/** Whether a split name has a mark, and no other label in its text that could be the read instead. */
+function hasKnownRead(parts: string[]): boolean {
+    return parts.length > 1 && !parts.some((part, index) => index % 2 === 0 && OTHER_READ_LABEL.test(part));
+}
+
+/** Whether two split names only differ in one mark, which is the first of its kind in `forward` and the second in `reverse`. */
+function differInRead(forward: string[], reverse: string[]): boolean {
+    const differing = forward.flatMap((part, index) => (part === reverse[index] ? [] : [index]));
+    const [index] = differing;
+    if (forward.length !== reverse.length || index === undefined || differing.length > 1) {
+        return false;
+    }
+    const mark = forward[index]!;
+    // A number before another mark is a replicate: `a_1_R1` and `a_2_R1` are both forward reads
+    const isReplicate = COMMON_FILTERS.illumina.includes(mark) && index !== forward.length - 2;
+    return !isReplicate && REVERSE_MARKS.get(mark) === reverse[index];
+}
+
+export type PairProblem = "swapped" | "mismatched";
+
+/**
+ * Checks whether the names of two files speak against making them a pair.
+ *
+ * @returns Nothing if the names fit, or if they don't say which reads the files contain. That is the case without a
+ * mark in both names, with another label for the reads, or if the names still differ after the last mark, as in
+ * `patient_1_tumor` and `patient_1_normal`
+ */
+export function findPairProblem(forward: HasName, reverse: HasName): PairProblem | undefined {
+    const forwardParts = splitAtMarks(forward.name);
+    const reverseParts = splitAtMarks(reverse.name);
+    if (differInRead(forwardParts, reverseParts)) {
+        return undefined;
+    }
+    if (differInRead(reverseParts, forwardParts)) {
+        return "swapped";
+    }
+    const haveKnownReads = hasKnownRead(forwardParts) && hasKnownRead(reverseParts);
+    return haveKnownReads && forwardParts.at(-1) === reverseParts.at(-1) ? "mismatched" : undefined;
+}

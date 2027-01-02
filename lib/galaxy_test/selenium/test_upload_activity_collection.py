@@ -150,3 +150,43 @@ class TestUploadActivityCollection(SeleniumTestCase, UsesUploadActivity, UsesHis
         collection = self.dataset_populator.get_history_collection_details(history_id, hid=1)
         contents = self.dataset_populator.get_collection_element_contents(history_id, collection["id"])
         assert contents == {"quant.sf": "first\n", "treated.sf": "second\n", "quant_1.sf": "third\n"}
+
+    @selenium_test
+    def test_upload_activity_warns_about_pairs_that_do_not_match(self):
+        """Files in the wrong order get a warning, sorting them fixes the pairs, and their names are kept."""
+        doubtful_pairs = self.components.upload_activity.doubtful_pairs
+        uploader = self.upload_context("local-file")
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ["S1_R1.txt", "S2_R1.txt", "S1_R2.txt", "S2_R2.txt"]:
+                path = Path(directory) / name
+                path.write_text(f"{name}\n")
+                uploader.stage_local_file(str(path))
+            self._enable_collection_creation("Sorted Pairs", collection_type="list:paired")
+            assert "2 of 2 may be wrong" in doubtful_pairs.wait_for_text()
+            self.screenshot("upload_list_paired_doubtful")
+
+            uploader.sort_by("name")
+            doubtful_pairs.wait_for_absent_or_hidden()
+            self.screenshot("upload_list_paired_sorted")
+
+            self._click_start_upload()
+            self.history_panel_wait_for_hid_ok(1)
+
+        history_id = self.current_history_id()
+        collection = self.dataset_populator.get_history_collection_details(history_id, hid=1)
+        file_names = {}
+        for pair in collection["elements"]:
+            for element in pair["object"]["elements"]:
+                dataset_id = element["object"]["id"]
+                dataset = self.dataset_populator.get_history_dataset_details(history_id, dataset_id=dataset_id)
+                file_name = dataset["created_from_basename"]
+                # Each file contains its own name
+                content = self.dataset_populator.get_history_dataset_content(history_id, dataset_id=dataset_id)
+                assert content == f"{file_name}\n"
+                file_names[pair["element_identifier"], element["element_identifier"]] = file_name
+        assert file_names == {
+            ("S1", "forward"): "S1_R1.txt",
+            ("S1", "reverse"): "S1_R2.txt",
+            ("S2", "forward"): "S2_R1.txt",
+            ("S2", "reverse"): "S2_R2.txt",
+        }

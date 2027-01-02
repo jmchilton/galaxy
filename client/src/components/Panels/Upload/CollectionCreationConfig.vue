@@ -4,13 +4,16 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { BFormCheckbox, BFormInput, BFormSelect } from "bootstrap-vue";
 import { computed, ref, watch } from "vue";
 
+import { findPairProblem, type PairProblem } from "@/components/Collections/pairing";
 import { getPairNames } from "@/composables/upload/collectionElements";
 import type {
     CollectionCreationState,
     CollectionTypeOption,
     SupportedCollectionType,
 } from "@/composables/upload/collectionTypes";
-import { getListNames, type NamedUpload } from "@/utils/upload";
+import { getListNames, getUploadName, type NamedUpload } from "@/utils/upload";
+
+import GAlert from "@/components/BaseComponents/GAlert.vue";
 
 interface CollectionCreationConfigProps {
     /** The items that will be uploaded, for validation and the previews */
@@ -31,6 +34,11 @@ const collectionTypeOptions: CollectionTypeOption[] = [
     { value: "list", text: "List" },
     { value: "list:paired", text: "List of Pairs" },
 ];
+
+const PAIR_PROBLEMS: Record<PairProblem, string> = {
+    swapped: "Forward and reverse may be swapped",
+    mismatched: "These files may not belong together",
+};
 
 const collectionValidation = computed(() => {
     if (!isCreateCollectionActive.value) {
@@ -66,13 +74,15 @@ const filePairs = computed(() => {
     }
     // getPairNames would log a warning for a file without a partner on every edit
     const filesWithPartner = props.files.slice(0, props.files.length - (props.files.length % 2));
-    return getPairNames(filesWithPartner).map((name, index) => ({
-        index,
-        name,
-        forward: filesWithPartner[2 * index]!,
-        reverse: filesWithPartner[2 * index + 1]!,
-    }));
+    return getPairNames(filesWithPartner).map((name, index) => {
+        const forward = filesWithPartner[2 * index]!;
+        const reverse = filesWithPartner[2 * index + 1]!;
+        const problem = findPairProblem({ name: getUploadName(forward) }, { name: getUploadName(reverse) });
+        return { index, name, forward, reverse, problem: problem && PAIR_PROBLEMS[problem] };
+    });
 });
+
+const doubtfulPairCount = computed(() => filePairs.value.filter(({ problem }) => problem).length);
 
 // Preview of the names that change in a list
 const numberedFiles = computed(() => {
@@ -177,6 +187,17 @@ defineExpose({ reset });
                     <strong>Pairing Preview:</strong>
                     Files will be paired consecutively
                 </div>
+                <GAlert
+                    v-if="doubtfulPairCount > 0"
+                    show
+                    variant="warning"
+                    role="status"
+                    class="small mb-1 py-1"
+                    data-test-id="doubtful-pairs">
+                    <strong>Check your pairs: {{ doubtfulPairCount }} of {{ filePairs.length }} may be wrong.</strong>
+                    Sort the files by Name from A to Z, or look for a missing file. If the pairs are right, you can
+                    start the upload as it is.
+                </GAlert>
                 <div class="preview-list">
                     <div
                         v-for="pair in filePairs"
@@ -191,6 +212,10 @@ defineExpose({ reset });
                             {{ pair.reverse.name }}
                             <FontAwesomeIcon :icon="faArrowRight" class="mx-1" />
                             <strong>{{ pair.name }}</strong>
+                            <span v-if="pair.problem" class="d-block" data-test-id="pair-problem">
+                                <FontAwesomeIcon :icon="faExclamationTriangle" class="text-warning mr-1" />
+                                {{ pair.problem }}
+                            </span>
                         </span>
                     </div>
                     <div v-if="files.length % 2 !== 0" class="text-warning small mt-1">
