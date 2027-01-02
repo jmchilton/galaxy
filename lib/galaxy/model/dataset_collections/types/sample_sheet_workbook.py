@@ -238,11 +238,8 @@ def _match_rows_to_column_types(workbook: ReadOnlyWorkbook, rows: ParsedRows, pa
     file. The cells of ``int``, ``float`` and ``boolean`` columns are read by
     ``_typed_column_value``.
 
-    An empty cell of an Excel file stays ``None``. From a text file it is ``None``
-    in an optional column, or ``""`` if the column accepts that as a value. In a
-    required column it stays as it is, for validation to check, or is false in a
-    ``boolean`` column. A cell that holds only whitespace is empty too, and so is
-    the cell of an optional column that is missing as a row of a text file ends early.
+    A row of a text file can end before its last columns. The cells of optional
+    columns that it lacks are read as empty cells.
 
     Boolean text that is neither true nor false stays text in an Excel file, for
     validation to report, and is false in a text file.
@@ -262,14 +259,18 @@ def _column_value(
     column_definition: SampleSheetColumnDefinitionModel | None,
     boolean_from_text: Callable[[str, bool], bool | None],
 ) -> SampleSheetColumnValueT:
-    """Return the value of a cell. URI, element identifier and extra metadata columns have no definition."""
-    if value is None:  # An empty cell of an Excel file, which is never empty text.
+    """Return the value of a cell. URI, element identifier and extra metadata columns have no definition.
+
+    A blank cell of an Excel file is ``None``. Any other empty cell of an optional
+    column, also one that holds only whitespace, is ``""`` if the column accepts
+    that as a value and ``None`` otherwise. An empty cell of a required column is
+    read like any other, for validation to check.
+    """
+    if value is None:
         return None
-    if column_definition is None:
-        return cell_value_to_text(value)
-    if column_definition.optional and is_empty_cell_value(value):
+    if column_definition and column_definition.optional and is_empty_cell_value(value):
         return "" if accepts_empty_text(column_definition) else None
-    if _is_text_column(column_definition):
+    if column_definition is None or _is_text_column(column_definition):
         return cell_value_to_text(value)
     return _typed_column_value(value, column_definition, boolean_from_text)
 
