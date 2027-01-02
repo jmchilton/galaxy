@@ -419,6 +419,18 @@ class TestWorkbookParsing:
         assert result.rows[0]["dbkey"] == "custom"
         assert result.extra_columns == []
 
+    def test_parse_ignores_extra_columns_of_existing_datasets(self):
+        tsv = "Galaxy Dataset Identifier\tcondition\tGenome\nsample1\tcontrol\thg38"
+        parse_payload = ParseWorkbook(
+            collection_type="sample_sheet",
+            prefix_columns_type="ModelObjects",
+            column_definitions=[{"name": "condition", "type": "string", "optional": False}],
+            content=base64.b64encode(tsv.encode("utf-8")).decode("utf-8"),
+        )
+        result = parse_workbook(parse_payload)
+        assert result.extra_columns == []
+        assert {"column_index": 2, "ignored_column_title": "Genome"} in result.model_dump()["parse_log"]
+
     def test_parse_from_collection(self):
         content_base64 = _unittest_file_to_base64("filled_in_workbook_from_collection.xlsx")
         collection = _make_collection("list", ["sample1"])

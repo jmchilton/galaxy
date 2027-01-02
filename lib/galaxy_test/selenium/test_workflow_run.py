@@ -558,6 +558,8 @@ steps: {}
             workbook.flush()
             self.set_file_input(sample_sheet.workbook_file_input.wait_for_present(), workbook.name)
             sample_sheet.grid_cell(row_index=1, column_name="condition").wait_for_visible()
+        message = sample_sheet.ignored_columns_message.wait_for_text()
+        assert "Download URL, List Identifier, Genotype, Genome size." in message
         self.screenshot("workflow_run_sample_sheet_extra_columns")
         sample_sheet.wizard_next_button.wait_for_and_click()
         sample_sheet.collection_created_message.wait_for_visible(wait_type=self.wait_types.JOB_COMPLETION)

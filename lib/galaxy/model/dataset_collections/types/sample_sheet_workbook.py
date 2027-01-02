@@ -24,6 +24,7 @@ from galaxy.exceptions import RequestParameterInvalidException
 from galaxy.model.dataset_collections.rule_target_columns import (
     column_titles_to_headers,
     HeaderColumn,
+    IgnoredColumn,
     InferredColumnMapping,
     ParsedColumn,
 )
@@ -123,7 +124,7 @@ SampleSheetCollectionType = Literal[
 ParsedRow = dict[str, SampleSheetColumnValueT]
 ParsedRows = list[ParsedRow]
 
-AnyLogMessage = InferredColumnMapping | ContentTypeMessage | CsvDialectInferenceMessage
+AnyLogMessage = InferredColumnMapping | IgnoredColumn | ContentTypeMessage | CsvDialectInferenceMessage
 
 SampleSheetParseLog = list[AnyLogMessage]
 
@@ -207,6 +208,7 @@ EXTRA_COLUMN_INSTRUCTIONS = [
     "Extra metadata for the uploaded datasets can be specified by just adding columns with special headers to the sheet.",
     "These columns must be added *AFTER* the columns defined in the sample sheet.",
     "The list of column metadata type appears in this sheet and example column names are provided.",
+    "Columns with other names are ignored.",
 ]
 
 
@@ -214,8 +216,9 @@ def parse_workbook(payload: ParseWorkbook) -> ParsedWorkbook:
     workbook: ReadOnlyWorkbook = load_workbook_from_base64(payload.content)
     parse_log: SampleSheetParseLog = []
     parse_log.extend(parse_format_messages(workbook))
-    extra_columns, inferred_columns_log = _read_extra_column_headers(workbook, payload)
+    extra_columns, inferred_columns_log, ignored_columns = _read_extra_column_headers(workbook, payload)
     parse_log.extend(inferred_columns_log)
+    parse_log.extend(ignored_columns)
     rows = _load_row_data(workbook, payload, inferred_columns_log)
     _match_rows_to_column_types(workbook, rows, payload)
     return ParsedWorkbook(
@@ -334,16 +337,21 @@ def _boolean_from_excel_text(text: str, optional: bool) -> bool | None:
 
 
 def _read_extra_column_headers(
-    workbook: ReadOnlyWorkbook, payload: AnyParseWorkbook
-) -> tuple[list[HeaderColumn], list[InferredColumnMapping]]:
+    workbook: ReadOnlyWorkbook, payload: ParseWorkbook
+) -> tuple[list[HeaderColumn], list[InferredColumnMapping], list[IgnoredColumn]]:
     required_prefix_columns = prefix_columns(payload)
     required_column_names = [c.name for c in required_prefix_columns] + [c.name for c in payload.column_definitions]
     num_required_columns = len(required_column_names)
     column_titles = workbook.column_titles()
     extra_headers = column_titles[num_required_columns:]
-    # Extra columns hold the metadata that the help sheet lists. Others, such as "Download URL",
-    # must not replace the columns that the sheet already has.
-    allowed_types = set(COMMON_COLUMN_TARGET_TYPES).difference(required_column_names)
+    allowed_types: set[RuleBuilderMappingTargetKey]
+    if payload.prefix_columns_type == "ModelObjects":
+        # These datasets exist already, their metadata isn't read from the sheet.
+        allowed_types = set()
+    else:
+        # Extra columns hold the metadata that the help sheet lists. Others, such as "Download URL",
+        # must not replace the columns that the sheet already has.
+        allowed_types = set(COMMON_COLUMN_TARGET_TYPES).difference(required_column_names)
     return column_titles_to_headers(extra_headers, column_offset=num_required_columns, allowed_types=allowed_types)
 
 

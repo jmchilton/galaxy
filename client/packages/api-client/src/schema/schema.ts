@@ -16945,6 +16945,16 @@ export interface components {
              */
             text: string;
         };
+        /**
+         * IgnoredColumn
+         * @description Parse-log entry recording a workbook column that Galaxy doesn't use.
+         */
+        IgnoredColumn: {
+            /** Column Index */
+            column_index: number;
+            /** Ignored Column Title */
+            ignored_column_title: string;
+        };
         /** ImplicitCollectionJobsStateSummary */
         ImplicitCollectionJobsStateSummary: {
             /**
@@ -21653,6 +21663,7 @@ export interface components {
                 | components["schemas"]["SplitUpPairedDataLogEntry"]
                 | components["schemas"]["InferredCollectionTypeLogEntry"]
                 | components["schemas"]["InferredColumnMapping"]
+                | components["schemas"]["IgnoredColumn"]
                 | components["schemas"]["ContentTypeMessage"]
                 | components["schemas"]["CsvDialectInferenceMessage"]
             )[];
@@ -21676,6 +21687,7 @@ export interface components {
                 | components["schemas"]["SplitUpPairedDataLogEntry"]
                 | components["schemas"]["InferredCollectionTypeLogEntry"]
                 | components["schemas"]["InferredColumnMapping"]
+                | components["schemas"]["IgnoredColumn"]
                 | components["schemas"]["ContentTypeMessage"]
                 | components["schemas"]["CsvDialectInferenceMessage"]
             )[];
@@ -21770,6 +21782,7 @@ export interface components {
             /** Parse Log */
             parse_log: (
                 | components["schemas"]["InferredColumnMapping"]
+                | components["schemas"]["IgnoredColumn"]
                 | components["schemas"]["ContentTypeMessage"]
                 | components["schemas"]["CsvDialectInferenceMessage"]
             )[];
@@ -21812,6 +21825,7 @@ export interface components {
             /** Parse Log */
             parse_log: (
                 | components["schemas"]["InferredColumnMapping"]
+                | components["schemas"]["IgnoredColumn"]
                 | components["schemas"]["ContentTypeMessage"]
                 | components["schemas"]["CsvDialectInferenceMessage"]
             )[];

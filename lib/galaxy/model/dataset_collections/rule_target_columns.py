@@ -160,11 +160,18 @@ class InferredColumnMapping(BaseModel):
     parsed_column: ParsedColumn
 
 
+class IgnoredColumn(BaseModel):
+    """Parse-log entry recording a workbook column that Galaxy doesn't use."""
+
+    column_index: int
+    ignored_column_title: str
+
+
 def column_titles_to_headers(
     column_titles: list[str],
     column_offset: int = 0,
     allowed_types: Container[RuleBuilderMappingTargetKey] | None = None,
-) -> tuple[list[HeaderColumn], list[InferredColumnMapping]]:
+) -> tuple[list[HeaderColumn], list[InferredColumnMapping], list[IgnoredColumn]]:
     """Read the headers that Galaxy knows and ignore the others.
 
     ``allowed_types`` limits which target types the headers can have.
@@ -172,11 +179,16 @@ def column_titles_to_headers(
     headers: list[HeaderColumn] = []
     headers_of_type_seen: dict[RuleBuilderMappingTargetKey, int] = {}
     inferred_columns: list[InferredColumnMapping] = []
+    ignored_columns: list[IgnoredColumn] = []
 
     for column_index, column_title in enumerate(column_titles):
         column_type_: RuleBuilderMappingTargetKey | None = column_title_to_target_type(column_title)
         if not column_type_ or (allowed_types is not None and column_type_ not in allowed_types):
-            # make a note in parse log that this column was skipped
+            # Trailing delimiters of a text file make columns without a header.
+            if column_title.strip():
+                ignored_columns.append(
+                    IgnoredColumn(column_index=column_index + column_offset, ignored_column_title=column_title)
+                )
             continue
         column_type: RuleBuilderMappingTargetKey = column_type_
         if column_type in headers_of_type_seen:
@@ -200,7 +212,7 @@ def column_titles_to_headers(
                 parsed_column=header_column.parsed_column,
             )
         )
-    return headers, inferred_columns
+    return headers, inferred_columns, ignored_columns
 
 
 def implied_paired_or_unpaired_column_header(column_header: HeaderColumn) -> bool:

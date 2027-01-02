@@ -1160,6 +1160,7 @@ workflow_run:
         _: '.sample-sheet-collection-creator'
         data_import_source_from: '[data-import-source-from="${source}"]'
         workbook_file_input: '[data-description="sample sheet workbook file input"]'
+        ignored_columns_message: '[data-description="ignored workbook columns"]'
         paste_table_textarea: '.paste-data textarea'
         wizard_next_button: '.wizard-actions .go-next-btn'
         grid_cell: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"]'
@@ -1949,6 +1950,7 @@ new_user_welcome:
 rule_builder:
   selectors:
     _: '.rule-collection-creator'
+    ignored_columns_message: '[data-description="ignored workbook columns"]'
     menu_button_filter: '.rule-menu-filter-button'
     menu_button_rules: '.rule-menu-rules-button'
     menu_button_column: '.rule-menu-column-button'

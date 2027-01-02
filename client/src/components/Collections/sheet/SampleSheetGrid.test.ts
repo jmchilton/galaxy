@@ -180,6 +180,31 @@ describe("SampleSheetGrid", () => {
         expect(toastError).toHaveBeenCalledWith('Invalid value for column "dose".');
     });
 
+    it("names the workbook columns it ignores, again after another workbook is dropped", async () => {
+        function workbook(...ignoredColumnTitles: string[]) {
+            return {
+                rows: [{ url: "https://example.org/a.fq", list_identifiers: "a" }],
+                extra_columns: [],
+                parse_log: ignoredColumnTitles.map((title, index) => ({
+                    column_index: index + 2,
+                    ignored_column_title: title,
+                })),
+            } as InitialElements;
+        }
+        const message = '[data-description="ignored workbook columns"]';
+        const wrapper = await mountGrid(workbook("Download URL", "Notes"));
+        expect(wrapper.get(message).text()).toContain("Download URL, Notes.");
+
+        await wrapper.get(`${message} button`).trigger("click");
+        expect(wrapper.find(message).exists()).toBe(false);
+
+        await wrapper.setProps({ initialElements: workbook("Genotype") });
+        expect(wrapper.get(message).text()).toContain("Genotype.");
+
+        await wrapper.setProps({ initialElements: workbook() });
+        expect(wrapper.find(message).exists()).toBe(false);
+    });
+
     it.each([
         ["file_type", "fastqsanger", "auto", "Unknown file extension: missing."],
         ["dbkey", "hg38", "?", "Unknown dbkey: missing."],
