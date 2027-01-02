@@ -538,6 +538,99 @@ class TestWorkbookParsing:
         assert str(exception_info.value).startswith('Row 3 has values but nothing in the "Element Identifier" column.')
 
 
+LINK_COLUMNS = ["URI", "Element identifier"]
+SAMPLE_COLUMNS = [
+    {"name": "Condition", "type": "string", "optional": False},
+    {"name": "Batch", "type": "string", "optional": False},
+]
+SAMPLE_ROWS = [
+    ["https://example.org/wt_1.fq", "wt_1", "wt, 24h", "monday"],
+    ["https://example.org/mut_1.fq", "mut_1", "mut, 24h", "friday"],
+]
+# What the parser returns for them.
+PARSED_SAMPLE_ROWS = [dict(zip(["url", "list_identifiers", "Condition", "Batch"], row)) for row in SAMPLE_ROWS]
+
+
+def _xlsx_table_base64(table: list[list[str]]) -> str:
+    workbook = Workbook()
+    _write_rows(workbook, table, first_row=1)
+    return _xlsx_base64(workbook)
+
+
+def _parse_samples(content_base64: str) -> ParsedWorkbook:
+    return parse_workbook(
+        ParseWorkbook(collection_type="sample_sheet", column_definitions=SAMPLE_COLUMNS, content=content_base64)
+    )
+
+
+@pytest.mark.parametrize("encode", [_tsv_base64, _xlsx_table_base64])
+class TestHeaderRow:
+    @pytest.mark.parametrize(
+        "sample_titles, problem",
+        [
+            (["Batch", "Condition"], 'Column 3 of the header row is "Batch", expected "Condition".'),
+            (["Condition", "Day"], 'Column 4 of the header row is "Day", expected "Batch".'),
+            (["Batch"], "The header row has 3 columns, expected at least 4"),
+        ],
+    )
+    def test_refuses_other_columns(self, encode, sample_titles, problem):
+        with pytest.raises(RequestParameterInvalidException) as exception_info:
+            titles = LINK_COLUMNS + sample_titles
+            _parse_samples(encode([titles, *(row[: len(titles)] for row in SAMPLE_ROWS)]))
+        message = str(exception_info.value)
+        assert message.startswith('The first row is read as a header row because its first cell "URI" is not a URI.')
+        assert problem in message
+        assert "URI, Element identifier, Condition, Batch." in message
+
+    def test_ignores_case_and_spaces_around_names(self, encode):
+        result = _parse_samples(encode([["Link", "", " CONDITION", "batch "], *SAMPLE_ROWS]))
+        assert result.rows == PARSED_SAMPLE_ROWS
+        assert result.missing_header_row is None
+
+    def test_reads_all_rows_without_header_row(self, encode):
+        result = _parse_samples(encode(SAMPLE_ROWS))
+        assert result.rows == PARSED_SAMPLE_ROWS
+        assert result.missing_header_row
+        assert result.missing_header_row.columns == ["URI", "Element identifier", "Condition", "Batch"]
+        assert not result.missing_header_row.has_unused_cells
+
+    def test_reports_unused_cells_without_header_row(self, encode):
+        result = _parse_samples(encode([[*SAMPLE_ROWS[0], ""], [*SAMPLE_ROWS[1], "hg38"]]))
+        assert result.rows == PARSED_SAMPLE_ROWS
+        assert result.extra_columns == []
+        assert result.missing_header_row
+        assert result.missing_header_row.has_unused_cells
+
+    def test_refuses_other_columns_for_existing_collection(self, encode):
+        table = [["Element Identifier", "Batch", "Condition"], ["wt_1", "monday", "wt"]]
+        payload = ParseWorkbookForCollection(
+            dataset_collection=_make_collection("list", ["wt_1"]),
+            column_definitions=SampleSheetColumnDefinitionsModel.model_validate(SAMPLE_COLUMNS).root,
+            content=encode(table),
+        )
+        with pytest.raises(RequestParameterInvalidException) as exception_info:
+            parse_workbook_for_collection(payload)
+        assert str(exception_info.value).startswith(
+            'The first row is read as a header row. Column 2 of the header row is "Batch", expected "Condition".'
+        )
+
+
+def test_generated_workbook_without_header_row_has_no_unused_cells():
+    # Its instructions are in the rows of the first samples, one column away from the sheet.
+    workbook = _generated_workbook(TEST_DATA[:5])
+    workbook.active.delete_rows(1)
+    result = parse_workbook(_parse_payload(_xlsx_base64(workbook)))
+    assert len(result.rows) == 5
+    assert result.missing_header_row
+    assert not result.missing_header_row.has_unused_cells
+
+
+def test_text_file_with_byte_order_mark_and_no_header_row():
+    content = base64.b64decode(_tsv_base64(SAMPLE_ROWS))
+    result = _parse_samples(base64.b64encode(b"\xef\xbb\xbf" + content).decode("utf-8"))
+    assert result.rows == PARSED_SAMPLE_ROWS
+
+
 class TestListToSampleSheetCollectionType:
     """Tests for _list_to_sample_sheet_collection_type() function."""
 

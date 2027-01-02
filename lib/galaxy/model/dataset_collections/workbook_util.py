@@ -542,8 +542,11 @@ def read_data_rows(
     required_column_index: int,
     required_column_title: str,
     ignored_texts: Collection[str] = frozenset(),
+    has_header_row: bool = True,
 ) -> list[dict[str, Any]]:
-    """Return the rows below the header row that hold data, each as its values by column name.
+    """Return the rows that hold data, each as its values by column name.
+
+    The first row is left out as the header row, unless ``has_header_row`` is false.
 
     ``column_names_by_index`` names the columns to read by their position counted from 0.
     Only their cells are read and kept, and they must include the identifying and required
@@ -562,7 +565,7 @@ def read_data_rows(
     rows: list[dict[str, Any]] = []
     incomplete_row_numbers: list[int] = []
     for row_number, row in workbook.iter_numbered_rows(column_names_by_index.keys()):
-        if row_number == 1:  # skip column headers
+        if has_header_row and row_number == 1:
             continue
         if not _is_empty_cell(row, required_column_index):
             rows.append({column_names_by_index[column_index]: value for column_index, value in row.items()})

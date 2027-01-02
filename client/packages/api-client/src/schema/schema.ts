@@ -20564,6 +20564,16 @@ export interface components {
             file_type: string;
         };
         /**
+         * MissingHeaderRow
+         * @description How a table was read that starts with its first sample instead of a header row.
+         */
+        MissingHeaderRow: {
+            /** Columns */
+            columns: string[];
+            /** Has Unused Cells */
+            has_unused_cells: boolean;
+        };
+        /**
          * ModelStoreFormat
          * @description Available types of model stores for export.
          * @enum {string}
@@ -21767,6 +21777,7 @@ export interface components {
         ParsedWorkbook: {
             /** Extra Columns */
             extra_columns: components["schemas"]["ParsedColumn"][];
+            missing_header_row?: components["schemas"]["MissingHeaderRow"] | null;
             /** Parse Log */
             parse_log: (
                 | components["schemas"]["InferredColumnMapping"]
@@ -21809,6 +21820,7 @@ export interface components {
             elements: components["schemas"]["ParsedWorkbookElement"][];
             /** Extra Columns */
             extra_columns: components["schemas"]["ParsedColumn"][];
+            missing_header_row?: components["schemas"]["MissingHeaderRow"] | null;
             /** Parse Log */
             parse_log: (
                 | components["schemas"]["InferredColumnMapping"]

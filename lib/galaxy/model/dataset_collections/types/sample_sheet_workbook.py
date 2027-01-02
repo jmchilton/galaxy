@@ -127,6 +127,14 @@ AnyLogMessage = InferredColumnMapping | ContentTypeMessage | CsvDialectInference
 SampleSheetParseLog = list[AnyLogMessage]
 
 
+class MissingHeaderRow(BaseModel):
+    """How a table was read that starts with its first sample instead of a header row."""
+
+    # the titles of the columns in the order in which they were read
+    columns: list[str]
+    has_unused_cells: bool
+
+
 class ParsedWorkbook(BaseModel):
     rows: ParsedRows
     # extra columns contained in the supplied workbook that have relevant Galaxy metadata
@@ -134,6 +142,7 @@ class ParsedWorkbook(BaseModel):
     # and user-defined columns.
     extra_columns: list[ParsedColumn]
     parse_log: SampleSheetParseLog
+    missing_header_row: MissingHeaderRow | None = None
 
 
 class CreateWorkbookRequest(BaseModel):
@@ -211,6 +220,7 @@ EXTRA_COLUMN_INSTRUCTIONS = [
 
 def parse_workbook(payload: ParseWorkbook) -> ParsedWorkbook:
     workbook: ReadOnlyWorkbook = load_workbook_from_base64(payload.content)
+    _check_header_row(workbook, payload)
     parse_log: SampleSheetParseLog = []
     parse_log.extend(parse_format_messages(workbook))
     extra_columns, inferred_columns_log = _read_extra_column_headers(workbook, payload)
@@ -221,6 +231,7 @@ def parse_workbook(payload: ParseWorkbook) -> ParsedWorkbook:
         rows=rows,
         extra_columns=[c.parsed_column for c in extra_columns],
         parse_log=parse_log,
+        missing_header_row=_read_missing_header_row(workbook, payload),
     )
 
 
@@ -332,19 +343,86 @@ def _boolean_from_excel_text(text: str, optional: bool) -> bool | None:
     raise ValueError(f"Not a boolean: {text}")
 
 
+def _first_row_texts(workbook: ReadOnlyWorkbook, column_count: int) -> list[str]:
+    """Return the texts of the first ``column_count`` cells of the first row, without the empty ones at the end."""
+    row_number, row = next(workbook.iter_numbered_rows(range(column_count)), (1, {}))
+    if row_number > 1:
+        return []
+    texts = [(cell_value_to_text(row.get(index)) or "").strip() for index in range(column_count)]
+    while texts and not texts[-1]:
+        texts.pop()
+    return texts
+
+
+def _has_links(payload: AnyParseWorkbook) -> bool:
+    return prefix_columns(payload)[0].type == "url"
+
+
+def _has_header_row(workbook: ReadOnlyWorkbook, payload: AnyParseWorkbook) -> bool:
+    """Whether the first row is a header row, and not the first sample, which starts with its link.
+
+    Sheets for an existing collection have no links and always need their header row.
+    """
+    return not _has_links(payload) or not any("://" in text for text in _first_row_texts(workbook, 1))
+
+
+def _expected_column_titles(payload: AnyParseWorkbook) -> list[str]:
+    return prefix_column_names(payload) + [column.name for column in payload.column_definitions]
+
+
+def _check_header_row(workbook: ReadOnlyWorkbook, payload: AnyParseWorkbook) -> None:
+    """Refuse a header row with other columns than the sheet's own, whose values are read by their position.
+
+    Links and identifiers can have any title.
+    """
+    if not _has_header_row(workbook, payload):
+        return
+    expected = _expected_column_titles(payload)
+    expected_text = ", ".join(expected)
+    found = _first_row_texts(workbook, len(expected))
+    read_as_header = "The first row is read as a header row"
+    if _has_links(payload):
+        read_as_header += f' because its first cell "{found[0] if found else ""}" is not a URI'
+    if len(found) < len(expected):
+        raise RequestParameterInvalidException(
+            f"{read_as_header}. The header row has {len(found)} columns, "
+            f"expected at least {len(expected)}: {expected_text}."
+        )
+    for index in range(len(prefix_columns(payload)), len(expected)):
+        if found[index].lower() != expected[index].strip().lower():
+            raise RequestParameterInvalidException(
+                f'{read_as_header}. Column {index + 1} of the header row is "{found[index]}", '
+                f'expected "{expected[index]}". Columns must be in this order: {expected_text}.'
+            )
+
+
+def _read_missing_header_row(workbook: ReadOnlyWorkbook, payload: ParseWorkbook) -> MissingHeaderRow | None:
+    if _has_header_row(workbook, payload):
+        return None
+    expected = _expected_column_titles(payload)
+    # Only the column next to the sheet's own is checked: a generated workbook has its instructions after that one.
+    next_column = len(expected)
+    next_cells = (row.get(next_column) for _, row in workbook.iter_numbered_rows([next_column]))
+    return MissingHeaderRow(
+        columns=expected,
+        has_unused_cells=any((cell_value_to_text(cell) or "").strip() for cell in next_cells),
+    )
+
+
 def _read_extra_column_headers(
     workbook: ReadOnlyWorkbook, payload: AnyParseWorkbook
 ) -> tuple[list[HeaderColumn], list[InferredColumnMapping]]:
     required_prefix_columns = prefix_columns(payload)
     required_column_names = [c.name for c in required_prefix_columns] + [c.name for c in payload.column_definitions]
     num_required_columns = len(required_column_names)
-    column_titles = workbook.column_titles()
+    column_titles = workbook.column_titles() if _has_header_row(workbook, payload) else []
     extra_headers = column_titles[num_required_columns:]
     return column_titles_to_headers(extra_headers, column_offset=num_required_columns)
 
 
 def parse_workbook_for_collection(payload: ParseWorkbookForCollection) -> ParsedWorkbook:
     workbook = load_workbook_from_base64(payload.content)
+    _check_header_row(workbook, payload)
     parse_log: SampleSheetParseLog = []
     parse_log.extend(parse_format_messages(workbook))
     rows = _load_row_data(workbook, payload, [])
@@ -656,6 +734,7 @@ def _load_row_data(
         identifying_column_indexes=range(len(column_names)),
         required_column_index=0,
         required_column_title=the_prefix_columns[0].title,
+        has_header_row=_has_header_row(workbook, payload),
     )
 
 
