@@ -12,6 +12,7 @@ my $field = 0;
 my $start = 0;
 my $end = 0;
 my $i = 0;
+my $skipped_lines = 0;
 
 # a wrapper for cut for use in galaxy
 # cutWrapper.pl [filename] [columns] [delim] [output]
@@ -53,6 +54,7 @@ open (IN,  "<$ARGV[0]") or die "Cannot open $ARGV[0]:$!\n";
 while (my $line=<IN>) {
    if ($line =~ /^#/) {
      #Ignore comment lines
+     $skipped_lines++;
    } else {
      chop($line);
      @in = split(/$del/, $line);
@@ -84,3 +86,6 @@ while (my $line=<IN>) {
 close IN;
 
 close OUT;
+
+# on stdout: output on stderr would fail the job
+print "Skipped $skipped_lines line(s) starting with #\n" if $skipped_lines;
