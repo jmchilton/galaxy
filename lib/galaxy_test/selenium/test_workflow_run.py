@@ -1,6 +1,9 @@
 import json
 from functools import partial
-from typing import Literal
+from typing import (
+    Any,
+    Literal,
+)
 from uuid import uuid4
 
 import yaml
@@ -225,17 +228,11 @@ class TestWorkflowRun(SeleniumTestCase, UsesHistoryItemAssertions, RunsWorkflows
         self.workflow_run_open_workflow(WORKFLOW_SIMPLE_CAT_TWICE)
         # Ensure the legacy/expanded form is fully rendered before reaching for
         # its toggle button — otherwise the form may still be loading when the
-        # XPath wait fires (the default 10s window isn't always enough on CI).
+        # wait for it starts (the default 10s window isn't always enough on CI).
         # ``workflow_run_ensure_expanded`` is a no-op when already in legacy
         # mode but waits on ``run_workflow`` and ``expanded_form`` first.
         self.workflow_run_ensure_expanded()
-        # Click the "Simple Form" toggle to switch to ``WorkflowRunFormSimple``.
-        # Use a text-based XPath because ``v-g-tooltip`` rewrites the title
-        # attribute and the button isn't yet in ``navigation.yml`` — and
-        # ``wait_for_xpath`` works on both Selenium and Playwright backends,
-        # unlike ``self.driver.find_element`` which is Selenium-only.
-        self.wait_for_xpath('//button[contains(., "Simple Form")]').click()
-        self.sleep_for(self.wait_types.UX_RENDER)
+        self.workflow_run_switch_to_simple_form()
         # The simplified form renders workflow inputs via ``FormDisplay``; the
         # ``input1`` data dropdown lands in a multiselect we can locate by
         # the parameter's data-label.
@@ -840,6 +837,81 @@ steps: {}
 
     @selenium_test
     @managed_history
+    def test_workflow_run_keeps_older_dataset_when_history_changes(self):
+        """A chosen dataset beyond the first page of options stays chosen, until it is deleted."""
+        history_id = self.current_history_id()
+        older = self.workflow_run_setup_older_dataset()
+        workflow_id, workflow_name = self._create_workflow_with_unique_name(WORKFLOW_SIMPLE_CAT_TWICE)
+        self.workflow_run_with_name(workflow_name)
+        form_element = self.components.workflow_run.form_element._(index=0)
+        older_selected = self.components.tool_form.parameter_data_selected_option(
+            parameter="0", src="hda", id=older["id"]
+        )
+        self.workflow_run_choose_dataset("0", older)
+
+        self._add_dataset_and_wait_for_option("0", "newest")
+        older_selected.wait_for_visible()
+        self.components.tool_form.parameter_error(parameter="0").assert_absent()
+        self.screenshot("workflow_run_keeps_older_dataset")
+
+        # The choice survives a switch to the expanded form and back.
+        self.workflow_run_ensure_expanded()
+        self.components.tool_form.parameter_data_selected_option(
+            parameter="input", src="hda", id=older["id"]
+        ).wait_for_visible()
+        self.screenshot("workflow_run_expanded_keeps_older_dataset")
+        self.workflow_run_switch_to_simple_form()
+        older_selected.wait_for_visible()
+        self.workflow_run_submit()
+        self.components.invocations.state_details.wait_for_visible()
+        invocations = self.workflow_populator.workflow_invocations(workflow_id=workflow_id)
+        invocation = self.workflow_populator.get_invocation(invocations[-1]["id"])
+        assert invocation["inputs"]["0"]["id"] == older["id"]
+
+        # A rerun starts on the older dataset too.
+        self.components.invocations.workflow_rerun_button.wait_for_and_click()
+        older_selected.wait_for_visible()
+        form_element.changed_value_badge.assert_absent()
+        self.screenshot("workflow_rerun_older_dataset")
+
+        self.dataset_populator.delete_dataset(history_id, older["id"])
+        self._assert_data_input_error_contains("0", "has been deleted")
+        assert form_element.select_value.wait_for_text() == "1: older dataset"
+        self.components.workflow_run.run_workflow_disabled.wait_for_present()
+        self.screenshot("workflow_run_chosen_dataset_deleted")
+
+    @selenium_test
+    @managed_history
+    def test_workflow_run_tool_step_keeps_older_dataset(self):
+        """A tool step keeps a dataset beyond the first page of options, but doesn't offer it in another history."""
+        older = self.workflow_run_setup_older_dataset()
+        self.workflow_run_open_workflow(WORKFLOW_CAT1_NO_INPUTS)
+        self.workflow_run_ensure_expanded()
+        selected_option = self.components.tool_form.parameter_data_selected_option(parameter="input1")
+        error = self.components.tool_form.parameter_error(parameter="input1")
+        self.workflow_run_choose_dataset("input1", older)
+        # The choice reloads the options, and so does a change of the history.
+        self._add_dataset_and_wait_for_option("input1", "newest")
+        selected_option(src="hda", id=older["id"]).wait_for_visible()
+        error.assert_absent()
+        self.screenshot("workflow_run_tool_step_keeps_older_dataset")
+
+        # The server still names the dataset after a switch to another history, but the step mustn't offer it.
+        self.history_panel_create_new()
+        self._assert_data_input_error_contains("input1", "isn't in this history")
+        replacement = self._add_dataset_and_wait_for_option("input1", "replacement")
+        selected_option.assert_absent()
+        self._assert_data_input_error_contains("input1", "isn't in this history")
+        self.screenshot("workflow_run_tool_step_dataset_in_other_history")
+        self.workflow_run_choose_dataset("input1", replacement)
+        error.wait_for_absent()
+        # A dataset that arrived after the form was opened survives the next reload too.
+        self._add_dataset_and_wait_for_option("input1", "later")
+        selected_option(src="hda", id=replacement["id"]).wait_for_visible()
+        error.assert_absent()
+
+    @selenium_test
+    @managed_history
     def test_workflow_run_tag_filter(self):
         history_id = self.current_history_id()
         dataset = self.dataset_populator.new_dataset(history_id, wait=True)
@@ -1035,6 +1107,16 @@ steps: {}
         self.history_panel_wait_for_hid_ok(8)
         content = self.dataset_populator.get_history_dataset_content(history_id, hid=8)
         assert content.strip() == "unpaired content\nreverse content\nforward content"
+
+    def _add_dataset_and_wait_for_option(self, parameter: str, name: str) -> dict[str, Any]:
+        """Add a dataset to the history; it is offered once the form has reloaded its options."""
+        hda = self.dataset_populator.new_dataset(self.current_history_id(), name=name, wait=True)
+        self.components.tool_form.parameter_data_option(parameter=parameter, src="hda", id=hda["id"]).wait_for_present()
+        return hda
+
+    @retry_assertion_during_transitions
+    def _assert_data_input_error_contains(self, parameter: str, text: str):
+        assert text in self.components.tool_form.parameter_error(parameter=parameter).wait_for_text()
 
     def _upload_hello_world_for_input(self, workflow_input, count=1, from_hid=1):
         # assumes fresh history...
