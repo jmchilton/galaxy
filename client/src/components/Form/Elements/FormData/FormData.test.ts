@@ -189,6 +189,18 @@ describe("FormData", () => {
         expect(wrapper.findAll(SELECT_OPTIONS).length).toBe(7);
     });
 
+    it("leaves a required input empty if it must not default to the first option", async () => {
+        const wrapper = createTarget({
+            value: null,
+            defaultToFirstOption: false,
+            options: defaultOptions,
+        });
+        // The run form sends new options when the history changes.
+        await wrapper.setProps({ options: { hda: defaultOptions.hda } });
+        expect(new Set(wrapper.emitted("input")?.flat())).toEqual(new Set([null]));
+        expect(wrapper.find(".multiselect__placeholder").text()).toBe("Select a dataset");
+    });
+
     it("styles the no-options alert to match the control height in both run and tool forms", async () => {
         const wrapper = createTarget({
             type: "data",
