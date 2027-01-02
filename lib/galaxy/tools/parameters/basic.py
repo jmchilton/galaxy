@@ -2740,7 +2740,7 @@ def _make_hda_match_entry(security, match: HdaDirectMatch | HdaImplicitMatch, *,
     name = (
         f"{match.original_hda.name} (as {match.target_ext})" if isinstance(match, HdaImplicitMatch) else match.hda.name
     )
-    return make_hda_entry(security, match.hda, name, keep=keep)
+    return make_hda_entry(security, match.hda, name, keep=keep, implicit_conversion=match.implicit_conversion)
 
 
 class DataToolParameter(BaseDataToolParameter):
@@ -3281,7 +3281,14 @@ class DataToolParameter(BaseDataToolParameter):
             if match.implicit_conversion:
                 name = f"{name} (with implicit datatype conversion)"
             builder.options["hdca"].append(
-                make_hdca_entry(builder.security, hdca, name, keep=False, subcollection_type=subcollection_type)
+                make_hdca_entry(
+                    builder.security,
+                    hdca,
+                    name,
+                    keep=False,
+                    subcollection_type=subcollection_type,
+                    implicit_conversion=match.implicit_conversion,
+                )
             )
 
     def _history_query(self, trans: "ProvidesHistoryContext"):
@@ -3499,6 +3506,7 @@ class DataCollectionToolParameter(BaseDataToolParameter):
                     hdca,
                     name,
                     subcollection_type=subcollection_type if kind == "multirun" else None,
+                    implicit_conversion=implicit_conversion,
                     include_column_definitions=True,
                 )
             )

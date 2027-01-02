@@ -141,11 +141,13 @@ def make_hda_entry(
     name: str,
     *,
     keep: bool = False,
+    implicit_conversion: bool = False,
 ) -> dict[str, Any]:
     """Build an ``options.hda`` / ``pinned.hda`` entry.
 
     ``hid`` falls back to -1 when the HDA has none — e.g. a rerun input that
     no longer lives in the active history.
+    ``implicit_conversion`` flags options that only match through a conversion.
     """
     entry: dict[str, Any] = {
         "id": security.encode_id(hda.id),
@@ -155,6 +157,8 @@ def make_hda_entry(
         "src": "hda",
         "keep": keep,
     }
+    if implicit_conversion:
+        entry["implicit_conversion"] = True
     return entry
 
 
@@ -165,6 +169,7 @@ def make_hdca_entry(
     *,
     keep: bool | None = None,
     subcollection_type: str | None = None,
+    implicit_conversion: bool = False,
     include_column_definitions: bool = False,
 ) -> dict[str, Any]:
     """Build an ``options.hdca`` / ``pinned.hdca`` entry.
@@ -173,6 +178,7 @@ def make_hdca_entry(
     ``DataToolParameter`` entry, and on carried-forward selections of
     ``DataCollectionToolParameter``.
     ``subcollection_type`` flags multirun (map-over) matches.
+    ``implicit_conversion`` flags options that only match through a conversion.
     ``include_column_definitions`` adds ``column_definitions`` for the
     ``DataCollectionToolParameter`` form, where the client gates
     sample-sheet-aware UI on it.
@@ -188,6 +194,8 @@ def make_hdca_entry(
         entry["keep"] = keep
     if subcollection_type:
         entry["map_over_type"] = subcollection_type
+    if implicit_conversion:
+        entry["implicit_conversion"] = True
     if include_column_definitions:
         entry["column_definitions"] = hdca.collection.column_definitions
     return entry

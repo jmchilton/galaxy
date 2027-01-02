@@ -129,6 +129,7 @@ class TestDataToolParameter(BaseParameterTestCase):
     def _assert_offered_as_converted(self, field, converted_ids):
         pinned = field["pinned"]["hda"]
         assert sorted(entry["name"] for entry in pinned) == sorted(f"hda{i} (as fasta)" for i in range(12))
+        assert all(entry["implicit_conversion"] for entry in pinned)
         assert sorted(entry["id"] for entry in pinned) == sorted(
             self.trans.security.encode_id(converted_id) for converted_id in converted_ids
         )
@@ -205,6 +206,7 @@ class TestDataToolParameter(BaseParameterTestCase):
         field = self._simple_field()
         assert len(field["options"]["hda"]) == 1
         assert field["options"]["hda"][0]["name"] == "hda1 (as tabular)"
+        assert field["options"]["hda"][0]["implicit_conversion"] is True
         assert field["options"]["hda"][0]["hid"] == 1
 
     def test_field_implicit_conversion_existing(self):
@@ -215,6 +217,7 @@ class TestDataToolParameter(BaseParameterTestCase):
         field = self._simple_field()
         assert len(field["options"]["hda"]) == 1
         assert field["options"]["hda"][0]["name"] == "hda1 (as tabular)"
+        assert field["options"]["hda"][0]["implicit_conversion"] is True
         # This is difference with previous test, value is existing
         # hda id not new one.
         assert field["options"]["hda"][0]["hid"] == 2
