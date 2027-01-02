@@ -89,6 +89,21 @@ describe("WorkflowRunDefaultStep", () => {
         expect(otherHistory.missing).toMatchObject(values.other_history.values);
     });
 
+    it("keeps a library dataset, which isn't in any history", async () => {
+        const chosen = { id: "ldda1", src: "ldda" };
+        const option = { ...chosen, name: "library dataset", tags: [], keep: true };
+        const input = (ldda) => ({ name: "dataset", type: "data", options: { hda: [], ldda } });
+        server.use(
+            http.untyped.post("/api/tools/tool_id/build", () => HttpResponse.json({ inputs: [input([option])] })),
+        );
+        const wrapper = mountStep([input([])]);
+        const form = wrapper.findComponent(FormDisplay);
+        form.vm.$emit("onChange", { dataset: { values: [chosen] } }, true);
+        await vi.waitFor(() => expect(form.props("inputs")[0].options.ldda).toMatchObject([option]));
+        expect(form.props("inputs")[0].missing).toEqual([]);
+        expect(form.props("inputs")[0].pinned).toEqual({});
+    });
+
     it("keeps the present options if the lookup of the chosen item fails, until the history is switched", async () => {
         vi.spyOn(console, "warn").mockImplementation(() => {});
         const input = (id) => ({ name: "dataset", type: "data", options: { hda: [{ id, src: "hda" }] } });
