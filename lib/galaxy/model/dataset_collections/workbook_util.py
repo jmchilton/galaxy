@@ -13,6 +13,7 @@ from collections.abc import (
 from csv import (
     Dialect,
     Error as CsvError,
+    excel,
     reader,
     Sniffer,
 )
@@ -147,8 +148,11 @@ class ReadOnlyWorkbook(Protocol):
     def first_row_cells(self, column_count: int) -> list[Any]:
         """Return the first cells of the first row that isn't blank, None for those that the row doesn't have."""
 
-    def column_titles(self) -> list[str]:
-        """Return the column titles from the first (or only) worksheet, none if it has no header row."""
+    def column_titles(self, fixed_column_count: int = 0) -> list[str]:
+        """Return the column titles from the first (or only) worksheet, none if it has no header row.
+
+        The first ``fixed_column_count`` columns are known by their position, so their titles can be empty.
+        """
 
     def iter_values_from_column(self, column_index: int) -> Iterator[Any]:
         """Iterate over the values in this column and all columns to the right of it."""
@@ -184,9 +188,11 @@ class ExcelReadOnlyWorkbook(ReadOnlyWorkbook):
         row_cells = [cells.get((self.first_row_number, column_index + 1)) for column_index in range(column_count)]
         return [cell.value if cell else None for cell in row_cells]
 
-    def column_titles(self) -> list[str]:
-        """Return the column titles from the first worksheet."""
-        return read_column_header_titles(self._workbook.active, self.first_row_number) if self.has_header_row else []
+    def column_titles(self, fixed_column_count: int = 0) -> list[str]:
+        """Return the titles up to the first empty one, as a generated workbook has its instructions after that."""
+        if not self.has_header_row:
+            return []
+        return read_column_header_titles(self._workbook.active, self.first_row_number, fixed_column_count)
 
     def iter_values_from_column(self, column_index: int) -> Iterator[Any]:
         for (_, column_number), cell in self._workbook.active._cells.items():
@@ -271,12 +277,35 @@ def _sniff_dialect(sample: str) -> type[Dialect]:
     """Find out how the cells of a text file are separated, trying tabs first.
 
     The sniffer itself prefers commas, and would split a table with tabs at the commas
-    in its cells if every row has the same number of them.
+    in its cells if every row has the same number of them. It gives up on a table with
+    short rows, or with text beside it that has commas, so the first line decides then.
     """
-    try:
-        return Sniffer().sniff(sample, delimiters="\t")
-    except CsvError:
-        return Sniffer().sniff(sample, delimiters=SNIFF_DELIMITERS)
+    for delimiters in ("\t", SNIFF_DELIMITERS):
+        try:
+            return Sniffer().sniff(sample, delimiters=delimiters)
+        except CsvError as e:
+            sniffer_error = e
+    first_line = sample.partition("\n")[0]
+    for delimiter in _unambiguous_delimiters(first_line):
+        if delimiter in first_line:
+            return _excel_dialect(delimiter)
+    raise sniffer_error
+
+
+def _unambiguous_delimiters(first_line: str) -> str:
+    """Delimiters to look for in the first line of a table whose lines don't all have the same number of them.
+
+    Links can have commas and semicolons in them, so these only count in a header row.
+    """
+    starts_with_link = "://" in first_line.replace(";", ",").partition(",")[0]
+    return "\t" if starts_with_link else SNIFF_DELIMITERS
+
+
+def _excel_dialect(excel_delimiter: str) -> type[Dialect]:
+    class ExcelDialect(excel):
+        delimiter = excel_delimiter
+
+    return ExcelDialect
 
 
 class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
@@ -315,7 +344,7 @@ class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
         cells = self._first_row[1][:column_count]
         return [*cells, *[None] * (column_count - len(cells))]
 
-    def column_titles(self) -> list[str]:
+    def column_titles(self, fixed_column_count: int = 0) -> list[str]:
         return self._first_row[1] if self.has_header_row else []
 
     def iter_values_from_column(self, column_index: int) -> Iterator[Any]:
@@ -560,15 +589,15 @@ def write_instructions_to_sheet(
     return current_row
 
 
-def read_column_header_titles(worksheet: Worksheet, row_number: int = 1) -> list[str]:
-    """Read the header row of the worksheet and return a list of these column titles."""
+def read_column_header_titles(worksheet: Worksheet, row_number: int = 1, fixed_column_count: int = 0) -> list[str]:
+    """Read the header row of the worksheet up to an empty title after the first ``fixed_column_count`` columns."""
     index = 1
     titles: list[str] = []
     while True:
         title = cell_value_to_text(worksheet.cell(row_number, index).value)
-        if not title:
+        if not title and index > fixed_column_count:
             break
-        titles.append(title)
+        titles.append(title or "")
         index += 1
     return titles
 

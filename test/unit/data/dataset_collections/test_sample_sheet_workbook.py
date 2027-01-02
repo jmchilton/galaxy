@@ -1,6 +1,9 @@
 import base64
+import csv
 import os
+from collections.abc import Iterable
 from datetime import datetime
+from io import StringIO
 
 import pytest
 from openpyxl import Workbook
@@ -602,6 +605,11 @@ class TestHeaderRow:
         assert [column.type for column in result.extra_columns] == (["info"] if header else [])
         assert (result.missing_header_row is None) == bool(header)
 
+    def test_reads_extra_columns_beside_identifiers_without_title(self, encode):
+        header = ["URI", "", "Condition", "Batch", "dbkey"]
+        result = _parse_samples(encode([header, *([*row, "hg38"] for row in SAMPLE_ROWS)]))
+        assert [row["dbkey"] for row in result.rows] == ["hg38", "hg38"]
+
     def test_refuses_pairs_without_second_link_or_header_row(self, encode):
         payload = ParseWorkbook(
             collection_type="sample_sheet:paired_or_unpaired",
@@ -640,6 +648,36 @@ def test_comma_separated_file_with_a_tab_in_a_cell():
     content = 'https://example.org/wt_1.fq,wt_1,"wt\t24h",monday\nhttps://example.org/mut_1.fq,mut_1,mut,friday\n'
     result = _parse_samples(base64.b64encode(content.encode("utf-8")).decode("utf-8"))
     assert [row["Condition"] for row in result.rows] == ["wt\t24h", "mut"]
+
+
+def _text_table_base64(rows: Iterable[Iterable], separator: str) -> str:
+    content = StringIO()
+    csv.writer(content, delimiter=separator).writerows(rows)
+    return base64.b64encode(content.getvalue().encode("utf-8")).decode("utf-8")
+
+
+@pytest.mark.parametrize("separator", ["\t", ",", ";"])
+def test_text_file_with_short_rows(separator):
+    uri = "https://example.org/wt_1.fq"
+    rows = [[*LINK_COLUMNS, "Condition", "Batch"], [uri, "wt_1", "wt"], [uri, "wt_2", "wt", "monday"]]
+    result = _parse_samples(_text_table_base64(rows, separator))
+    assert [(row["Condition"], row.get("Batch")) for row in result.rows] == [("wt", None), ("wt", "monday")]
+
+
+def test_links_are_not_split_at_commas():
+    content = "https://example.org/wt,1.fq\nhttps://example.org/mut.fq\n"
+    with pytest.raises(RequestParameterInvalidException, match="Could not determine delimiter"):
+        _parse_samples(base64.b64encode(content.encode("utf-8")).decode("utf-8"))
+
+
+def test_generated_workbook_saved_with_commas():
+    payload = CreateWorkbook(collection_type="sample_sheet", column_definitions=SAMPLE_COLUMNS)
+    worksheet = generate_workbook(payload).active
+    for column, value in enumerate(["https://example.org/wt_1.fq", "wt_1", "wt", "monday"], start=1):
+        worksheet.cell(2, column).value = value
+    result = _parse_samples(_text_table_base64(worksheet.values, ","))
+    assert [row["Batch"] for row in result.rows] == ["monday"]
+    assert result.extra_columns == []
 
 
 def test_text_file_with_byte_order_mark_and_no_header_row():

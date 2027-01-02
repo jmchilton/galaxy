@@ -719,6 +719,20 @@ def test_parse_xlsx_float_has_the_15_digits_excel_shows(stored_number, text):
     assert rows == [{"url": "https://example.org/a.fastq.gz", "list_identifiers": text}]
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("\t\nURI\tName\nhttps://example.org/a.fq\ta, b\n", id="blank first row"),
+        pytest.param("URI, link\tName\nhttps://example.org/a.fq\ta, b\n", id="a comma in every row"),
+        pytest.param("URI\tName\tInfo\nhttps://example.org/a.fq\ta, b\n", id="short row"),
+    ],
+)
+def test_parse_tab_separated_text(content):
+    encoded_content = base64.b64encode(content.encode("utf-8")).decode("utf-8")
+    rows = parse(ParseFetchWorkbook(content=encoded_content)).rows
+    assert [(row["url"], row["name"]) for row in rows] == [("https://example.org/a.fq", "a, b")]
+
+
 def _parse_stored_number(stored_number: str) -> list[dict[str, str | None]]:
     """Parse a fetch workbook whose one list identifier is a number stored as this text."""
     workbook = Workbook()

@@ -420,7 +420,7 @@ def _read_extra_column_headers(
     required_prefix_columns = prefix_columns(payload)
     required_column_names = [c.name for c in required_prefix_columns] + [c.name for c in payload.column_definitions]
     num_required_columns = len(required_column_names)
-    column_titles = workbook.column_titles()
+    column_titles = workbook.column_titles(fixed_column_count=num_required_columns)
     extra_headers = column_titles[num_required_columns:]
     return column_titles_to_headers(extra_headers, column_offset=num_required_columns)
 
