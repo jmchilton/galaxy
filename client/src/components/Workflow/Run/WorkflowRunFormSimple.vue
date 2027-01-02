@@ -27,7 +27,8 @@ import type { Step } from "@/stores/workflowStepStore";
 import localize from "@/utils/localization";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { invokeWorkflow, searchHistoryContents } from "./services";
+import { loadHistoryOptions } from "./historyOptions";
+import { invokeWorkflow } from "./services";
 import { getRequestedValue } from "./startValues";
 
 import WorkflowAnnotation from "../WorkflowAnnotation.vue";
@@ -56,8 +57,6 @@ interface Props {
     isRerun?: boolean;
     landingUuid?: string;
 }
-
-type PaginatedDataOption = Pick<DataOption, "id" | "src" | "name" | "hid" | "keep" | "tags">;
 
 const props = withDefaults(defineProps<Props>(), {
     targetHistory: "current",
@@ -275,18 +274,6 @@ function onChange(data: any) {
     formData.value = data;
 }
 
-function shapeContentsRow(row: any): PaginatedDataOption {
-    const src = row.history_content_type === "dataset_collection" ? "hdca" : "hda";
-    return {
-        id: row.id,
-        src,
-        name: row.name,
-        hid: row.hid,
-        keep: false,
-        tags: row.tags || [],
-    };
-}
-
 async function fetchStepOptions(
     name: string,
     src: string,
@@ -298,39 +285,8 @@ async function fetchStepOptions(
     if (!input) {
         return;
     }
-    const type = src === "hdca" ? "dataset_collection" : "dataset";
-    const extensions = (input.acceptable_extensions || []) as string[];
-    const limit = payload.limit || DEFAULT_OPTIONS_PAGE_SIZE;
-    const offset = payload.offset || 0;
     try {
-        const rows = await searchHistoryContents(props.model.historyId, {
-            extensions,
-            type,
-            tag: input.tag,
-            // ``data_collection`` parameters offer hidden collections too.
-            visibleOnly: input.type !== "data_collection",
-            search: payload.search,
-            offset,
-            limit,
-        });
-        const shaped: PaginatedDataOption[] = (rows || []).map(shapeContentsRow);
-        const base = (input.options?.[src] as PaginatedDataOption[]) || [];
-        const seen = new Set<string>(base.map((item) => `${item.id}_${item.src}`));
-        const merged = base.concat(
-            shaped.filter((item) => {
-                const key = `${item.id}_${item.src}`;
-                if (seen.has(key)) {
-                    return false;
-                }
-                seen.add(key);
-                return true;
-            }),
-        );
-        input.options = { ...(input.options || {}), [src]: merged };
-        input.options_meta = {
-            ...(input.options_meta || {}),
-            [src]: { offset, limit, has_more: shaped.length === limit },
-        };
+        await loadHistoryOptions(props.model.historyId, input, src, payload);
         // FormDisplay renders from an internal clone and only syncs
         // server-owned attributes when the inputs prop changes by identity.
         // A shallow array copy triggers that sync while preserving the clone's

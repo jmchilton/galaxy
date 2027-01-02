@@ -22,7 +22,7 @@ import { debounce } from "lodash";
 import { DEFAULT_OPTIONS_PAGE_SIZE } from "@/components/Form/Elements/FormData/types";
 import WorkflowIcons from "@/components/Workflow/icons";
 
-import { searchHistoryContents } from "./services";
+import { loadHistoryOptions } from "./historyOptions";
 
 import FormCard from "@/components/Form/FormCard.vue";
 import FormDisplay from "@/components/Form/FormDisplay.vue";
@@ -115,55 +115,13 @@ export default {
         _findInputByName(name) {
             return (this.localInputs || []).find((i) => i.name === name);
         },
-        _shapeContentsRow(row) {
-            const src = row.history_content_type === "dataset_collection" ? "hdca" : "hda";
-            return {
-                id: row.id,
-                src,
-                name: row.name,
-                hid: row.hid,
-                keep: false,
-                tags: row.tags || [],
-            };
-        },
         async _fetchStepOptions(name, src, payload = {}) {
             const input = this._findInputByName(name);
             if (!input || !this.historyId) {
                 return;
             }
-            const type = src === "hdca" ? "dataset_collection" : "dataset";
-            const extensions = input.acceptable_extensions || [];
-            const limit = payload.limit || DEFAULT_OPTIONS_PAGE_SIZE;
-            const offset = payload.offset || 0;
             try {
-                const rows = await searchHistoryContents(this.historyId, {
-                    extensions,
-                    type,
-                    tag: input.tag,
-                    // ``data_collection`` parameters offer hidden collections too.
-                    visibleOnly: input.type !== "data_collection",
-                    search: payload.search,
-                    offset,
-                    limit,
-                });
-                const shaped = (rows || []).map(this._shapeContentsRow);
-                const base = (input.options && input.options[src]) || [];
-                const seen = new Set(base.map((item) => `${item.id}_${item.src}`));
-                const merged = base.concat(
-                    shaped.filter((item) => {
-                        const key = `${item.id}_${item.src}`;
-                        if (seen.has(key)) {
-                            return false;
-                        }
-                        seen.add(key);
-                        return true;
-                    }),
-                );
-                input.options = { ...(input.options || {}), [src]: merged };
-                input.options_meta = {
-                    ...(input.options_meta || {}),
-                    [src]: { offset, limit, has_more: shaped.length === limit },
-                };
+                await loadHistoryOptions(this.historyId, input, src, payload);
                 // FormDisplay renders from an internal clone and only syncs
                 // server-owned attributes when the inputs prop changes by
                 // identity. Bump the array reference so the fetched options

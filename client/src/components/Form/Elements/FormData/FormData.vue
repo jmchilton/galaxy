@@ -30,7 +30,7 @@ import localize from "@/utils/localization";
 import { orList } from "@/utils/strings";
 
 import { matchCollectionType } from "./collectionMatch";
-import type { DataOption, ExtendedCollectionType } from "./types";
+import type { DataOption, ExtendedCollectionType, OptionsMetaEntry } from "./types";
 import {
     containsDataOption,
     dataOptionFinder,
@@ -66,13 +66,6 @@ type DialogResponse = DataOption[] | SingleOrMultipleHistoryItems;
 type SelectOption = {
     label: string;
     value: DataOption | null;
-};
-
-type OptionsMetaEntry = {
-    offset: number;
-    limit: number;
-    total_estimate?: number;
-    has_more: boolean;
 };
 
 const props = withDefaults(

@@ -179,6 +179,14 @@ export function mergeDataOptions(existing: DataOption[], incoming: DataOption[])
     );
 }
 
+/** Which page of a source was loaded last */
+export type OptionsMetaEntry = {
+    offset: number;
+    limit: number;
+    total_estimate?: number;
+    has_more: boolean;
+};
+
 export type ExtendedCollectionType = {
     columnDefinitions?: SampleSheetColumnDefinition[] | undefined;
     fields?: FieldDict[] | undefined;
