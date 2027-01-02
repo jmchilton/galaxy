@@ -1,4 +1,6 @@
 // utilities for populating the rule builder from parsed "fetch workbook"s.
+import { MAPPING_TARGETS } from "@/components/RuleBuilder/rule-definitions";
+
 import type {
     ColumnMappingType,
     ParsedFetchWorkbook,
@@ -78,61 +80,55 @@ function buildInitialMapping(parsedWorkbook: ParsedFetchWorkbook): RuleBuilderMa
     return columnMappings;
 }
 
-const COLUMN_TITLE_PREFIXES: Record<string, ColumnMappingType> = {
-    name: "name",
-    listname: "collection_name",
-    collectionname: "collection_name",
-    uri: "url",
-    url: "url",
-    urldeferred: "url_deferred",
-    deferredurl: "url_deferred",
-    genome: "dbkey",
-    dbkey: "dbkey",
-    build: "dbkey",
-    filetype: "file_type",
-    type: "file_type",
-    extension: "file_type",
-    info: "info",
-    tag: "tags",
-    grouptag: "group_tags",
-    nametag: "name_tag",
-    listidentifier: "list_identifiers",
-    pairedidentifier: "paired_identifier",
-    hashmd5sum: "hash_md5",
-    hashmd5: "hash_md5",
-    md5sum: "hash_md5",
-    md5: "hash_md5",
-    sha1hash: "hash_sha1",
-    hashsha1sum: "hash_sha1",
-    hashsha1: "hash_sha1",
-    sha1sum: "hash_sha1",
-    sha1: "hash_sha1",
-    sha256hash: "hash_sha256",
-    hashsha256sum: "hash_sha256",
-    hashsha256: "hash_sha256",
-    sha256sum: "hash_sha256",
-    sha256: "hash_sha256",
-    sha512hash: "hash_sha512",
-    hashsha512sum: "hash_sha512",
-    hashsha512: "hash_sha512",
-    sha512sum: "hash_sha512",
-    sha512: "hash_sha512",
-};
+// What follows is a copy of lib/galaxy/model/dataset_collections/rule_target_columns.py, which explains the rule.
+// Change both, and add cases to rule_target_column_specification.yml, which tests both.
+
+function columnTitleWords(columnTitle: string): string[] {
+    const spacedTitle = columnTitle
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .toLowerCase()
+        .replaceAll("(s)", "");
+    const words = spacedTitle.match(/[a-z]+|[0-9]+|(?:(?![a-z0-9])[\p{L}\p{N}])+/gu) ?? [];
+    return words.map((word) => word.replace(/(.)s$/, "$1"));
+}
+
+type ColumnTitles = { column_titles?: string[]; column_title_terms?: string[] };
+
+const TARGETS = Object.entries<ColumnTitles>(MAPPING_TARGETS);
+
+function targetTypesBy(key: keyof ColumnTitles): Map<string, ColumnMappingType> {
+    return new Map(
+        TARGETS.flatMap(([type, target]) =>
+            (target[key] ?? []).map((title) => [columnTitleWords(title).join(""), type]),
+        ),
+    );
+}
+
+const TARGET_TYPES_BY_TITLE = targetTypesBy("column_titles");
+const TARGET_TYPES_BY_TERM = targetTypesBy("column_title_terms");
+const TERMS = TARGETS.flatMap(([_type, target]) => target.column_title_terms ?? []);
+const MAX_TERM_WORDS = Math.max(...TERMS.map((term) => columnTitleWords(term).length));
+
+function withAndWithoutLastNumber(words: string[]): string[][] {
+    return /^[0-9]/.test(words.at(-1) ?? "") ? [words, words.slice(0, -1)] : [words];
+}
+
+function firstTargetType(
+    candidates: string[][],
+    targetTypes: Map<string, ColumnMappingType>,
+): ColumnMappingType | undefined {
+    return candidates.map((words) => targetTypes.get(words.join(""))).find((type) => type !== undefined);
+}
 
 export function columnTitleToTargetType(columnTitle: string): ColumnMappingType | undefined {
-    let normalizedTitle = columnTitle.toLowerCase().replace(/[\s()\-_]|optional/g, "");
-    if (!(normalizedTitle in COLUMN_TITLE_PREFIXES)) {
-        for (const key of Object.keys(COLUMN_TITLE_PREFIXES)) {
-            if (normalizedTitle.startsWith(key) || normalizedTitle.endsWith(key)) {
-                normalizedTitle = key;
-                break;
-            }
-        }
-    }
-
-    if (!(normalizedTitle in COLUMN_TITLE_PREFIXES)) {
-        return undefined;
-    }
-
-    return COLUMN_TITLE_PREFIXES[normalizedTitle] as string;
+    const words = columnTitleWords(columnTitle).filter((word) => word !== "optional");
+    const titles = withAndWithoutLastNumber(words);
+    const wordsForTerms = words.filter((word) => word !== "forward" && word !== "reverse");
+    const lengths = Array.from({ length: MAX_TERM_WORDS }, (_, index) => MAX_TERM_WORDS - index);
+    const endings = withAndWithoutLastNumber(wordsForTerms).flatMap((title) =>
+        lengths.map((length) => title.slice(-length)),
+    );
+    const beginnings = lengths.map((length) => wordsForTerms.slice(0, length));
+    const terms = [...endings, ...beginnings];
+    return firstTargetType(titles, TARGET_TYPES_BY_TITLE) ?? firstTargetType(terms, TARGET_TYPES_BY_TERM);
 }

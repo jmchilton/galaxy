@@ -1,8 +1,10 @@
 """Map user-supplied workbook column headers onto Galaxy's column target types.
 
-Headers are matched loosely so that "MD5 Sum", "MD5" and "Hash MD5" all reach
-``hash_md5``. See ``rule_target_column_specification.yml`` for the cross-language
-set of accepted spellings.
+Headers are matched by their words, so that "MD5 Sum", "MD5" and "Hash MD5" all
+reach ``hash_md5``, and "Urine" or "Genotype" reach nothing. The accepted titles are in
+``rule_targets.yml``. ``columnTitleToTargetType`` in
+``client/src/components/Collections/wizard/fetchWorkbooks.ts`` is a copy of this rule for
+the workflow editor, so change both. ``rule_target_column_specification.yml`` tests both.
 """
 
 import re
@@ -14,61 +16,59 @@ from galaxy.model.dataset_collections.rule_target_models import (
     ColumnTarget,
     RuleBuilderMappingTargetKey,
     target_model_by_type,
+    target_models,
 )
 
-COLUMN_TITLE_PREFIXES: dict[str, RuleBuilderMappingTargetKey] = {
-    "name": "name",
-    # both spellings name the collection, not the dataset
-    "listname": "collection_name",
-    "collectionname": "collection_name",
-    "uri": "url",
-    "url": "url",
-    "urldeferred": "url_deferred",
-    "deferredurl": "url_deferred",
-    # genome build
-    "genome": "dbkey",
-    "dbkey": "dbkey",
-    "genomebuild": "dbkey",
-    "build": "dbkey",
-    # datatype/extension
-    "filetype": "file_type",
-    "extension": "file_type",
-    "fileextension": "file_type",
-    "type": "file_type",
-    "info": "info",
-    "tag": "tags",
-    "grouptag": "group_tags",
-    "nametag": "name_tag",
-    # collection structure
-    "listidentifier": "list_identifiers",
-    "pairedidentifier": "paired_identifier",
-    "hashmd5sum": "hash_md5",
-    "hashmd5": "hash_md5",
-    "md5sum": "hash_md5",
-    "md5": "hash_md5",
-    "sha1hash": "hash_sha1",
-    "hashsha1sum": "hash_sha1",
-    "hashsha1": "hash_sha1",
-    "sha1sum": "hash_sha1",
-    "sha1": "hash_sha1",
-    "sha256hash": "hash_sha256",
-    "hashsha256sum": "hash_sha256",
-    "hashsha256": "hash_sha256",
-    "sha256sum": "hash_sha256",
-    "sha256": "hash_sha256",
-    "sha512hash": "hash_sha512",
-    "hashsha512sum": "hash_sha512",
-    "hashsha512": "hash_sha512",
-    "sha512sum": "hash_sha512",
-    "sha512": "hash_sha512",
+
+def _column_title_words(column_title: str) -> list[str]:
+    """Split a header into lower case words without their plural "s" or "(s)".
+
+    Letters and digits are separate words, and so are the letters a to z and any
+    others. A capital after a small letter starts a new word too. So "url1",
+    "fastqURL" and "文件URL" all have the word "url".
+    """
+    spaced_title = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", column_title).lower().replace("(s)", "")
+    words = re.findall(r"[a-z]+|[0-9]+|[^\W0-9_a-z]+", spaced_title)
+    return [re.sub(r"(.)s$", r"\1", word) for word in words]
+
+
+_TARGETS = target_models()
+
+TARGET_TYPES_BY_TITLE: dict[str, RuleBuilderMappingTargetKey] = {
+    "".join(_column_title_words(title)): target_type
+    for target_type, target in _TARGETS.items()
+    for title in target.column_titles
 }
+TARGET_TYPES_BY_TERM: dict[str, RuleBuilderMappingTargetKey] = {
+    "".join(_column_title_words(term)): target_type
+    for target_type, target in _TARGETS.items()
+    for term in target.column_title_terms
+}
+# No term is longer, so a very long header needs no more lookups than a short one.
+MAX_TERM_WORDS = max(
+    len(_column_title_words(term)) for target in _TARGETS.values() for term in target.column_title_terms
+)
+
+
+def _with_and_without_last_number(words: list[str]) -> list[list[str]]:
+    """A last number can be part of a name, as in "SHA-256", or count columns, as in "URI 2"."""
+    return [words, words[:-1]] if words and re.match("[0-9]", words[-1]) else [words]
+
+
+def _first_target_type(
+    candidates: list[list[str]], target_types: dict[str, RuleBuilderMappingTargetKey]
+) -> RuleBuilderMappingTargetKey | None:
+    for words in candidates:
+        target_type = target_types.get("".join(words))
+        if target_type:
+            return target_type
+    return None
 
 
 def column_title_to_target_type(column_title: str) -> RuleBuilderMappingTargetKey | None:
     """Map a raw workbook header to a target type, or None if unrecognized.
 
-    Matching ignores case, whitespace, ``()-_`` and the word "optional", and falls
-    back to prefix/suffix matching so numbered columns still resolve.
+    Case, punctuation, a number at the end and the word "optional" don't matter.
 
     >>> column_title_to_target_type("Name")
     'name'
@@ -78,24 +78,20 @@ def column_title_to_target_type(column_title: str) -> RuleBuilderMappingTargetKe
     'url'
     >>> column_title_to_target_type("Genome Build")
     'dbkey'
-    >>> column_title_to_target_type("Unknown Column") is None
+    >>> column_title_to_target_type("Genome size") is None
     True
     """
-    normalized_title = re.sub(r"[\s\(\)\-\_]|optional", "", column_title.lower())
-    if normalized_title not in COLUMN_TITLE_PREFIXES:
-        for key in COLUMN_TITLE_PREFIXES.keys():
-            if normalized_title.startswith(key):
-                normalized_title = key
-                break
-            elif normalized_title.endswith(key):
-                normalized_title = key
-                break
-
-    if normalized_title not in COLUMN_TITLE_PREFIXES:
-        return None
-
-    column_type: RuleBuilderMappingTargetKey = COLUMN_TITLE_PREFIXES[normalized_title]
-    return column_type
+    words = [word for word in _column_title_words(column_title) if word != "optional"]
+    titles = _with_and_without_last_number(words)
+    # "FASTQ URL (forward)" ends with a term too. This is only for terms, a "Forward tag" is a barcode.
+    words_for_terms = [word for word in words if word not in ("forward", "reverse")]
+    # A header is about its last words, "MD5 URL" is a link. Longer terms go first, so that
+    # "FASTQ deferred URL" isn't a plain link.
+    lengths = range(MAX_TERM_WORDS, 0, -1)
+    endings = [title[-length:] for title in _with_and_without_last_number(words_for_terms) for length in lengths]
+    beginnings = [words_for_terms[:length] for length in lengths]
+    terms = endings + beginnings
+    return _first_target_type(titles, TARGET_TYPES_BY_TITLE) or _first_target_type(terms, TARGET_TYPES_BY_TERM)
 
 
 @dataclass

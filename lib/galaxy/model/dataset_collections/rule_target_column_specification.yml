@@ -5,7 +5,9 @@
 # utilities for doing this is valuable.
 #
 # Each case gives a column_header a user might type and the maps_to target type it
-# must resolve to. Matching ignores case, whitespace, ()-_ and the word "optional".
+# must resolve to, or null if Galaxy must ignore the column. Headers are matched by
+# their words. Case, punctuation, a number at the end and the word "optional" don't
+# matter.
 #
 # Run by test/unit/data/dataset_collections/test_column_to_target_mapping.py and, via
 # a symlink into client/src/components/Collections/wizard/, by fetchWorkbooks.test.ts.
@@ -272,3 +274,89 @@
 - doc: "'FASTQ SHA-1 hash' maps to hash_sha1"
   column_header: "FASTQ SHA-1 hash"
   maps_to: "hash_sha1"
+
+# Numbers, "optional", "forward" and word breaks
+- doc: "'URL deferred 1' maps to url_deferred"
+  column_header: "URL deferred 1"
+  maps_to: "url_deferred"
+- doc: "'FASTQ deferred URL' maps to url_deferred"
+  column_header: "FASTQ deferred URL"
+  maps_to: "url_deferred"
+- doc: "'Name Tag 1' maps to name_tag"
+  column_header: "Name Tag 1"
+  maps_to: "name_tag"
+- doc: "'FASTQ URL 1' maps to url"
+  column_header: "FASTQ URL 1"
+  maps_to: "url"
+- doc: "'FASTQ URL (forward)' maps to url"
+  column_header: "FASTQ URL (forward)"
+  maps_to: "url"
+- doc: "'FASTQ URL (reverse)' maps to url"
+  column_header: "FASTQ URL (reverse)"
+  maps_to: "url"
+- doc: "'url_md5' maps to hash_md5"
+  column_header: "url_md5"
+  maps_to: "hash_md5"
+- doc: "'General Purpose Tag(s)' maps to tags"
+  column_header: "General Purpose Tag(s)"
+  maps_to: "tags"
+
+# Headers that only begin or end like a name Galaxy knows
+- doc: "the letters of 'uri' in 'Urine' are not a word"
+  column_header: "Urine"
+  maps_to: null
+- doc: "the letters of 'type' in 'Genotype' are not a word"
+  column_header: "Genotype"
+  maps_to: null
+- doc: "the letters of 'info' in 'Informed consent' are not a word"
+  column_header: "Informed consent"
+  maps_to: null
+- doc: "'Åtag' is not 'tag'"
+  column_header: "Åtag"
+  maps_to: null
+
+# Everyday words that are only a part of the header
+- doc: "'Sample type' is about something else"
+  column_header: "Sample type"
+  maps_to: null
+- doc: "'Patient name' is about something else"
+  column_header: "Patient name"
+  maps_to: null
+- doc: "'File name' is about something else"
+  column_header: "File name"
+  maps_to: null
+- doc: "'Genome size' is about something else"
+  column_header: "Genome size"
+  maps_to: null
+- doc: "'Genome assembly size' is about something else"
+  column_header: "Genome assembly size"
+  maps_to: null
+- doc: "'Genome build date' is about something else"
+  column_header: "Genome build date"
+  maps_to: null
+- doc: "'Build date' is about something else"
+  column_header: "Build date"
+  maps_to: null
+- doc: "'Extension temperature' is about something else"
+  column_header: "Extension temperature"
+  maps_to: null
+- doc: "'Sample info' is about something else"
+  column_header: "Sample info"
+  maps_to: null
+- doc: "'Barcode tag' is about something else"
+  column_header: "Barcode tag"
+  maps_to: null
+- doc: "'Forward tag' is about something else"
+  column_header: "Forward tag"
+  maps_to: null
+- doc: "'DATASTORE filetype' is about something else"
+  column_header: "DATASTORE filetype"
+  maps_to: null
+
+# Headers that are no name at all
+- doc: "an empty header is ignored"
+  column_header: ""
+  maps_to: null
+- doc: "'constructor' is ignored"
+  column_header: "constructor"
+  maps_to: null

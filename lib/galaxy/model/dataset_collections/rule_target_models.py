@@ -38,6 +38,8 @@ class ColumnTarget(BaseModel):
     advanced: bool | None = False
     requiresFtp: bool | None = False
     example_column_names: list[str] | None = None
+    column_titles: list[str] = []
+    column_title_terms: list[str] = []
 
     @property
     def example_column_names_as_str(self) -> str | None:

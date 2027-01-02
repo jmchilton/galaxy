@@ -74,6 +74,17 @@ class TestWorkbookMapping(SeleniumTestCase, UsesUploadActivity):
         self._assert_mapping(mapping, 2, "file_type", [2])
 
     @selenium_test
+    def test_unrelated_columns_of_workbook_are_ignored(self):
+        """Genotype, Urine and Genome size are no file type, link or genome build."""
+        self.upload_context("rule").upload_workbook(self._workbook(5))
+
+        mapping = self._mapping(3)
+        self._assert_mapping(mapping, 0, "list_identifiers", [0])
+        self._assert_mapping(mapping, 1, "url", [1])
+        self._assert_mapping(mapping, 2, "dbkey", [2])
+        self.screenshot("rule_builder_workbook_unrelated_columns")
+
+    @selenium_test
     def test_list_paired_collection_mapping_from_workbook(self):
         """Two URL columns per row are split into forward and reverse elements."""
         self.upload_context("rule").upload_workbook(self._workbook(3))

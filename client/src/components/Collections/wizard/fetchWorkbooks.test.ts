@@ -45,12 +45,7 @@ describe("column name to rule builder mapping targets", () => {
     it("should follow the specifications laid out in rule_target_column_specification.yml", () => {
         SPECIFICATIONS.forEach((spec: SpecificationTest) => {
             const { column_header, maps_to } = spec;
-            const columnType = columnTitleToTargetType(column_header);
-            if (maps_to === null) {
-                expect(columnType).toBeUndefined();
-            } else {
-                expect(columnType).toBe(maps_to);
-            }
+            expect(columnTitleToTargetType(column_header) ?? null, `column header '${column_header}'`).toBe(maps_to);
         });
     });
 });
