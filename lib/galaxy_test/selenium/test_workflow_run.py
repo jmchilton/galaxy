@@ -526,7 +526,7 @@ steps:
     @selenium_test
     @managed_history
     def test_collection_input_sample_sheet_from_workbook_with_extra_columns(self):
-        """Extra columns neither replace a sample's link and identifier nor set a file type or genome."""
+        """Extra columns can add tags, but not replace a sample's link and identifier or set a file type or genome."""
         history_id = self.current_history_id()
         workflow_id = self.workflow_populator.upload_yaml_workflow("""
 class: GalaxyWorkflow
@@ -541,13 +541,12 @@ inputs:
       optional: false
 steps: {}
 """)
-        rows = [
-            ["URI", "Element identifier", "condition", "Download URL", "List Identifier", "Genotype", "Genome size"]
-        ]
+        ignored_columns = ["Download URL", "List Identifier", "Genotype", "Genome size"]
+        rows = [["URI", "Element identifier", "condition", *ignored_columns, "Group Tag", "Name Tag"]]
         for identifier in ("sample1", "sample2"):
             url = self.dataset_populator.base64_url_for_bytes(f"{identifier} content\n".encode())
             portal_url = self.dataset_populator.base64_url_for_bytes(b"data portal\n")
-            rows.append([url, identifier, "control", portal_url, "batch1", "wt", "3.1 Gb"])
+            rows.append([url, identifier, "control", portal_url, "batch1", "wt", "3.1 Gb", "treated", "liver"])
 
         self.workflow_run_with_id(workflow_id)
         workflow_run = self.components.workflow_run
@@ -559,7 +558,7 @@ steps: {}
             self.set_file_input(sample_sheet.workbook_file_input.wait_for_present(), workbook.name)
             sample_sheet.grid_cell(row_index=1, column_name="condition").wait_for_visible()
         message = sample_sheet.ignored_columns_message.wait_for_text()
-        assert "Download URL, List Identifier, Genotype, Genome size." in message
+        assert f"{', '.join(ignored_columns)}." in message
         self.screenshot("workflow_run_sample_sheet_extra_columns")
         sample_sheet.wizard_next_button.wait_for_and_click()
         sample_sheet.collection_created_message.wait_for_visible(wait_type=self.wait_types.JOB_COMPLETION)
@@ -573,6 +572,7 @@ steps: {}
             details = self.dataset_populator.get_history_dataset_details(history_id, dataset_id=dataset["id"])
             assert details["file_ext"] == "txt"
             assert details["genome_build"] == "?"
+            assert sorted(details["tags"]) == ["group:treated", "name:liver"]
 
     def _expect_chipseq_table(self, history_id: str, hid: int):
         self.history_panel_wait_for_hid_ok(hid)

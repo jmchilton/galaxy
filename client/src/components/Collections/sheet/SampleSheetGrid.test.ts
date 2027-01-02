@@ -485,6 +485,41 @@ describe("SampleSheetGrid", () => {
             expect(reverse).toMatchObject({ name: "reverse", url: "https://example.org/a_2.fq", MD5: "abc" });
         });
 
+        it("tags both files of a pair with all types of tags", async () => {
+            const workbook = {
+                rows: [
+                    {
+                        url: "https://example.org/a_1.fq",
+                        url_1: "https://example.org/a_2.fq",
+                        list_identifiers: "a",
+                        tags: "batch1, batch2",
+                        group_tags: "treated; day:1,",
+                        name_tag: "liver",
+                    },
+                    {
+                        url: "https://example.org/b_1.fq",
+                        url_1: "https://example.org/b_2.fq",
+                        list_identifiers: "b",
+                        tags: null,
+                        group_tags: " ",
+                        name_tag: null,
+                    },
+                ],
+                extra_columns: [
+                    { title: "Tags", type: "tags", type_index: 0 },
+                    { title: "Group Tags", type: "group_tags", type_index: 0 },
+                    { title: "Name Tag", type: "name_tag", type_index: 0 },
+                ],
+                parse_log: [],
+            } as InitialElements;
+            const wrapper = await mountGrid(workbook, [], "sample_sheet:paired");
+
+            const elements = (await fetchTarget(wrapper)).elements as { elements: { tags?: string[] }[] }[];
+            const tags = ["batch1", "batch2", "group:treated", "group:day:1", "name:liver"];
+            expect(elements[0]!.elements.map((element) => element.tags)).toEqual([tags, tags]);
+            expect(elements[1]!.elements.map((element) => element.tags ?? [])).toEqual([[], []]);
+        });
+
         it("fetches a lone URL of a paired_or_unpaired sheet as unpaired", async () => {
             const wrapper = await mountGrid(
                 [["https://example.org/a.fq", "", "a"]],

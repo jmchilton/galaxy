@@ -283,6 +283,13 @@ function toApiRow(row: AgRowData): SampleSheetColumnValueT[] {
     return columnDefinitionList.value.map((colDef) => row[colDef.name] as SampleSheetColumnValueT);
 }
 
+/** What comes before the tags of each type of tag column. */
+const TAG_PREFIXES: Partial<Record<ParsedFetchWorkbookColumn["type"], string>> = {
+    tags: "",
+    group_tags: "group:",
+    name_tag: "name:",
+};
+
 function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeIndex: number) {
     // Apply extra metadata from the row to the UrlDataElement
 
@@ -292,14 +299,17 @@ function attachExtraMetadata(row: AgRowData, urlElement: UrlDataElement, typeInd
         const extraValue = row[extraColumn.type] as string | undefined;
         const extraColumnType = extraColumn.type;
         const extraColumnTypeIndex = extraColumn.type_index ?? 0;
+        const tagPrefix = TAG_PREFIXES[extraColumnType];
         if (extraColumnType == "dbkey") {
             urlElement.dbkey = extraValue || dbKey.value || "?";
         } else if (extraColumnType == "file_type") {
             urlElement.ext = extraValue || extension.value || "auto";
         } else if (extraColumnType == "name" && extraValue) {
             urlElement.name = extraValue;
-        } else if (extraColumnType == "tags" && extraValue) {
-            urlElement.tags = extraValue.split(",").map((tag) => tag.trim());
+        } else if (tagPrefix !== undefined && extraValue) {
+            // The server splits tags at both characters too.
+            const tags = extraValue.split(/[,;]/).map((tag) => tag.trim());
+            urlElement.tags = [...(urlElement.tags ?? []), ...tags.filter(Boolean).map((tag) => tagPrefix + tag)];
         } else if (extraColumnType == "info") {
             urlElement.info = extraValue;
         } else if (extraColumnType == "hash_md5" && typeIndex === extraColumnTypeIndex && extraValue) {
