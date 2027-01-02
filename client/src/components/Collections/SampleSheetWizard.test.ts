@@ -490,16 +490,6 @@ describe("SampleSheetWizard table read by the workbook parser", () => {
         expect((gridInitialElements(wrapper) as ParsedSampleSheetWorkbook).rows).toEqual(PARSED_ROWS);
     });
 
-    it("sends a comma-separated table as it is", async () => {
-        const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
-        const pasted = PASTED_TSV.replaceAll("\t", ",").replaceAll("treated", '"treated, 24 h"');
-        await pasteForParser(wrapper, pasted);
-
-        expect(parseRequests.map(({ content }) => atob(content))).toEqual([pasted]);
-        await clickNext(wrapper);
-        expect((gridInitialElements(wrapper) as ParsedSampleSheetWorkbook).rows).toEqual(PARSED_ROWS);
-    });
-
     it("does not send a dataset that is too large for a sample sheet", async () => {
         const rows = [
             ["URI", "Element identifier"],

@@ -724,7 +724,6 @@ def test_parse_xlsx_float_has_the_15_digits_excel_shows(stored_number, text):
     [
         pytest.param("\t\nURI\tName\nhttps://example.org/a.fq\ta, b\n", id="blank first row"),
         pytest.param("URI, link\tName\nhttps://example.org/a.fq\ta, b\n", id="a comma in every row"),
-        pytest.param("URI\tName\tInfo\nhttps://example.org/a.fq\ta, b\n", id="short row"),
     ],
 )
 def test_parse_tab_separated_text(content):

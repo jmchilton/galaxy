@@ -78,9 +78,10 @@ describe("readSampleSheetTable", () => {
     });
 
     it.each([
-        ["a header row", `URI,Name,Condition,Replicate\n${URI}`],
-        ["semicolons", `URI;Name;Condition;Replicate\n${URI}`],
-    ])("sends a comma-separated table as it is: %s", (_, text) => {
+        ["commas", `URI,Element identifier,Condition\n${URI},s1,"wt, 24 h"`],
+        ["semicolons", `URI;Element identifier;Condition\n${URI};s1;wt, 24 h`],
+        ["a blank line at the top", `\nURI,Element identifier,Condition\n${URI},s1,wt`],
+    ])("leaves a table with a comma-separated header row as it is: %s", (_, text) => {
         expect(encodedText(text)).toBe(text);
     });
 
@@ -92,11 +93,9 @@ describe("readSampleSheetTable", () => {
         });
     });
 
-    it.each([
-        ["tabs", `URI\tName\tCondition, time\tReplicate`],
-        ["spaces", `URI Name Condition Replicate`],
-    ])("splits a table with %s", (_, header) => {
-        expect(encodedText(`${header}\n${URI}`)).toBe(`${header.replaceAll(/ (?!time)/g, "\t")}\n${URI}`);
+    it("does not take a comma in a title for the separator of a table with tabs", () => {
+        const header = "URI\tName\tCondition, time";
+        expect(encodedText(`${header}\n${URI}\ts1\t"5 mg`)).toBe(`${header}\n${URI}\ts1\t"""5 mg"`);
     });
 
     it("sends rows as UTF-8 TSV", () => {
@@ -104,7 +103,7 @@ describe("readSampleSheetTable", () => {
         expect(encodedText(tsv)).toBe(tsv);
     });
 
-    it("keeps blank lines", () => {
+    it("splits a table at spaces and keeps its blank lines", () => {
         expect(encodedText(`URI Name\r\n\r\n${URI} s1`)).toBe(`URI\tName\n\n${URI}\ts1`);
     });
 
