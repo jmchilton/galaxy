@@ -236,7 +236,8 @@ def _match_rows_to_column_types(workbook: ReadOnlyWorkbook, rows: ParsedRows, pa
     metadata columns and the ``string`` and ``element_identifier`` columns, so a
     sample named ``1`` is the same identifier from an Excel file as from a text
     file. The cells of ``int``, ``float`` and ``boolean`` columns are read by
-    ``_typed_column_value``.
+    ``_typed_column_value``. Empty cells are not made to agree: ``_column_value``
+    says how they are read.
 
     A row of a text file can end before its last columns. The cells of optional
     columns that it lacks are read as empty cells.
@@ -263,8 +264,9 @@ def _column_value(
 
     A blank cell of an Excel file is ``None``. Any other empty cell of an optional
     column, also one that holds only whitespace, is ``""`` if the column accepts
-    that as a value and ``None`` otherwise. An empty cell of a required column is
-    read like any other, for validation to check.
+    that as a value and ``None`` otherwise. In a required column it stays as it is,
+    for validation to check, except that it is false in a ``boolean`` column of a
+    text file.
     """
     if value is None:
         return None
@@ -296,7 +298,7 @@ def _typed_column_value(
     column_definition: SampleSheetColumnDefinitionModel,
     boolean_from_text: Callable[[str, bool], bool | None],
 ) -> SampleSheetColumnValueT:
-    """Return the value of a cell in an ``int``, ``float`` or ``boolean`` column, which isn't ``None``.
+    """Return the value of a cell in an ``int``, ``float`` or ``boolean`` column. ``value`` is not ``None``.
 
     A number in a number column or a boolean in a ``boolean`` column of an Excel
     file is returned as it is, for validation to check, except that a whole

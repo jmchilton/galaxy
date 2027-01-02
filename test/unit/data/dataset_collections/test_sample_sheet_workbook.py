@@ -703,7 +703,7 @@ class TestEmptyCells:
 
     @pytest.mark.parametrize("column_type", COLUMN_TYPES)
     @pytest.mark.parametrize("cell", ["", " "])
-    def test_text_file_cell_of_required_column_is_kept_for_validation(self, column_type, cell):
+    def test_text_file_cell_of_required_column_is_kept_or_is_false(self, column_type, cell):
         value = _parse_cell(cell, {"type": column_type, "optional": False})
         assert value == (False if column_type == "boolean" else cell)
 
@@ -734,7 +734,7 @@ class TestEmptyCells:
             ],
             content=base64.b64encode(text.encode("utf-8")).decode("utf-8"),
         )
-        # The required cell stays missing, for validation to refuse.
+        # The required cell stays missing. It is refused, or gets a default in a sheet for an existing collection.
         assert parse_workbook(payload).rows == [
             {"url": "https://example.org/a.fastq.gz", "list_identifiers": "s1", "replicate": None, "note": ""}
         ]
