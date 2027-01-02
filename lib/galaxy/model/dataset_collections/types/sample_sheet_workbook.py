@@ -241,14 +241,18 @@ def _match_rows_to_column_types(workbook: ReadOnlyWorkbook, rows: ParsedRows, pa
     An empty cell of an Excel file stays ``None``. From a text file it is ``None``
     in an optional column, or ``""`` if the column accepts that as a value. In a
     required column it stays as it is, for validation to check, or is false in a
-    ``boolean`` column. A cell that holds only whitespace is empty too.
+    ``boolean`` column. A cell that holds only whitespace is empty too, and so is
+    the cell of an optional column that is missing as a row of a text file ends early.
 
     Boolean text that is neither true nor false stays text in an Excel file, for
     validation to report, and is false in a text file.
     """
     boolean_from_text = _boolean_from_excel_text if workbook.typed else _boolean_from_text_file_text
     column_definitions = {c.name: c for c in payload.column_definitions}
+    optional_columns = [c.name for c in payload.column_definitions if c.optional]
     for row in rows:
+        for column_name in optional_columns:
+            row.setdefault(column_name, "")
         for column_name, value in row.items():
             row[column_name] = _column_value(value, column_definitions.get(column_name), boolean_from_text)
 

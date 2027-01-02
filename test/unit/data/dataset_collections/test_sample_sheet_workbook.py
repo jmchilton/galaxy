@@ -722,6 +722,27 @@ class TestEmptyCells:
         value = _parse_cell(cell, {**case["column"], "optional": True}, as_text_file)
         assert value == ("" if case["accepts_empty_text"] else None)
 
+    def test_text_file_row_that_ends_early_has_empty_cells_in_optional_columns(self):
+        columns = [
+            {"name": "condition", "type": "string", "optional": False},
+            {"name": "replicate", "type": "int", "optional": True},
+            {"name": "note", "type": "string", "optional": True},
+        ]
+        header = ["URI", "Element identifier", *[str(column["name"]) for column in columns]]
+        # The separator of a text file with rows of other lengths is only found if it has enough full rows.
+        rows = [[f"https://example.org/{i}.fastq.gz", f"s{i}", "wt", "1", "first"] for i in range(20)]
+        rows += [["https://example.org/a.fastq.gz", "a", "mut"], ["https://example.org/b.fastq.gz", "b"]]
+        text = "\n".join("\t".join(row) for row in [header, *rows])
+        payload = ParseWorkbook(
+            collection_type="sample_sheet",
+            column_definitions=columns,
+            content=base64.b64encode(text.encode("utf-8")).decode("utf-8"),
+        )
+        *_, without_optional_cells, without_required_cell = parse_workbook(payload).rows
+        assert without_optional_cells["condition"] == "mut"
+        assert (without_optional_cells["replicate"], without_optional_cells["note"]) == (None, "")
+        assert "condition" not in without_required_cell
+
 
 class TestTypedExcelCells:
     """Excel cells holding numbers, dates and booleans."""
