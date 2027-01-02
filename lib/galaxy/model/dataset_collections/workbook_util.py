@@ -136,16 +136,19 @@ MappedRow = dict[int, Any]
 class ReadOnlyWorkbook(Protocol):
     typed: bool
     content_type: KnownContentTypes
+    # Whether the first row that isn't blank names the columns. A parser that also reads tables
+    # without a header row finds this out and sets it, before it reads titles or rows.
+    has_header_row: bool = True
 
     @property
     def first_row_number(self) -> int:
-        """The number of the first row that isn't blank, which is the header row if the sheet has one."""
+        """The number of the first row that isn't blank."""
 
     def first_row_cells(self, column_count: int) -> list[Any]:
         """Return the first cells of the first row that isn't blank, None for those that the row doesn't have."""
 
     def column_titles(self) -> list[str]:
-        """Return the column titles from the first (or only) worksheet."""
+        """Return the column titles from the first (or only) worksheet, none if it has no header row."""
 
     def iter_values_from_column(self, column_index: int) -> Iterator[Any]:
         """Iterate over the values in this column and all columns to the right of it."""
@@ -183,7 +186,7 @@ class ExcelReadOnlyWorkbook(ReadOnlyWorkbook):
 
     def column_titles(self) -> list[str]:
         """Return the column titles from the first worksheet."""
-        return read_column_header_titles(self._workbook.active, self.first_row_number)
+        return read_column_header_titles(self._workbook.active, self.first_row_number) if self.has_header_row else []
 
     def iter_values_from_column(self, column_index: int) -> Iterator[Any]:
         for (_, column_number), cell in self._workbook.active._cells.items():
@@ -309,11 +312,11 @@ class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
         return self._first_row[0]
 
     def first_row_cells(self, column_count: int) -> list[Any]:
-        cells = self.column_titles()[:column_count]
+        cells = self._first_row[1][:column_count]
         return [*cells, *[None] * (column_count - len(cells))]
 
     def column_titles(self) -> list[str]:
-        return self._first_row[1]
+        return self._first_row[1] if self.has_header_row else []
 
     def iter_values_from_column(self, column_index: int) -> Iterator[Any]:
         for row in self._read_rows():
@@ -597,11 +600,10 @@ def read_data_rows(
     required_column_index: int,
     required_column_title: str,
     ignored_texts: Collection[str] = frozenset(),
-    has_header_row: bool = True,
 ) -> list[dict[str, Any]]:
-    """Return the rows that hold data, each as its values by column name.
+    """Return the rows below the header row that hold data, each as its values by column name.
 
-    The first row that isn't blank is left out as the header row, unless ``has_header_row`` is false.
+    All rows are read if the workbook has no header row.
 
     ``column_names_by_index`` names the columns to read by their position counted from 0.
     Only their cells are read and kept, and they must include the identifying and required
@@ -620,7 +622,7 @@ def read_data_rows(
     rows: list[dict[str, Any]] = []
     incomplete_row_numbers: list[int] = []
     for row_number, row in workbook.iter_numbered_rows(column_names_by_index.keys()):
-        if has_header_row and row_number == workbook.first_row_number:
+        if workbook.has_header_row and row_number == workbook.first_row_number:
             continue
         if not _is_empty_cell(row, required_column_index):
             rows.append({column_names_by_index[column_index]: value for column_index, value in row.items()})

@@ -220,8 +220,7 @@ EXTRA_COLUMN_INSTRUCTIONS = [
 
 
 def parse_workbook(payload: ParseWorkbook) -> ParsedWorkbook:
-    workbook: ReadOnlyWorkbook = load_workbook_from_base64(payload.content)
-    _check_first_row(workbook, payload)
+    workbook = _load_sheet(payload)
     parse_log: SampleSheetParseLog = []
     parse_log.extend(parse_format_messages(workbook))
     extra_columns, inferred_columns_log = _read_extra_column_headers(workbook, payload)
@@ -232,7 +231,7 @@ def parse_workbook(payload: ParseWorkbook) -> ParsedWorkbook:
         rows=rows,
         extra_columns=[c.parsed_column for c in extra_columns],
         parse_log=parse_log,
-        missing_header_row=_read_missing_header_row(workbook, payload),
+        missing_header_row=None if workbook.has_header_row else _missing_header_row(workbook, payload),
     )
 
 
@@ -344,52 +343,41 @@ def _boolean_from_excel_text(text: str, optional: bool) -> bool | None:
     raise ValueError(f"Not a boolean: {text}")
 
 
-def _first_row_texts(workbook: ReadOnlyWorkbook, payload: AnyParseWorkbook) -> list[str]:
-    """Return what the first row has in the sheet's own columns, as text."""
+def _load_sheet(payload: AnyParseWorkbook) -> ReadOnlyWorkbook:
+    """Load the workbook and make sure that its columns are the sheet's own, as they are read by their position.
+
+    A table can start with its first sample instead of a header row, which shows as its first
+    cell is a link. Sheets for an existing collection have no links and always need a header row.
+    """
+    workbook = load_workbook_from_base64(payload.content)
     cells = workbook.first_row_cells(len(_column_titles(payload)))
-    return [(cell_value_to_text(cell) or "").strip() for cell in cells]
+    texts = [(cell_value_to_text(cell) or "").strip() for cell in cells]
+    workbook.has_header_row = not (_has_links(payload) and _is_link(texts[0]))
+    if workbook.has_header_row:
+        _check_header_row(texts, payload)
+    else:
+        _check_first_sample(texts, payload)
+    return workbook
 
 
-def _column_titles(payload: CreateWorkbook | AnyParseWorkbook) -> list[str]:
+def _column_titles(payload: AnyParseWorkbook) -> list[str]:
     return prefix_column_names(payload) + [column.name for column in payload.column_definitions]
 
 
-def _link_titles(payload: AnyParseWorkbook) -> list[str]:
-    return [column.title for column in prefix_columns(payload) if column.type == "url"]
+def _has_links(payload: AnyParseWorkbook) -> bool:
+    return prefix_columns(payload)[0].type == "url"
 
 
 def _is_link(text: str) -> bool:
+    """Whether a cell holds a link. Keep in step with ``isLink`` in the client's sampleSheetTable.ts."""
     return "://" in text
 
 
-def _has_header_row(workbook: ReadOnlyWorkbook, payload: AnyParseWorkbook) -> bool:
-    """Whether the first row is a header row, and not the first sample, which starts with its link.
-
-    Sheets for an existing collection have no links and always need their header row.
-    """
-    return not _link_titles(payload) or not _is_link(_first_row_texts(workbook, payload)[0])
-
-
-def _check_first_row(workbook: ReadOnlyWorkbook, payload: AnyParseWorkbook) -> None:
-    """Make sure that the sheet's values are in the right columns, as they are read by their position."""
-    texts = _first_row_texts(workbook, payload)
-    titles = _column_titles(payload)
-    link_titles = _link_titles(payload)
-    if _has_header_row(workbook, payload):
-        _check_header_row(texts, titles, num_freely_titled=len(prefix_columns(payload)), has_links=bool(link_titles))
-        return
-    for text, title in zip(texts, link_titles):
-        if text and not _is_link(text):
-            raise RequestParameterInvalidException(
-                f'The table has no header row, and "{text}" in the "{title}" column of its first row is not a URI. '
-                f"Columns must be in this order: {', '.join(titles)}."
-            )
-
-
-def _check_header_row(texts: list[str], titles: list[str], num_freely_titled: int, has_links: bool) -> None:
+def _check_header_row(texts: list[str], payload: AnyParseWorkbook) -> None:
     """Refuse a header row with other columns than the sheet's own. Links and identifiers can have any title."""
+    titles = _column_titles(payload)
     read_as_header = "The first row is read as a header row"
-    if has_links:
+    if _has_links(payload):
         read_as_header += f' because its first cell "{texts[0]}" is not a URI'
     num_columns = max((index for index, text in enumerate(texts, start=1) if text), default=0)
     if num_columns < len(titles):
@@ -397,7 +385,7 @@ def _check_header_row(texts: list[str], titles: list[str], num_freely_titled: in
             f"{read_as_header}. The header row has {num_columns} columns, "
             f"expected at least {len(titles)}: {', '.join(titles)}."
         )
-    for index in range(num_freely_titled, len(titles)):
+    for index in range(len(prefix_columns(payload)), len(titles)):
         if texts[index].lower() != titles[index].strip().lower():
             raise RequestParameterInvalidException(
                 f'{read_as_header}. Column {index + 1} of the header row is "{texts[index]}", '
@@ -405,9 +393,17 @@ def _check_header_row(texts: list[str], titles: list[str], num_freely_titled: in
             )
 
 
-def _read_missing_header_row(workbook: ReadOnlyWorkbook, payload: ParseWorkbook) -> MissingHeaderRow | None:
-    if _has_header_row(workbook, payload):
-        return None
+def _check_first_sample(texts: list[str], payload: AnyParseWorkbook) -> None:
+    """Refuse a table without a header row that has something else in the columns of the links."""
+    for column, text in zip(prefix_columns(payload), texts):
+        if column.type == "url" and text and not _is_link(text):
+            raise RequestParameterInvalidException(
+                f'The table has no header row, and "{text}" in the "{column.title}" column of its first row is not a URI. '
+                f"Columns must be in this order: {', '.join(_column_titles(payload))}."
+            )
+
+
+def _missing_header_row(workbook: ReadOnlyWorkbook, payload: ParseWorkbook) -> MissingHeaderRow:
     titles = _column_titles(payload)
     # A generated workbook has its instructions beside the sheet.
     ignored_texts = {"", *instruction_texts(_help_configuration(payload))}
@@ -424,14 +420,13 @@ def _read_extra_column_headers(
     required_prefix_columns = prefix_columns(payload)
     required_column_names = [c.name for c in required_prefix_columns] + [c.name for c in payload.column_definitions]
     num_required_columns = len(required_column_names)
-    column_titles = workbook.column_titles() if _has_header_row(workbook, payload) else []
+    column_titles = workbook.column_titles()
     extra_headers = column_titles[num_required_columns:]
     return column_titles_to_headers(extra_headers, column_offset=num_required_columns)
 
 
 def parse_workbook_for_collection(payload: ParseWorkbookForCollection) -> ParsedWorkbook:
-    workbook = load_workbook_from_base64(payload.content)
-    _check_first_row(workbook, payload)
+    workbook = _load_sheet(payload)
     parse_log: SampleSheetParseLog = []
     parse_log.extend(parse_format_messages(workbook))
     rows = _load_row_data(workbook, payload, [])
@@ -745,7 +740,6 @@ def _load_row_data(
         identifying_column_indexes=range(len(column_names)),
         required_column_index=0,
         required_column_title=the_prefix_columns[0].title,
-        has_header_row=_has_header_row(workbook, payload),
     )
 
 
