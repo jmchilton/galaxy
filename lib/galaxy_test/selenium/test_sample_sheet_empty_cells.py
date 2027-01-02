@@ -1,5 +1,7 @@
 from typing import Any
 
+from selenium.webdriver.common.keys import Keys
+
 from .framework import (
     managed_history,
     retry_assertion_during_transitions,
@@ -99,7 +101,9 @@ class TestSampleSheetEmptyCells(SeleniumTestCase, RunsWorkflows):
         sample_sheet = self.components.workflow_run.input.sample_sheet
         sample_sheet.grid_cell(row_index=row_index, column_name=column_name).wait_for_and_double_click()
         cell_input = sample_sheet.grid_cell_input(row_index=row_index, column_name=column_name)
-        cell_input.wait_for_and_clear_and_send_keys("")
+        # The grid only notices a change that is typed, which clear() isn't with Selenium.
+        text = cell_input.wait_for_value()
+        cell_input.wait_for_and_send_keys(Keys.END, Keys.BACKSPACE * len(text))
         cell_input.wait_for_and_send_enter()
 
     @retry_assertion_during_transitions
