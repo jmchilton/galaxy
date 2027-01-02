@@ -11,7 +11,7 @@ import localize from "@/utils/localization";
 
 import { type Mode, useCollectionCreator } from "./common/useCollectionCreator";
 import { invalidElementMessage } from "./common/useElementReconciliation";
-import { guessNameForPair } from "./pairing";
+import { findPairProblem, guessNameForPair, PAIR_PROBLEM_MESSAGES } from "./pairing";
 
 import GButton from "../BaseComponents/GButton.vue";
 import DelayedInput from "../Common/DelayedInput.vue";
@@ -85,6 +85,11 @@ const pairHasMixedExtensions = computed(() => {
         pairElements.value.reverse?.extension &&
         pairElements.value.forward.extension !== pairElements.value.reverse.extension
     );
+});
+
+const pairProblem = computed(() => {
+    const { forward, reverse } = pairElements.value;
+    return forward && reverse ? findPairProblem(forward.name ?? "", reverse.name ?? "") : undefined;
 });
 
 const {
@@ -420,6 +425,10 @@ function _guessNameForPair(fwd: HDASummary, rev: HDASummary, removeExtensions: b
                                 </GButton>
                             </div>
                             <div class="flex-grow-1">
+                                <GAlert v-if="pairProblem" class="mb-1" show variant="warning">
+                                    {{ localize(PAIR_PROBLEM_MESSAGES[pairProblem]) }}
+                                    {{ localize("If the pair is right, you can create it as it is.") }}
+                                </GAlert>
                                 <GAlert v-if="!exactlyTwoValidElements" show variant="warning">
                                     {{ localize("Exactly two elements are needed for the pair.") }}
                                     <span v-if="fromSelection">
@@ -441,7 +450,7 @@ function _guessNameForPair(fwd: HDASummary, rev: HDASummary, removeExtensions: b
                                         uri="galaxy.collections.collectionBuilder.whyHomogenousCollections"
                                         :text="localize('Why?')" />
                                 </GAlert>
-                                <GAlert v-else show variant="success">
+                                <GAlert v-else-if="!pairProblem" show variant="success">
                                     {{ localize("The Dataset Pair is ready to be created.") }}
                                     {{ localize("Provide a name and click the button below to create the pair.") }}
                                 </GAlert>

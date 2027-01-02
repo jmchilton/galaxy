@@ -124,4 +124,17 @@ describe("PairCollectionCreator", () => {
             "Invalid element",
         );
     });
+
+    it("warns about swapped files until they are swapped back", async () => {
+        const wrapper = await mountCreator([buildFakeDataset("a", 1, "s_R1.fq"), buildFakeDataset("b", 2, "s_R2.fq")]);
+
+        await clickDataset(wrapper, "b");
+        await clickDataset(wrapper, "a");
+        expect(wrapper.text()).toContain("Forward and reverse may be swapped.");
+        expect(wrapper.text()).not.toContain("ready to be created");
+
+        await wrapper.find("button.swap").trigger("click");
+        expect(wrapper.text()).not.toContain("may be swapped");
+        expect(wrapper.text()).toContain("ready to be created");
+    });
 });
