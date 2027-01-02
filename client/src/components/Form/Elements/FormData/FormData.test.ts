@@ -217,6 +217,28 @@ describe("FormData", () => {
         expect(wrapper.emitted()!.input![2]![0]).toEqual(null);
     });
 
+    it("scales linearly with the number of chosen datasets", async () => {
+        async function countIdReads(size: number) {
+            let reads = 0;
+            const items = Array.from({ length: size }, (_, hid) => ({
+                get id() {
+                    reads++;
+                    return `hda${hid}`;
+                },
+                hid,
+                name: `hdaName${hid}`,
+                src: "hda",
+                tags: [],
+            }));
+            const wrapper = createTarget({ value: { values: items }, multiple: true, options: { hda: items } });
+            await wrapper.setProps({ options: { hda: [...items] } });
+            expect(wrapper.findAll(SELECTED_VALUE).length).toBe(size);
+            return reads;
+        }
+        // Twice the datasets take about twice the reads. With 15 or more, the column select would be shown.
+        expect((await countIdReads(14)) / (await countIdReads(7))).toBeLessThan(2.5);
+    });
+
     it("properly sorts multiple datasets", async () => {
         const wrapper = createTarget({
             value: {

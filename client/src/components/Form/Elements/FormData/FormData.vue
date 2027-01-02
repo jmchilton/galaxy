@@ -3,6 +3,7 @@ import { faExclamation, faLink, faUnlink } from "@fortawesome/free-solid-svg-ico
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { useIntersectionObserver } from "@vueuse/core";
 import { BAlert, BFormCheckbox } from "bootstrap-vue";
+import { uniqBy } from "lodash";
 import { computed, onMounted, type Ref, ref, watch } from "vue";
 
 import {
@@ -176,34 +177,36 @@ const restrictedCollectionTypes = computed(() => (props.collectionTypes?.length 
  */
 const currentSource = computed(() => (currentVariant.value ? currentVariant.value.src : null));
 
+/** Finds the shown option of a value */
+const findOption = computed(() => dataOptionFinder(formattedOptions.value.flatMap((entry) => entry.value ?? [])));
+
+/**
+ * The options that match the incoming input value
+ */
+const selectedOptions = computed(() => {
+    const options = (props.value?.values ?? []).flatMap((entry) => findOption.value(entry) ?? []);
+    return currentVariant.value?.multiple ? options : options.slice(0, 1);
+});
+
+/**
+ * The option that a required input takes if nothing was chosen yet
+ */
+const defaultOption = computed(() => {
+    if (currentVariant.value?.multiple || props.optional) {
+        return undefined;
+    }
+    return formattedOptions.value[0]?.value ?? undefined;
+});
+
 /**
  * Interface between incoming input value and select field value
  */
 const currentValue = computed({
     get: () => {
-        const value: Array<DataOption> = [];
-        if (props.value) {
-            for (const v of props.value.values) {
-                const foundEntry = findDataOption(formattedOptions.value, v, (entry) => entry.value);
-                if (foundEntry && foundEntry.value) {
-                    value.push(foundEntry.value);
-                    if (!currentVariant.value?.multiple) {
-                        break;
-                    }
-                }
-            }
-            if (value.length > 0) {
-                return value;
-            }
+        if (selectedOptions.value.length > 0) {
+            return selectedOptions.value;
         }
-        if (!currentVariant.value?.multiple && !props.optional && formattedOptions.value.length > 0) {
-            const firstEntry = formattedOptions.value && formattedOptions.value[0];
-            if (firstEntry && firstEntry.value) {
-                value.push(firstEntry.value);
-                return value;
-            }
-        }
-        return undefined;
+        return defaultOption.value ? [defaultOption.value] : undefined;
     },
     set: (val) => {
         $emit("input", createValue(val));
@@ -473,12 +476,7 @@ function clearHighlighting(timeout = 1000) {
  */
 function createValue(val?: Array<DataOption> | DataOption | null) {
     if (val) {
-        let values = Array.isArray(val) ? val : [val];
-
-        // Remove duplicates
-        values = values.filter(
-            (value, index, self) => index === self.findIndex((v) => itemUniqueKey(v) === itemUniqueKey(value)),
-        );
+        const values = uniqBy(Array.isArray(val) ? val : [val], itemUniqueKey);
 
         if (variant.value && values.length > 0 && values[0]) {
             const isMultiple = values.length > 1;
