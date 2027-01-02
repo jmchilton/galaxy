@@ -6,11 +6,13 @@ workbooks.
 
 import base64
 import re
+from collections import Counter
 from collections.abc import (
     Collection,
     Iterator,
     Mapping,
 )
+from contextlib import suppress
 from csv import (
     Dialect,
     Error as CsvError,
@@ -284,21 +286,18 @@ def _find_dialect(file_like: StringIO) -> type[Dialect]:
     """
     sample = _sniff_sample(file_like)
     first_line = sample.partition("\n")[0]
-    first_cell = re.split(f"[{SNIFF_DELIMITERS}]", first_line)[0]
-    by_position = sorted(",;", key=lambda delimiter: (delimiter not in first_line, first_line.find(delimiter)))
-    for delimiter in ["\t", *by_position]:
-        try:
+    counts = Counter(re.findall(f"[{SNIFF_DELIMITERS}]", first_line))  # in the order they come in the line
+    starts_with_tab = next(iter(counts), None) == "\t"
+    for delimiter in ["\t"] if starts_with_tab else dict.fromkeys(["\t", *counts, *SNIFF_DELIMITERS]):
+        with suppress(CsvError):
             return Sniffer().sniff(sample, delimiters=delimiter)
-        except CsvError as e:
-            sniffer_error = e
-        if first_line.startswith(f"{first_cell}\t"):
-            return _excel_dialect("\t", first_line)
-    if "\t" in first_line:
+    if "\t" in counts:
         return _excel_dialect("\t", first_line)
-    dialect = _excel_dialect(max(by_position, key=first_line.count), first_line)
+    dialect = _excel_dialect(max(counts, key=counts.__getitem__, default=","), first_line)
+    first_cell = re.split("[,;]", first_line)[0]
     if "://" in first_cell or _has_cells_beyond_first_row(file_like, dialect):
         # Links and names can have commas and semicolons too, so these may not be delimiters.
-        raise sniffer_error
+        raise CsvError("Could not determine delimiter")
     return dialect
 
 
