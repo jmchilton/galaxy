@@ -45,6 +45,7 @@ import {
     useSampleSheetGrid,
 } from "./useSampleSheetGrid";
 
+import GAlert from "@/components/BaseComponents/GAlert.vue";
 import UploadSelect from "@/components/Upload/UploadSelect.vue";
 import UploadSelectExtension from "@/components/Upload/UploadSelectExtension.vue";
 
@@ -82,6 +83,10 @@ const isPaired = computed(
 );
 
 const fromWorkbookUpload = computed(() => "rows" in props.initialElements);
+
+const missingHeaderRow = computed(() =>
+    "rows" in props.initialElements ? props.initialElements.missing_header_row : undefined,
+);
 
 const extraColumns = computed<ParsedFetchWorkbookColumn[]>(() =>
     "rows" in props.initialElements ? props.initialElements.extra_columns || [] : [],
@@ -414,6 +419,17 @@ defineExpose({ attemptCreate });
         @drop.prevent="handleDrop"
         @dragover.prevent="isDragging = true"
         @dragleave.prevent="isDragging = false">
+        <GAlert
+            v-if="missingHeaderRow"
+            :variant="missingHeaderRow.has_unused_cells ? 'warning' : 'info'"
+            show
+            data-description="missing header row">
+            The table has no header row, so its columns were read in this order:
+            {{ missingHeaderRow.columns.join(", ") }}. Check that the values are in the right columns.
+            <template v-if="missingHeaderRow.has_unused_cells">
+                The cells after these columns are not used, as Galaxy can't tell what they are without a header row.
+            </template>
+        </GAlert>
         <AgGridVue
             v-model="rowData"
             :column-defs="columnDefs"

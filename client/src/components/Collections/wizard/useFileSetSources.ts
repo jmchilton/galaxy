@@ -8,6 +8,7 @@ export function useFileSetSources(isBusy: Ref<boolean>) {
     const pasteData = ref<string[][]>([] as string[][]);
     const pasteText = ref<string>("");
     const tabularDatasetContents = ref<string[][]>([] as string[][]);
+    const tabularDatasetText = ref<string>("");
     const uris = ref<RemoteFile[]>([]);
 
     async function setRemoteFilesFolder(uri: string) {
@@ -26,8 +27,9 @@ export function useFileSetSources(isBusy: Ref<boolean>) {
         setRemoteFilesFolder("gxftp://");
     }
 
-    function setDatasetContents(contents: string[][]) {
+    function setDatasetContents(contents: string[][], text: string) {
         tabularDatasetContents.value = contents;
+        tabularDatasetText.value = text;
     }
 
     function setPasteTable(newValue: string[][], text: string) {
@@ -39,6 +41,7 @@ export function useFileSetSources(isBusy: Ref<boolean>) {
         pasteData,
         pasteText,
         tabularDatasetContents,
+        tabularDatasetText,
         uris,
         setRemoteFilesFolder,
         onFtp,

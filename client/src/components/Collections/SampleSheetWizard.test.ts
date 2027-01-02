@@ -81,6 +81,14 @@ function serveFetchJobs(...jobStates: string[]) {
     );
 }
 
+function serveParseError(message: string) {
+    server.use(
+        http.post("/api/sample_sheet_workbook/parse", ({ response }) =>
+            response("4XX").json({ err_msg: message, err_code: 400008 }, { status: 400 }),
+        ),
+    );
+}
+
 interface MountOptions {
     columnDefinitions?: SampleSheetColumnDefinitions;
     stubs?: Record<string, object>;
@@ -317,7 +325,10 @@ describe("SampleSheetWizard table of links without values", () => {
     it("pairs pasted links automatically when a row has more than two", async () => {
         const wrapper = mountWizard("sample_sheet:paired");
         const [first, second, third, fourth] = SAMPLES.map((sample) => [`${sample}_1.fq`, `${sample}_2.fq`]);
-        const rows = [[...first!, ...second!], [...third!, ...fourth!]];
+        const rows = [
+            [...first!, ...second!],
+            [...third!, ...fourth!],
+        ];
         await pasteTable(wrapper, asTsv(rows.map((row) => row.map((name) => `${BASE}/${name}`))));
 
         expect(gridInitialElements(wrapper)).toEqual(
@@ -326,7 +337,7 @@ describe("SampleSheetWizard table of links without values", () => {
     });
 });
 
-describe("SampleSheetWizard pasted table with a header row", () => {
+describe("SampleSheetWizard table read by the workbook parser", () => {
     const COLUMNS: SampleSheetColumnDefinitions = [
         { name: "Condition", type: "string", optional: false },
         { name: "Replicate", type: "int", optional: false },
@@ -346,6 +357,8 @@ describe("SampleSheetWizard pasted table with a header row", () => {
         ),
     ].join("\n");
 
+    const HEADER_ERROR = 'Column 4 of the header row is "Replicate", expected "Condition".';
+
     let parseRequests: { collection_type: string; prefix_columns_type: string; content: string }[] = [];
 
     beforeEach(() => {
@@ -359,18 +372,21 @@ describe("SampleSheetWizard pasted table with a header row", () => {
         );
     });
 
-    async function pasteWithHeader(wrapper: VueWrapper, content: string) {
-        await wrapper.find("[data-import-source-from='pasted_table']").trigger("click");
-        await clickNext(wrapper);
-        await wrapper.find(".paste-data textarea").setValue(content);
-        // the parse request is debounced
+    async function parseDebounce() {
         await new Promise((resolve) => setTimeout(resolve, 400));
         await flushPromises();
     }
 
+    async function pasteForParser(wrapper: VueWrapper, content: string) {
+        await wrapper.find("[data-import-source-from='pasted_table']").trigger("click");
+        await clickNext(wrapper);
+        await wrapper.find(".paste-data textarea").setValue(content);
+        await parseDebounce();
+    }
+
     it("fills the sheet from the parsed table", async () => {
         const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
-        await pasteWithHeader(wrapper, PASTED_TSV);
+        await pasteForParser(wrapper, PASTED_TSV);
 
         expect(parseRequests).toHaveLength(1);
         expect(parseRequests[0]?.collection_type).toBe("sample_sheet:paired");
@@ -394,20 +410,78 @@ describe("SampleSheetWizard pasted table with a header row", () => {
         const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
         const [header, firstRow, ...otherRows] = PASTED_TSV.split("\n");
         const pasted = [header, firstRow, "", "", ...otherRows].join("\n");
-        await pasteWithHeader(wrapper, pasted);
+        await pasteForParser(wrapper, pasted);
 
         expect(parseRequests.map(({ content }) => atob(content))).toEqual([pasted]);
         expect(wrapper.find(".go-next-btn").attributes("disabled")).toBeUndefined();
     });
 
-    it("explains a header whose columns are out of order and does not continue", async () => {
+    it("shows why a table was refused and does not continue", async () => {
+        serveParseError(HEADER_ERROR);
         const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
-        await pasteWithHeader(wrapper, PASTED_TSV.replace("Condition\tReplicate", "Replicate\tCondition"));
+        await pasteForParser(wrapper, PASTED_TSV.replace("Condition\tReplicate", "Replicate\tCondition"));
+
+        expect(wrapper.find("[data-description='sample sheet paste error']").text()).toContain(HEADER_ERROR);
+        expect(wrapper.find(".go-next-btn").attributes("disabled")).toBeDefined();
+    });
+
+    it("does not continue with a header row alone", async () => {
+        server.use(
+            http.post("/api/sample_sheet_workbook/parse", ({ response }) =>
+                response(200).json({ rows: [], extra_columns: [], parse_log: [] }),
+            ),
+        );
+        const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
+        await pasteForParser(wrapper, PASTED_TSV.split("\n")[0]!);
+
+        expect(wrapper.find("[data-description='sample sheet paste error']").text()).toContain("no rows of data");
+        expect(wrapper.find(".go-next-btn").attributes("disabled")).toBeDefined();
+    });
+
+    it("parses pasted pairs with values and no header row instead of pairing them", async () => {
+        const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
+        const samples = PASTED_TSV.split("\n").slice(1).join("\n");
+        await pasteForParser(wrapper, samples);
+
+        expect(parseRequests.map(({ content }) => atob(content))).toEqual([samples]);
+        await clickNext(wrapper);
+        expect((gridInitialElements(wrapper) as ParsedSampleSheetWorkbook).rows).toEqual(PARSED_ROWS);
+    });
+
+    it("keeps the names of pasted pairs without values", async () => {
+        const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
+        const rows = SAMPLES.map((sample, index) => [forwardUri(sample), reverseUri(sample), `patient ${index}`]);
+        await pasteTable(wrapper, asTsv(rows));
 
         expect(parseRequests).toHaveLength(0);
-        expect(wrapper.find("[data-description='sample sheet paste error']").text()).toContain(
-            'Column 4 of the header row is "Replicate", expected "Condition"',
-        );
+        expect(gridInitialElements(wrapper)).toEqual(rows);
+    });
+
+    it("parses a dataset with values", async () => {
+        const rows = SAMPLES.map((sample) => [forwardUri(sample), sample, "treated", "1"]);
+        const wrapper = mountWizard("sample_sheet", {
+            columnDefinitions: COLUMNS,
+            stubs: { SelectDataset: selectDatasetStub(rows) },
+        });
+        await selectDataset(wrapper);
+        await parseDebounce();
+
+        expect(parseRequests.map(({ content }) => atob(content))).toEqual([asTsv(rows)]);
+        await clickNext(wrapper);
+        expect((gridInitialElements(wrapper) as ParsedSampleSheetWorkbook).rows).toEqual(PARSED_ROWS);
+    });
+
+    it("shows why a dataset was refused and does not continue", async () => {
+        serveParseError(HEADER_ERROR);
+        const rows = [["URI", "Element identifier", "Replicate", "Condition"]];
+        const wrapper = mountWizard("sample_sheet", {
+            columnDefinitions: COLUMNS,
+            stubs: { SelectDataset: selectDatasetStub(rows) },
+        });
+        await selectDataset(wrapper);
+        await parseDebounce();
+
+        expect(wrapper.find("[data-description='sample sheet dataset error']").text()).toContain(HEADER_ERROR);
         expect(wrapper.find(".go-next-btn").attributes("disabled")).toBeDefined();
     });
 });
@@ -417,14 +491,6 @@ describe("SampleSheetWizard uploaded workbook", () => {
     const PARSE_ERROR =
         'Row 3 has values but nothing in the "URI" column. Fill in that column or clear the other cells.';
 
-    function serveParseError() {
-        server.use(
-            http.post("/api/sample_sheet_workbook/parse", ({ response }) =>
-                response("4XX").json({ err_msg: PARSE_ERROR, err_code: 400008 }, { status: 400 }),
-            ),
-        );
-    }
-
     async function uploadWorkbook(wrapper: VueWrapper) {
         await wrapper.find("[data-import-source-from='workbook']").trigger("click");
         await clickNext(wrapper);
@@ -433,7 +499,7 @@ describe("SampleSheetWizard uploaded workbook", () => {
     }
 
     it("shows why a workbook was rejected and stays on the upload step", async () => {
-        serveParseError();
+        serveParseError(PARSE_ERROR);
         const wrapper = mountWizard("sample_sheet");
         await uploadWorkbook(wrapper);
 
@@ -443,7 +509,7 @@ describe("SampleSheetWizard uploaded workbook", () => {
     });
 
     it("drops the message of a rejected workbook when another source is picked", async () => {
-        serveParseError();
+        serveParseError(PARSE_ERROR);
         const wrapper = mountWizard("sample_sheet");
         await uploadWorkbook(wrapper);
         expect(wrapper.find("[data-description='sample sheet workbook upload error']").exists()).toBe(true);

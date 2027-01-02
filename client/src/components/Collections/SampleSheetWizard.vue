@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useDebounceFn } from "@vueuse/core";
 import { BCardGroup, BLink } from "bootstrap-vue";
 import { storeToRefs } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
@@ -30,13 +29,14 @@ import { useFetchJobMonitor } from "@/composables/fetch";
 import { Toast } from "@/composables/toast";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
+import { isUrl } from "@/utils/url";
 
 import { attemptCreate, type CollectionCreatorComponent } from "./common/useCollectionCreator";
-import { rawToTable } from "./tables";
 import { useAutoPairing } from "./usePairing";
-import { checkPastedHeader, sampleSheetPasteHeader, tableToBase64Tsv } from "./wizard/pastedSampleSheet";
+import { sampleSheetPasteHeader } from "./wizard/sampleSheetTable";
 import type { RulesSourceFrom } from "./wizard/types";
 import { useFileSetSources } from "./wizard/useFileSetSources";
+import { useSampleSheetTable } from "./wizard/useSampleSheetTable";
 
 import SampleSheetGrid from "./sheet/SampleSheetGrid.vue";
 import PasteData from "./wizard/PasteData.vue";
@@ -63,6 +63,7 @@ const {
     pasteData,
     pasteText,
     tabularDatasetContents,
+    tabularDatasetText,
     uris,
     setRemoteFilesFolder,
     onFtp,
@@ -217,16 +218,16 @@ const wizard = useWizard({
     "paste-data": {
         label: "Paste data",
         instructions: "Paste data containing URIs and optional extra metadata.",
-        isValid: () =>
-            sourceFrom.value === "pasted_table" &&
-            pasteData.value.length > 0 &&
-            (!pastedTableHasHeader.value || Boolean(pastedWorkbook.value)),
+        isValid: () => sourceFrom.value === "pasted_table" && pasteData.value.length > 0 && sheetTableIsRead.value,
         isSkippable: () => sourceFrom.value !== "pasted_table",
     },
     "select-dataset": {
         label: "Select dataset",
         instructions: "Select tabular dataset to load URIs and metadata from.",
-        isValid: () => sourceFrom.value === "dataset_as_table" && tabularDatasetContents.value.length > 0,
+        isValid: () =>
+            sourceFrom.value === "dataset_as_table" &&
+            tabularDatasetContents.value.length > 0 &&
+            sheetTableIsRead.value,
         isSkippable: () => sourceFrom.value !== "dataset_as_table",
     },
     "select-collection": {
@@ -269,8 +270,8 @@ const initialElements = computed<InitialElements>(() => {
     if (parsedWorkbook.value) {
         // just short cut all the rest - we have an upload with actual sample sheet data...
         return parsedWorkbook.value;
-    } else if (pastedTableHasHeader.value && pastedWorkbook.value) {
-        return pastedWorkbook.value;
+    } else if (isSheetTable.value && sheetTableWorkbook.value) {
+        return sheetTableWorkbook.value;
     } else {
         if (pairs.value) {
             // if we have pairs, we return them as initial elements.
@@ -315,8 +316,9 @@ const pastedDataLooksPrePaired = computed(() => {
             return false;
         }
         for (const row of pastedData) {
-            if (row.length !== 2) {
-                return false; // we expect exactly two columns for each paired data.
+            const hasIdentifier = row.length > 2 && !isUrl(row[2]!);
+            if (row.length !== 2 && !hasIdentifier) {
+                return false; // we expect two columns for each paired data, and maybe its identifier and metadata.
             }
         }
         return true;
@@ -326,48 +328,24 @@ const pastedDataLooksPrePaired = computed(() => {
 });
 
 const pasteHeader = computed(() => sampleSheetPasteHeader(props.collectionType, columnDefinitions.value));
-const pastedHeaderCheck = computed(() =>
-    checkPastedHeader(pasteData.value, props.collectionType, columnDefinitions.value),
+const {
+    isSheetTable,
+    workbook: sheetTableWorkbook,
+    error: sheetTableError,
+    isParsing: parsingSheetTable,
+} = useSampleSheetTable(
+    () => {
+        if (sourceFrom.value === "pasted_table") {
+            return { rows: pasteData.value, text: pasteText.value };
+        } else if (sourceFrom.value === "dataset_as_table") {
+            return { rows: tabularDatasetContents.value, text: tabularDatasetText.value };
+        } else {
+            return undefined;
+        }
+    },
+    () => ({ collectionType: props.collectionType, columnDefinitions: columnDefinitions.value }),
 );
-const pastedTableHasHeader = computed(() => sourceFrom.value === "pasted_table" && pastedHeaderCheck.value.hasHeader);
-const pastedWorkbook = ref<AnyParsedSampleSheetWorkbook | undefined>(undefined);
-const pastedWorkbookError = ref<string | undefined>(undefined);
-const parsingPastedWorkbook = ref<boolean>(false);
-const pasteError = computed(
-    () => (pastedHeaderCheck.value.hasHeader && pastedHeaderCheck.value.error) || pastedWorkbookError.value,
-);
-let pastedWorkbookRequest = 0;
-
-const parsePastedWorkbook = useDebounceFn(async (request: number, table: string[][]) => {
-    let result: Awaited<ReturnType<typeof parseWorkbook>> | undefined;
-    let failure: unknown;
-    try {
-        result = await parseWorkbook(props.collectionType, columnDefinitions.value, "URI", tableToBase64Tsv(table));
-    } catch (error) {
-        failure = error;
-    }
-    if (request !== pastedWorkbookRequest) {
-        return;
-    }
-    parsingPastedWorkbook.value = false;
-    if (result?.data) {
-        pastedWorkbook.value = result.data;
-    } else {
-        pastedWorkbookError.value = errorMessageAsString(failure ?? result?.error);
-    }
-}, 300);
-
-watch(pasteData, () => {
-    pastedWorkbookRequest++;
-    pastedWorkbook.value = undefined;
-    pastedWorkbookError.value = undefined;
-    const check = pastedHeaderCheck.value;
-    parsingPastedWorkbook.value = check.hasHeader && !check.error;
-    if (parsingPastedWorkbook.value) {
-        // Blank lines are kept so the row numbers in a parse error match the pasted text.
-        parsePastedWorkbook(pastedWorkbookRequest, rawToTable(pasteText.value, { keepBlankLines: true }));
-    }
-});
+const sheetTableIsRead = computed(() => !isSheetTable.value || Boolean(sheetTableWorkbook.value));
 
 function guessUriFilename(uri: string): string {
     const parts = uri.split("/");
@@ -386,9 +364,9 @@ function adaptUriToAutoPair(uri: string): { name: string; uri: string } {
 
 const toAutoPair = computed(() => {
     if (props.collectionType === "sample_sheet:paired" || props.collectionType === "sample_sheet:paired_or_unpaired") {
-        if (pastedDataLooksPrePaired.value || pastedTableHasHeader.value) {
-            // don't auto-pair anything - the data was pasted in two clean columns or with
-            // sample sheet headers - take it as is.
+        if (pastedDataLooksPrePaired.value || isSheetTable.value) {
+            // don't auto-pair anything - the data was pasted in two clean columns or as a
+            // sample sheet - take it as is.
             return undefined;
         }
         if (sourceFrom.value == "pasted_table") {
@@ -494,7 +472,7 @@ async function onCollectionCreatePayload(payload: CreateNewCollectionPayload) {
 const wizardIsBusy = computed(() => {
     return (
         sourceIsBusy.value ||
-        parsingPastedWorkbook.value ||
+        parsingSheetTable.value ||
         fetchingCollection.value ||
         waitingOnCollectionCreateApi.value ||
         waitingOnFetch.value ||
@@ -542,13 +520,16 @@ async function download() {
             </BCardGroup>
         </div>
         <div v-else-if="wizard.isCurrent('paste-data')">
-            <PasteSampleSheetHeaderHelp v-if="pasteHeader" :header="pasteHeader" :error="pasteError" />
+            <PasteSampleSheetHeaderHelp v-if="pasteHeader" :header="pasteHeader" :error="sheetTableError" />
             <PasteData @onChange="setPasteTable" />
         </div>
         <div v-else-if="wizard.isCurrent('select-remote-files-folder')">
             <SelectFolder :ftp-upload-site="ftpUploadSite" @onChange="setRemoteFilesFolder" @onFtp="onFtp" />
         </div>
         <div v-else-if="wizard.isCurrent('select-dataset')">
+            <GAlert v-if="sheetTableError" variant="danger" show data-description="sample sheet dataset error">
+                {{ sheetTableError }}
+            </GAlert>
             <SelectDataset @onChange="setDatasetContents" />
         </div>
         <div v-else-if="wizard.isCurrent('auto-pairing')">

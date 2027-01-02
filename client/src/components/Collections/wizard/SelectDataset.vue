@@ -48,7 +48,7 @@ onMounted(() => {
 });
 
 watch(table, (newValue: string[][]) => {
-    emit("onChange", table.value);
+    emit("onChange", table.value, rawValue.value);
 });
 </script>
 

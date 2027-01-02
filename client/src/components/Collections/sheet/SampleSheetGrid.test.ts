@@ -131,6 +131,18 @@ const URIS: InitialElements = [
 ];
 
 describe("SampleSheetGrid", () => {
+    it.each([false, true])("says how a table without a header row was read, with unused cells: %s", async (unused) => {
+        const wrapper = await mountGrid({
+            rows: [{ url: "https://example.org/a.fq", list_identifiers: "a" }],
+            extra_columns: [],
+            parse_log: [],
+            missing_header_row: { columns: ["URI", "Element identifier"], has_unused_cells: unused },
+        } as InitialElements);
+        const message = wrapper.get('[data-description="missing header row"]').text();
+        expect(message).toContain("URI, Element identifier.");
+        expect(message.includes("are not used")).toBe(unused);
+    });
+
     it("rebuilds its rows when the initial elements change", async () => {
         const wrapper = await mountGrid([["https://example.org/a.fastq", "a"]]);
         expect(gridRows(wrapper).map((row) => row.list_identifiers)).toEqual(["a"]);
