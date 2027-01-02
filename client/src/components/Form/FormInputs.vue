@@ -26,7 +26,8 @@
                             :inputs="caseDetails.inputs"
                             :prefix="getPrefix(input.name)"
                             @load-more="$emit('load-more', $event)"
-                            @search-change="$emit('search-change', $event)" />
+                            @search-change="$emit('search-change', $event)"
+                            @value-origin="$emit('value-origin', $event)" />
                     </div>
                 </div>
             </div>
@@ -54,7 +55,8 @@
                             :inputs="input.inputs"
                             :prefix="getPrefix(input.name)"
                             @load-more="$emit('load-more', $event)"
-                            @search-change="$emit('search-change', $event)" />
+                            @search-change="$emit('search-change', $event)"
+                            @value-origin="$emit('value-origin', $event)" />
                     </template>
                 </FormCard>
             </div>
@@ -79,7 +81,8 @@
                 :workflow-run="workflowRun"
                 @change="onChange"
                 @load-more="$emit('load-more', $event)"
-                @search-change="$emit('search-change', $event)">
+                @search-change="$emit('search-change', $event)"
+                @value-origin="$emit('value-origin', $event)">
                 <template v-slot:workflow-run-form-title-badges>
                     <FormInputMismatchBadge v-if="valMismatches(input.name)" @stop-flagging="$emit('stop-flagging')" />
                 </template>

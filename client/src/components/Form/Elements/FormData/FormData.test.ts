@@ -745,6 +745,44 @@ describe("FormData", () => {
         expect(selectedValues.at(0).text()).toContain("999: OldDataset");
     });
 
+    it("keeps the name of a deleted item once the server lists it among searched options", async () => {
+        const unavailable = "Dataset 900 has been deleted. Please choose another one.";
+        const item = { id: "deleted", hid: 900, src: "hda", tags: [] };
+        const wrapper = createTarget({
+            value: { values: [{ id: "deleted", src: "hda" }] },
+            options: { hda: defaultOptions.hda },
+            pinned: { hda: [{ ...item, name: "deleted", unavailable }] },
+        });
+        await wrapper.setProps({
+            options: { hda: [...defaultOptions.hda, { ...item, name: "(deleted) deleted", keep: true }] },
+        });
+        expect(wrapper.find(SELECTED_VALUE).text()).toBe("900: deleted");
+    });
+
+    it("no longer offers a chosen item that the server had listed once it isn't in the history", async () => {
+        const item = { id: "chosen", hid: 900, name: "chosen", src: "hda", tags: [] };
+        const value = { values: [{ id: "chosen", src: "hda" }] };
+        const wrapper = createTarget({
+            value,
+            flavor: "workflow",
+            options: { hda: [...defaultOptions.hda, { ...item, keep: true }] },
+        });
+        expect(wrapper.find(SELECTED_VALUE).text()).toBe("900: chosen");
+        await wrapper.setProps({ options: { hda: defaultOptions.hda }, missing: [item] });
+        expect(wrapper.find(SELECTED_VALUE).exists()).toBe(false);
+        expect(wrapper.findAll(SELECT_OPTIONS).length).toBe(defaultOptions.hda.length);
+        expect(wrapper.emitted()!.input!.at(-1)).toEqual([value]);
+    });
+
+    it("starts on the first listed option, not on an item that was looked up", async () => {
+        const wrapper = createTarget({
+            value: null,
+            options: { hda: defaultOptions.hda },
+            pinned: { hda: [{ id: "older", hid: 0, name: "older", src: "hda", tags: [] }] },
+        });
+        expect(wrapper.find(SELECTED_VALUE).text()).toContain("1: hdaName1");
+    });
+
     describe("collection listed directly and mapped over", () => {
         // An input accepting list and list:list lists a list:list collection twice.
         const nested = { id: "hdca9", hid: 9, name: "nested", src: "hdca", tags: [] };

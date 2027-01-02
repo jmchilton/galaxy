@@ -1,11 +1,66 @@
 import type { WorkflowInvocationRequestInputs } from "@/api/invocations";
+import type { ValueOrigin } from "@/components/Form/Elements/FormData/types";
 
+import { isWorkflowInput } from "../constants";
 import { isDataStep } from "./model";
+
+interface FormInput {
+    value?: any;
+    optional?: boolean;
+    /** What the request asked for, as `value` can be what the user has entered since */
+    requested_value?: any;
+    value_origin?: ValueOrigin;
+}
 
 interface WorkflowInputStep {
     step_index: number;
     step_label?: string | null;
-    step_type: string;
+    step_type: any;
+    inputs: FormInput[];
+}
+
+interface RunModel {
+    steps: WorkflowInputStep[];
+    wpInputs: Record<string, FormInput>;
+}
+
+/** Form values by step index, and by name for workflow parameters */
+export type InputValues = Record<string, any>;
+
+function getWorkflowInputs(model: RunModel) {
+    return model.steps.flatMap((step, position) => {
+        const [input] = step.inputs;
+        return input && isWorkflowInput(step.step_type) ? [{ step, position, input }] : [];
+    });
+}
+
+/** Starts the form on the values of a landing request, or of the invocation that is run again */
+export function setRequestedValues(model: RunModel, requestState: WorkflowInvocationRequestInputs, isRerun: boolean) {
+    for (const { step, position, input } of getWorkflowInputs(model)) {
+        const value = getRequestedValue(requestState, isRerun, step, position);
+        if (value !== undefined) {
+            input.value = value;
+        }
+        input.requested_value = input.value;
+    }
+    for (const input of Object.values(model.wpInputs)) {
+        input.requested_value = input.value;
+    }
+}
+
+/** Starts the form on the values that the user has entered in the other form */
+export function setEnteredValues(model: RunModel, values: InputValues, origins: Record<string, ValueOrigin>) {
+    for (const { step, input } of getWorkflowInputs(model)) {
+        if (step.step_index in values) {
+            input.value = values[step.step_index];
+            input.value_origin = origins[step.step_index];
+        }
+    }
+    for (const [name, input] of Object.entries(model.wpInputs)) {
+        if (name in values) {
+            input.value = values[name];
+        }
+    }
 }
 
 /**
@@ -14,7 +69,7 @@ interface WorkflowInputStep {
  * @param stepPosition - position of the step in the workflow
  * @returns undefined if the request doesn't name the input
  */
-export function getRequestedValue(
+function getRequestedValue(
     requestState: WorkflowInvocationRequestInputs,
     isRerun: boolean,
     step: WorkflowInputStep,

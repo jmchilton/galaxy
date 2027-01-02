@@ -15,6 +15,7 @@
                     variant="link"
                     class="text-decoration-none"
                     title="Use simplified run form instead"
+                    data-description="use simple workflow form"
                     @click="$emit('showSimple')">
                     <span class="fas fa-arrow-left" /> Simple Form
                 </b-button>
@@ -85,6 +86,7 @@
                 :model="step"
                 :validation-scroll-to="getValidationScrollTo(step.index)"
                 :history-id="currentHistoryId"
+                @value-origin="$emit('value-origin', step.step_index, $event)"
                 @onChange="onDefaultStepInputs"
                 @onValidation="onValidation" />
         </div>
@@ -247,6 +249,7 @@ export default {
         },
         onDefaultStepInputs(stepId, data) {
             this.inputs[stepId] = data.input;
+            this.onInputValues();
         },
         onToolStepInputs(stepId, data) {
             this.stepData[stepId] = data;
@@ -259,6 +262,10 @@ export default {
         },
         onWpInputs(data) {
             this.wpData = data;
+            this.onInputValues();
+        },
+        onInputValues() {
+            this.$emit("update:inputValues", { ...this.wpData, ...this.inputs });
         },
         onValidation(stepId, validation) {
             this.stepValidations[stepId] = validation;

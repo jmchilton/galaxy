@@ -9,7 +9,7 @@ import { computed, onBeforeMount, ref, watch } from "vue";
 import type { WriteStoreToPayload } from "@/api/exports";
 import type { WorkflowInvocationRequestInputs } from "@/api/invocations";
 import type { ToolIdentifier } from "@/api/tools";
-import type { DataOption } from "@/components/Form/Elements/FormData/types";
+import type { DataOption, ValueOrigin } from "@/components/Form/Elements/FormData/types";
 import { DEFAULT_OPTIONS_PAGE_SIZE } from "@/components/Form/Elements/FormData/types";
 import type { FormParameterTypes } from "@/components/Form/parameterTypes";
 import { isWorkflowInput } from "@/components/Workflow/constants";
@@ -29,7 +29,6 @@ import { errorMessageAsString } from "@/utils/simple-error";
 
 import { loadHistoryOptions } from "./historyOptions";
 import { invokeWorkflow } from "./services";
-import { getRequestedValue } from "./startValues";
 
 import WorkflowAnnotation from "../WorkflowAnnotation.vue";
 import WorkflowNavigationTitle from "../WorkflowNavigationTitle.vue";
@@ -68,8 +67,10 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
     (e: "showAdvanced"): void;
+    (e: "value-origin", key: string, origin: ValueOrigin): void;
     (e: "submissionSuccess", invocations: any): void;
     (e: "submissionError", error: string): void;
+    (e: "update:inputValues", values: Record<string, any>): void;
 }>();
 
 const { currentUser } = storeToRefs(useUserStore());
@@ -154,7 +155,7 @@ function buildFormInputs() {
         inputTypes.value[inputCopy.name] = "replacement_parameter";
     });
     // Add actual input modules.
-    props.model.steps.forEach((step: any, i: number) => {
+    props.model.steps.forEach((step: any) => {
         if (isWorkflowInput(step.step_type)) {
             const stepName = new String(step.step_index) as any;
             const stepLabel = step.step_label || new String(step.step_index + 1);
@@ -167,13 +168,6 @@ function buildFormInputs() {
                 help: help,
                 label: stepLabel,
             });
-
-            if (props.requestState) {
-                const requestedValue = getRequestedValue(props.requestState, props.isRerun, step, i);
-                if (requestedValue !== undefined) {
-                    stepAsInput.value = requestedValue;
-                }
-            }
 
             // disable collection mapping...
             stepAsInput.flavor = "module";
@@ -208,9 +202,10 @@ const stepsNotMatchingRequest = computed<string[]>(() => {
     for (const input of inputs) {
         if (input.name in data) {
             const type = input.type as FormParameterTypes;
+            const requested = input.requested_value;
 
-            if ((type === "data" || type === "data_collection") && input.value?.values && data[input.name]?.values) {
-                const expectedValues = input.value.values as DataOption[];
+            if ((type === "data" || type === "data_collection") && requested?.values && data[input.name]?.values) {
+                const expectedValues = requested.values as DataOption[];
                 const actualValues = data[input.name].values as DataOption[];
 
                 const matches =
@@ -225,10 +220,7 @@ const stepsNotMatchingRequest = computed<string[]>(() => {
                     notMatching.push(input.name as string);
                 }
             } else if (type === "select") {
-                const expectedValues = (Array.isArray(input.value) ? input.value : [input.value]) as (
-                    | string
-                    | number
-                )[];
+                const expectedValues = (Array.isArray(requested) ? requested : [requested]) as (string | number)[];
                 const actualValues = (Array.isArray(data[input.name]) ? data[input.name] : [data[input.name]]) as (
                     | string
                     | number
@@ -245,7 +237,7 @@ const stepsNotMatchingRequest = computed<string[]>(() => {
                 }
             } else if (
                 !["drill_down", "group_tag", "ftpfile", "upload", "rules", "tags"].includes(type) &&
-                input.value !== data[input.name]
+                requested !== data[input.name]
             ) {
                 notMatching.push(input.name as string);
             }
@@ -272,6 +264,7 @@ function onValidation(validation: [string, string] | null) {
 
 function onChange(data: any) {
     formData.value = data;
+    emit("update:inputValues", data);
 }
 
 async function fetchStepOptions(
@@ -657,6 +650,7 @@ onBeforeMount(() => {
                             @onValidation="onValidation"
                             @load-more="onLoadMore"
                             @search-change="onSearchChange"
+                            @value-origin="emit('value-origin', $event.name, $event.origin)"
                             @stop-flagging="checkInputMatching = false"
                             @update:active-node-id="updateActiveNodeId" />
                     </GOverlay>

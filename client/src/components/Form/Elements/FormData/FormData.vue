@@ -3,7 +3,7 @@ import { faExclamation, faLink, faUnlink } from "@fortawesome/free-solid-svg-ico
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { useIntersectionObserver } from "@vueuse/core";
 import { BAlert, BFormCheckbox } from "bootstrap-vue";
-import { uniqBy } from "lodash";
+import { differenceBy, partition, uniqBy } from "lodash";
 import { computed, onMounted, type Ref, ref, watch } from "vue";
 
 import {
@@ -30,7 +30,7 @@ import localize from "@/utils/localization";
 import { orList } from "@/utils/strings";
 
 import { matchCollectionType } from "./collectionMatch";
-import type { DataOption, ExtendedCollectionType, OptionsMetaEntry } from "./types";
+import type { DataOption, ExtendedCollectionType, OptionsMetaEntry, ValueOrigin } from "./types";
 import {
     containsDataOption,
     dataOptionFinder,
@@ -75,11 +75,16 @@ const props = withDefaults(
         optional?: boolean;
         options: Record<string, Array<DataOption>>;
         pinned?: Record<string, Array<DataOption>>;
+        /** Chosen items that a workflow run form didn't find in the history */
+        missing?: Array<DataOption>;
         optionsMeta?: Record<string, OptionsMetaEntry>;
         name?: string;
         value?: {
+            product?: boolean;
             values: Array<DataOption>;
         };
+        /** Where `value` comes from when the input is created */
+        initialOrigin?: ValueOrigin;
         extensions?: Array<string>;
         type?: "data" | "data_collection";
         collectionTypes?: Array<CollectionType>;
@@ -94,6 +99,7 @@ const props = withDefaults(
         multiple: false,
         optional: false,
         value: undefined,
+        initialOrigin: "choice",
         extensions: () => [],
         type: "data",
         collectionTypes: () => [],
@@ -102,6 +108,7 @@ const props = withDefaults(
         userDefinedTitle: undefined,
         extendedCollectionType: () => ({}) as ExtendedCollectionType,
         pinned: () => ({}) as Record<string, Array<DataOption>>,
+        missing: () => [],
         optionsMeta: () => ({}) as Record<string, OptionsMetaEntry>,
         name: undefined,
     },
@@ -110,7 +117,7 @@ const props = withDefaults(
 const eventStore = useEventStore();
 const { datatypesMapper } = useDatatypesMapper();
 
-const $emit = defineEmits(["input", "alert", "focus", "load-more", "search-change"]);
+const $emit = defineEmits(["input", "alert", "focus", "load-more", "search-change", "value-origin"]);
 
 /** Active backend search query for this parameter. Updated when the user types
  * in the dropdown's search box (debounced upstream by ``FormSelect``). Sent in
@@ -119,7 +126,7 @@ const $emit = defineEmits(["input", "alert", "focus", "load-more", "search-chang
 const searchQuery = ref("");
 
 // Determines wether values should be processed as linked or unlinked
-const currentLinked = ref(true);
+const currentLinked = ref(!props.value?.product);
 
 // Indicates which of the select field from the set of variants is currently shown
 const currentField = ref(0);
@@ -170,6 +177,9 @@ const restrictedCollectionTypes = computed(() => (props.collectionTypes?.length 
  */
 const currentSource = computed(() => (currentVariant.value ? currentVariant.value.src : null));
 
+const valueOrigin = ref(props.initialOrigin);
+watch(valueOrigin, (origin) => $emit("value-origin", { name: props.name, origin }), { immediate: true });
+
 /** Finds the shown option of a value */
 const findOption = computed(() => dataOptionFinder(formattedOptions.value.flatMap((entry) => entry.value ?? [])));
 
@@ -177,15 +187,31 @@ const findOption = computed(() => dataOptionFinder(formattedOptions.value.flatMa
  * The options that match the incoming input value
  */
 const selectedOptions = computed(() => {
+    if (lostValues.value.length > 0) {
+        return [];
+    }
     const options = (props.value?.values ?? []).flatMap((entry) => findOption.value(entry) ?? []);
     return currentVariant.value?.multiple ? options : options.slice(0, 1);
+});
+
+/**
+ * Chosen items that a workflow run form can't offer, e.g. from another history. The field is empty then, also if it
+ * has only some of several items. But the value stays until the user chooses again, so that the form can't run with
+ * another item, and the choice is back once its history is. All fields of an input have the same source here, so
+ * looking at the shown options is enough.
+ */
+const lostValues = computed(() => {
+    if (!props.flavor || valueOrigin.value === "default") {
+        return [];
+    }
+    return (props.value?.values ?? []).filter((entry) => !findOption.value(entry));
 });
 
 /**
  * The option that a required input takes if nothing was chosen yet
  */
 const defaultOption = computed(() => {
-    if (currentVariant.value?.multiple || props.optional) {
+    if (currentVariant.value?.multiple || props.optional || lostValues.value.length > 0) {
         return undefined;
     }
     return formattedOptions.value[0]?.value ?? undefined;
@@ -202,6 +228,7 @@ const currentValue = computed({
         return defaultOption.value ? [defaultOption.value] : undefined;
     },
     set: (val) => {
+        valueOrigin.value = "choice";
         $emit("input", createValue(val));
     },
 });
@@ -263,7 +290,16 @@ const formattedOptions = computed(() => {
         // landed outside the current page window, or rerun inputs that no
         // longer exist in the active history). Treat them as keep-options.
         const pinnedForSource = (props.pinned && props.pinned[currentSource.value]) || [];
-        const options = [...pinnedForSource, ...(props.options[currentSource.value] || [])];
+        // What a workflow run form looked up replaces any other entry of the same item. It goes last, so that it
+        // never becomes the default.
+        const [keptOptions, lookedUpOptions] = partition(pinnedForSource, (option) => option.keep);
+        [...props.missing, ...lookedUpOptions].forEach((option) => delete keepOptions[itemUniqueKey(option)]);
+        const pageOptions = differenceBy(
+            props.options[currentSource.value] || [],
+            lookedUpOptions,
+            itemUniqueKey,
+        ).filter((option) => option.keep || isTagAccepted(option));
+        const options = [...keptOptions, ...pageOptions, ...lookedUpOptions];
         const result: Array<SelectOption> = [];
         options.forEach((option) => {
             const newOption = {
@@ -273,10 +309,7 @@ const formattedOptions = computed(() => {
             if (option.keep) {
                 keepOptions[itemUniqueKey(option)] = newOption;
             } else {
-                const accepted = !props.tag || option.tags?.includes(props.tag);
-                if (accepted) {
-                    result.push(newOption);
-                }
+                result.push(newOption);
             }
         });
         // Add keep-options from other sources (page + pinned).
@@ -287,6 +320,10 @@ const formattedOptions = computed(() => {
             if (Array.isArray(otherOptions)) {
                 otherOptions.forEach((option) => {
                     const keepKey = itemUniqueKey(option);
+                    if (props.flavor && keepKey in keepOptions) {
+                        // A workflow run form doesn't know the name of an element that was dropped on it.
+                        return;
+                    }
                     const sourceLabel = getSourceLabel(getSourceType(option));
                     // the server lists a selected element without the map-over type it was dropped with
                     const mapOverType = option.map_over_type || keepOptions[keepKey]?.value?.map_over_type;
@@ -1100,6 +1137,10 @@ function onDrop(e: DragEvent) {
     }
 }
 
+function isTagAccepted(option: DataOption) {
+    return !props.tag || option.tags?.includes(props.tag);
+}
+
 /**
  * Matches an array of values to available options
  */
@@ -1112,8 +1153,9 @@ const matchedValues = computed(() => {
         const optionsFor = (src: string) => {
             let finder = findersBySrc.get(src);
             if (!finder) {
+                const pageOptions = (props.options[src] || []).filter(isTagAccepted);
                 const pinnedOptions = (props.pinned && props.pinned[src]) || [];
-                finder = dataOptionFinder([...(props.options[src] || []), ...pinnedOptions]);
+                finder = dataOptionFinder([...pageOptions, ...pinnedOptions]);
                 findersBySrc.set(src, finder);
             }
             return finder;
@@ -1122,10 +1164,7 @@ const matchedValues = computed(() => {
             if ("src" in entry && entry.src) {
                 const option = optionsFor(entry.src)(entry);
                 if (option) {
-                    const accepted = !props.tag || option.tags?.includes(props.tag);
-                    if (accepted) {
-                        values.push({ ...option, name: option.name || entry.id });
-                    }
+                    values.push({ ...option, name: option.name || entry.id });
                 }
             }
         });
@@ -1133,12 +1172,23 @@ const matchedValues = computed(() => {
     return values;
 });
 
-onMounted(() => {
-    if (props.value && matchedValues.value.length > 0) {
-        $emit("input", createValue(matchedValues.value));
-    } else {
-        $emit("input", createValue(currentValue.value));
+/**
+ * Submits the value that fits the present options, without the user having chosen anything
+ */
+function refreshValue(value: Array<DataOption> | undefined) {
+    if (lostValues.value.length > 0) {
+        // Unchanged, but the form validates what its inputs submit.
+        $emit("input", props.value);
+        return;
     }
+    if (selectedOptions.value.length === 0 && defaultOption.value) {
+        valueOrigin.value = "default";
+    }
+    $emit("input", createValue(value));
+}
+
+onMounted(() => {
+    refreshValue(matchedValues.value.length > 0 ? matchedValues.value : currentValue.value);
 });
 
 /**
@@ -1147,7 +1197,7 @@ onMounted(() => {
 watch(
     () => [props.options, currentLinked.value, currentVariant.value],
     () => {
-        $emit("input", createValue(currentValue.value));
+        refreshValue(currentValue.value);
     },
 );
 
@@ -1218,6 +1268,7 @@ const noOptionsWarningMessage = computed(() => {
                     }"
                     :multiple="currentVariant.multiple"
                     :optional="currentVariant.multiple || optional"
+                    :default-to-first-option="false"
                     :options="formattedOptions"
                     :placeholder="`Select a ${placeholder}`"
                     @search-change="onSearchChange">
