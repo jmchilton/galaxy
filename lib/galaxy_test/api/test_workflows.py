@@ -12449,6 +12449,37 @@ steps:
             assert run_input["value"] is None
             assert run_input["default_to_first_option"] is False
 
+    def _run_form_data_inputs(self, workflow_id: str, history_id: str) -> dict[str, dict[str, Any]]:
+        run_workflow = self._download_workflow(workflow_id, style="run", history_id=history_id)
+        return {
+            step["step_label"]: step["inputs"][0]
+            for step in run_workflow["steps"]
+            if step["step_type"] in ("data_input", "data_collection_input")
+        }
+
+    def test_run_form_data_inputs_start_on_newest_match(self):
+        workflow_id = self.workflow_populator.upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  table: {type: data, format: [tabular]}
+  genome: {type: data, format: [fasta]}
+  optional_table: {type: data, format: [tabular], optional: true}
+  samples: {type: collection, collection_type: list}
+steps: {}
+""")
+        with self.dataset_populator.test_history() as history_id:
+            self.dataset_populator.new_dataset(history_id, content="a\t1\n", file_type="tabular", wait=True)
+            genome = self.dataset_populator.new_dataset(history_id, content=">a\nAC\n", file_type="fasta", wait=True)
+            table = self.dataset_populator.new_dataset(history_id, content="b\t2\n", file_type="tabular", wait=True)
+            samples = self.dataset_collection_populator.wait_for_fetched_collection(
+                self.dataset_collection_populator.create_list_in_history(history_id).json()
+            )
+            inputs = self._run_form_data_inputs(workflow_id, history_id)
+        assert inputs["table"]["value"] == {"values": [{"id": table["id"], "src": "hda"}]}
+        assert inputs["genome"]["value"] == {"values": [{"id": genome["id"], "src": "hda"}]}
+        assert inputs["optional_table"]["value"] is None
+        assert inputs["samples"]["value"] == {"values": [{"id": samples["id"], "src": "hdca"}]}
+
     def test_value_restriction_selects_multiple_text_list_default(self):
         workflow_id = self.workflow_populator.upload_yaml_workflow("""
 class: GalaxyWorkflow
