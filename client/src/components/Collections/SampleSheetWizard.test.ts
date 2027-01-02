@@ -129,6 +129,26 @@ async function pasteTable(wrapper: VueWrapper, content: string) {
     await clickNext(wrapper);
 }
 
+function asTsv(rows: string[][]) {
+    return rows.map((row) => row.join("\t")).join("\n");
+}
+
+/** Stands in for picking a dataset with this table in the history dialog. */
+function selectDatasetStub(rows: string[][]) {
+    return {
+        emits: ["onChange"],
+        setup(_props: unknown, { emit }: SetupContext) {
+            onMounted(() => emit("onChange", rows, asTsv(rows)));
+            return () => h("div");
+        },
+    };
+}
+
+async function selectDataset(wrapper: VueWrapper) {
+    await wrapper.find("[data-import-source-from='dataset_as_table']").trigger("click");
+    await clickNext(wrapper);
+}
+
 function gridInitialElements(wrapper: VueWrapper) {
     const grid = wrapper.findComponent({ name: "SampleSheetGrid" });
     expect(grid.exists()).toBe(true);
@@ -273,6 +293,36 @@ describe("SampleSheetWizard", () => {
         await pasteTable(wrapper, rows.join("\n"));
 
         expect(gridInitialElements(wrapper)).toEqual(SAMPLES.map((sample) => [forwardUri(sample), reverseUri(sample)]));
+    });
+});
+
+describe("SampleSheetWizard table of links without values", () => {
+    const ROWS = SAMPLES.map((sample) => [forwardUri(sample), sample]);
+
+    it("fills the sheet with pasted links and identifiers as they are", async () => {
+        const wrapper = mountWizard("sample_sheet");
+        await pasteTable(wrapper, asTsv(ROWS));
+
+        expect(gridInitialElements(wrapper)).toEqual(ROWS);
+    });
+
+    it("fills the sheet with the links and identifiers of a dataset as they are", async () => {
+        const wrapper = mountWizard("sample_sheet", { stubs: { SelectDataset: selectDatasetStub(ROWS) } });
+        await selectDataset(wrapper);
+        await clickNext(wrapper);
+
+        expect(gridInitialElements(wrapper)).toEqual(ROWS);
+    });
+
+    it("pairs pasted links automatically when a row has more than two", async () => {
+        const wrapper = mountWizard("sample_sheet:paired");
+        const [first, second, third, fourth] = SAMPLES.map((sample) => [`${sample}_1.fq`, `${sample}_2.fq`]);
+        const rows = [[...first!, ...second!], [...third!, ...fourth!]];
+        await pasteTable(wrapper, asTsv(rows.map((row) => row.map((name) => `${BASE}/${name}`))));
+
+        expect(gridInitialElements(wrapper)).toEqual(
+            SAMPLES.map((sample) => [`${BASE}/${sample}_1.fq`, `${BASE}/${sample}_2.fq`, sample]),
+        );
     });
 });
 

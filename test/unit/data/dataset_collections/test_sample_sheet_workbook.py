@@ -108,6 +108,10 @@ def _xlsx_base64(workbook: Workbook) -> str:
     return base64.b64encode(workbook_to_bytes(workbook).getvalue()).decode("utf-8")
 
 
+def _tsv_base64(table: list[list[str]]) -> str:
+    return base64.b64encode("\n".join("\t".join(row) for row in table).encode("utf-8")).decode("utf-8")
+
+
 def _write_rows(workbook: Workbook, rows: list[list], first_row: int) -> None:
     """Write ``rows`` into the sheet from ``first_row`` down - a None overwrites what the cell held."""
     for row_index, row in enumerate(rows, start=first_row):
@@ -127,6 +131,14 @@ def _parse_payload(content_base64: str) -> ParseWorkbook:
     return ParseWorkbook(
         collection_type="sample_sheet",
         column_definitions=TEST_COLUMN_DEFINITIONS_1,
+        content=content_base64,
+    )
+
+
+def _condition_payload(content_base64: str) -> ParseWorkbook:
+    return ParseWorkbook(
+        collection_type="sample_sheet",
+        column_definitions=[{"name": "Condition", "type": "string", "optional": False}],
         content=content_base64,
     )
 
@@ -444,6 +456,11 @@ class TestWorkbookParsing:
         )
         result = parse_workbook(parse_payload)
         assert [row["notes"] for row in result.rows] == ["first", "second"]
+
+    def test_parse_reads_links_and_identifiers_under_any_title(self):
+        table = [["Link", "Sample", "Condition"], ["https://example.org/a.fq", "a", "treated"]]
+        result = parse_workbook(_condition_payload(_tsv_base64(table)))
+        assert result.rows == [{"url": "https://example.org/a.fq", "list_identifiers": "a", "Condition": "treated"}]
 
     def test_parse_generated_workbook_without_data_has_no_rows(self):
         result = parse_workbook(_parse_payload(_xlsx_base64(_generated_workbook([]))))
