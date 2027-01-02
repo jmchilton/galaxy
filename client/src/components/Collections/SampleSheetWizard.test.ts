@@ -357,8 +357,6 @@ describe("SampleSheetWizard table read by the workbook parser", () => {
         ),
     ].join("\n");
 
-    const HEADER_ERROR = 'Column 4 of the header row is "Replicate", expected "Condition".';
-
     let parseRequests: { collection_type: string; prefix_columns_type: string; content: string }[] = [];
 
     beforeEach(() => {
@@ -416,12 +414,14 @@ describe("SampleSheetWizard table read by the workbook parser", () => {
         expect(wrapper.find(".go-next-btn").attributes("disabled")).toBeUndefined();
     });
 
-    it("shows why a table was refused and does not continue", async () => {
-        serveParseError(HEADER_ERROR);
+    it("shows why a pasted table without a header row was refused and does not continue", async () => {
+        const message =
+            'The table has no header row, and "s1" in the "URI 2 (reverse)" column of its first row is not a URI.';
+        serveParseError(message);
         const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
-        await pasteForParser(wrapper, PASTED_TSV.replace("Condition\tReplicate", "Replicate\tCondition"));
+        await pasteForParser(wrapper, asTsv([[forwardUri("s1"), "s1", "treated", "1"]]));
 
-        expect(wrapper.find("[data-description='sample sheet paste error']").text()).toContain(HEADER_ERROR);
+        expect(wrapper.find("[data-description='sample sheet paste error']").text()).toContain(message);
         expect(wrapper.find(".go-next-btn").attributes("disabled")).toBeDefined();
     });
 
@@ -472,7 +472,8 @@ describe("SampleSheetWizard table read by the workbook parser", () => {
     });
 
     it("shows why a dataset was refused and does not continue", async () => {
-        serveParseError(HEADER_ERROR);
+        const message = 'Column 3 of the header row is "Replicate", expected "Condition".';
+        serveParseError(message);
         const rows = [["URI", "Element identifier", "Replicate", "Condition"]];
         const wrapper = mountWizard("sample_sheet", {
             columnDefinitions: COLUMNS,
@@ -481,7 +482,7 @@ describe("SampleSheetWizard table read by the workbook parser", () => {
         await selectDataset(wrapper);
         await parseDebounce();
 
-        expect(wrapper.find("[data-description='sample sheet dataset error']").text()).toContain(HEADER_ERROR);
+        expect(wrapper.find("[data-description='sample sheet dataset error']").text()).toContain(message);
         expect(wrapper.find(".go-next-btn").attributes("disabled")).toBeDefined();
     });
 });

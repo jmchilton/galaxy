@@ -135,11 +135,15 @@ def _parse_payload(content_base64: str) -> ParseWorkbook:
     )
 
 
-def _condition_payload(content_base64: str) -> ParseWorkbook:
-    return ParseWorkbook(
-        collection_type="sample_sheet",
-        column_definitions=[{"name": "Condition", "type": "string", "optional": False}],
-        content=content_base64,
+SAMPLE_COLUMNS = [
+    {"name": "Condition", "type": "string", "optional": False},
+    {"name": "Batch", "type": "string", "optional": False},
+]
+
+
+def _parse_samples(content_base64: str) -> ParsedWorkbook:
+    return parse_workbook(
+        ParseWorkbook(collection_type="sample_sheet", column_definitions=SAMPLE_COLUMNS, content=content_base64)
     )
 
 
@@ -457,10 +461,13 @@ class TestWorkbookParsing:
         result = parse_workbook(parse_payload)
         assert [row["notes"] for row in result.rows] == ["first", "second"]
 
-    def test_parse_reads_links_and_identifiers_under_any_title(self):
-        table = [["Link", "Sample", "Condition"], ["https://example.org/a.fq", "a", "treated"]]
-        result = parse_workbook(_condition_payload(_tsv_base64(table)))
-        assert result.rows == [{"url": "https://example.org/a.fq", "list_identifiers": "a", "Condition": "treated"}]
+    def test_parse_reads_freely_worded_titles(self):
+        # Links and identifiers can have any title or none, the other names any case and spaces around them.
+        table = [["Link", "", " CONDITION", "batch "], ["https://example.org/a.fq", "a", "treated", "monday"]]
+        result = _parse_samples(_tsv_base64(table))
+        assert result.rows == [
+            {"url": "https://example.org/a.fq", "list_identifiers": "a", "Condition": "treated", "Batch": "monday"}
+        ]
 
     def test_parse_generated_workbook_without_data_has_no_rows(self):
         result = parse_workbook(_parse_payload(_xlsx_base64(_generated_workbook([]))))
@@ -539,10 +546,6 @@ class TestWorkbookParsing:
 
 
 LINK_COLUMNS = ["URI", "Element identifier"]
-SAMPLE_COLUMNS = [
-    {"name": "Condition", "type": "string", "optional": False},
-    {"name": "Batch", "type": "string", "optional": False},
-]
 SAMPLE_ROWS = [
     ["https://example.org/wt_1.fq", "wt_1", "wt, 24h", "monday"],
     ["https://example.org/mut_1.fq", "mut_1", "mut, 24h", "friday"],
@@ -555,12 +558,6 @@ def _xlsx_table_base64(table: list[list[str]]) -> str:
     workbook = Workbook()
     _write_rows(workbook, table, first_row=1)
     return _xlsx_base64(workbook)
-
-
-def _parse_samples(content_base64: str) -> ParsedWorkbook:
-    return parse_workbook(
-        ParseWorkbook(collection_type="sample_sheet", column_definitions=SAMPLE_COLUMNS, content=content_base64)
-    )
 
 
 @pytest.mark.parametrize("encode", [_tsv_base64, _xlsx_table_base64])
@@ -582,11 +579,6 @@ class TestHeaderRow:
         assert problem in message
         assert "URI, Element identifier, Condition, Batch." in message
 
-    def test_ignores_case_and_spaces_around_names(self, encode):
-        result = _parse_samples(encode([["Link", "", " CONDITION", "batch "], *SAMPLE_ROWS]))
-        assert result.rows == PARSED_SAMPLE_ROWS
-        assert result.missing_header_row is None
-
     def test_reads_all_rows_without_header_row(self, encode):
         result = _parse_samples(encode(SAMPLE_ROWS))
         assert result.rows == PARSED_SAMPLE_ROWS
@@ -601,12 +593,14 @@ class TestHeaderRow:
         assert result.missing_header_row
         assert result.missing_header_row.has_unused_cells
 
-    @pytest.mark.parametrize("header", [[], [[*LINK_COLUMNS, "Condition", "Batch", "dbkey"]]])
+    @pytest.mark.parametrize("header", [[], [[*LINK_COLUMNS, "Condition", "Batch", "info"]]])
     def test_skips_blank_rows_at_the_top(self, encode, header):
-        samples = [[*row, "hg38"] for row in SAMPLE_ROWS]
+        # Without a header row, a cell with the title of a known column doesn't add that column.
+        samples = [[*row, "info"] for row in SAMPLE_ROWS]
         result = _parse_samples(encode([[""] * 5, *header, *samples]))
         assert [row["list_identifiers"] for row in result.rows] == ["wt_1", "mut_1"]
-        assert [column.type for column in result.extra_columns] == (["dbkey"] if header else [])
+        assert [column.type for column in result.extra_columns] == (["info"] if header else [])
+        assert (result.missing_header_row is None) == bool(header)
 
     def test_refuses_pairs_without_second_link_or_header_row(self, encode):
         payload = ParseWorkbook(
