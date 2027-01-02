@@ -572,14 +572,7 @@ SRR5681005\tinput\t\t
         name = self._setup_chipseq_input_workflow()
         self.workflow_run_with_name(name)
 
-        workflow_run = self.components.workflow_run
-        input = workflow_run.input._(label="input1")
-        input.upload.wait_for_and_click()
-
-        sample_sheet = workflow_run.input.sample_sheet
-        sample_sheet._.wait_for_present()
-        sample_sheet.data_import_source_from(source="collection").wait_for_and_click()
-        sample_sheet.wizard_next_button.wait_for_and_click()
+        sample_sheet = self.workflow_run_open_sample_sheet_source("collection")
         self.screenshot("workflow_run_sample_sheet_from_collection")
         # no longer needed since the collection dialog just pops up when navigates to form
         # sample_sheet.select_collection.wait_for_and_click()

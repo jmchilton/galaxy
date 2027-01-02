@@ -44,6 +44,7 @@ from galaxy.selenium.navigates_galaxy import (
     NavigatesGalaxy,
     retry_during_transitions,
 )
+from galaxy.selenium.smart_components import SmartComponent
 from galaxy.tool_util.parser.interface import TestCollectionDef
 from galaxy.tool_util.verify import (
     verify,
@@ -1362,6 +1363,15 @@ class RunsWorkflows(GalaxyTestSeleniumContext):
     def workflow_run_open_workflow(self, yaml_content: str):
         name = self.workflow_upload_yaml_with_random_name(yaml_content)
         self.workflow_run_with_name(name)
+
+    def workflow_run_open_sample_sheet_source(self, source: str, label: str = "input1") -> SmartComponent:
+        """Open the sample sheet form of an input in the run form, and go on to the step of the source."""
+        workflow_run = self.components.workflow_run
+        workflow_run.input._(label=label).upload.wait_for_and_click()
+        sample_sheet = workflow_run.input.sample_sheet
+        sample_sheet.data_import_source_from(source=source).wait_for_and_click()
+        sample_sheet.wizard_next_button.wait_for_and_click()
+        return sample_sheet
 
     def workflow_run_and_submit(
         self,
