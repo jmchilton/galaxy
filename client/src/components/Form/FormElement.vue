@@ -9,8 +9,9 @@ import { computed, ref, useAttrs } from "vue";
 import type { IconLike } from "@/components/icons/galaxyIcons";
 import { linkify } from "@/utils/utils";
 
-import { type ExtendedCollectionType, isDataUri } from "./Elements/FormData/types";
+import { type ExtendedCollectionType, isDataUri, type ValueOrigin } from "./Elements/FormData/types";
 import type { FormParameterAttributes, FormParameterTypes, FormParameterValue } from "./parameterTypes";
+import { getUnavailableMessage } from "./utilities";
 
 import FormBoolean from "./Elements/FormBoolean.vue";
 import FormColor from "./Elements/FormColor.vue";
@@ -86,6 +87,7 @@ const emit = defineEmits<{
     (e: "change", shouldRefresh: boolean): void;
     (e: "load-more", payload: { name: string; src: string; offset: number; limit: number; search?: string }): void;
     (e: "search-change", payload: { name: string; src: string; query: string; limit: number }): void;
+    (e: "value-origin", payload: { name: string; origin: ValueOrigin }): void;
 }>();
 
 /** TODO: remove attrs computed.
@@ -249,7 +251,9 @@ const isRequiredType = computed(() => props.type !== "boolean");
 const isOptional = computed(() => !isRequired.value && attrs.value["optional"] !== undefined);
 const formAlert = ref<string>();
 const alerts = computed(() => {
-    return [formAlert.value, props.error, props.warning]
+    // The validation of the form reports this too, but only for its first problem.
+    const unavailable = getUnavailableMessage(attrs.value, props.value);
+    return Array.from(new Set([formAlert.value, unavailable, props.error, props.warning]))
         .filter((v) => v !== undefined && v !== null)
         .map((v) => linkify(purify.sanitize(v!, { USE_PROFILES: { html: true } })));
 });
@@ -440,6 +444,8 @@ const extendedCollectionType = computed<ExtendedCollectionType>(() => {
                     :optional="attrs.optional"
                     :options="attrs.options"
                     :pinned="attrs.pinned"
+                    :missing="attrs.missing"
+                    :initial-origin="attrs.value_origin"
                     :options-meta="attrs.options_meta"
                     :name="props.id"
                     :tag="attrs.tag"
@@ -451,7 +457,8 @@ const extendedCollectionType = computed<ExtendedCollectionType>(() => {
                     @alert="onAlert"
                     @focus="addTempFocus"
                     @load-more="$emit('load-more', $event)"
-                    @search-change="$emit('search-change', $event)" />
+                    @search-change="$emit('search-change', $event)"
+                    @value-origin="$emit('value-origin', $event)" />
                 <FormDrilldown
                     v-else-if="props.type === 'drill_down'"
                     :id="props.id"

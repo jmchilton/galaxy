@@ -38,6 +38,11 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    /** A required select without a value starts on its first option unless this is false. */
+    defaultToFirstOption: {
+        type: Boolean,
+        default: true,
+    },
     options: {
         type: Array as PropType<Array<SelectOption>>,
         required: true,
@@ -107,7 +112,7 @@ const hasOptions: ComputedRef<Boolean> = computed(() => {
  * Provides initial value if necessary
  */
 const initialValue: ComputedRef<SelectValue> = computed(() => {
-    if (props.value === null && !props.optional && hasOptions.value) {
+    if (props.value === null && !props.optional && props.defaultToFirstOption && hasOptions.value) {
         const v = props.options[0];
         if (v) {
             return v.value;

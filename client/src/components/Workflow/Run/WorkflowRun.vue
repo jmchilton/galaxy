@@ -7,15 +7,19 @@ import { useRouter } from "vue-router/composables";
 import { canMutateHistory } from "@/api";
 import type { WorkflowInvocationRequestInputs } from "@/api/invocations";
 import { getWorkflowInfo } from "@/api/workflows";
+import type { ValueOrigin } from "@/components/Form/Elements/FormData/types";
 import { copyWorkflow } from "@/components/Workflow/workflows.services";
+import { Toast } from "@/composables/toast";
 import { useWorkflowInstance } from "@/composables/useWorkflowInstance";
 import { useHistoryItemsStore } from "@/stores/historyItemsStore";
 import { useHistoryStore } from "@/stores/historyStore";
 import { useUserStore } from "@/stores/userStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { WorkflowRunModel } from "./model";
+import { pinChosenItems } from "./chosenItems";
+import { isDataStep, WorkflowRunModel } from "./model";
 import { getRunData } from "./services";
+import { type InputValues, setEnteredValues, setRequestedValues } from "./startValues";
 
 import LoadingSpan from "@/components/LoadingSpan.vue";
 import WorkflowRunForm from "@/components/Workflow/Run/WorkflowRunForm.vue";
@@ -110,10 +114,47 @@ function handleSubmissionError(error: string) {
     submissionError.value = errorMessageAsString(error);
 }
 
+/** What the form holds, once it is shown */
+let inputValues: InputValues = {};
+
+/** Where the values of the data inputs come from, by step index */
+const valueOrigins: Record<string, ValueOrigin> = {};
+
+function onInputValues(values: InputValues) {
+    inputValues = values;
+}
+
+function onValueOrigin(stepIndex: string, origin: ValueOrigin) {
+    valueOrigins[stepIndex] = origin;
+}
+
+/** The data inputs of a model with the items that the form has, or will start with */
+function getChosenItems(model: WorkflowRunModel) {
+    return model.steps.filter(isDataStep).map(({ step_index, inputs: [input] }: any) => {
+        return { input, value: step_index in inputValues ? inputValues[step_index] : input.value };
+    });
+}
+
+let startedLoads = 0;
+let shownLoad = 0;
+
 async function loadRun() {
+    const load = ++startedLoads;
     try {
         const runData = await getRunData(props.workflowId, props.version || undefined, props.instance);
         const incomingModel = new WorkflowRunModel(runData);
+        if (props.requestState) {
+            setRequestedValues(incomingModel, props.requestState, props.isRerun);
+        }
+        const isLookedUp = await pinChosenItems(incomingModel.historyId, () => getChosenItems(incomingModel));
+        if (load < shownLoad) {
+            return;
+        }
+        if (!isLookedUp && workflowModel.value?.historyId === incomingModel.historyId) {
+            // The new options would cost a choice. Stay with the present ones until the next change.
+            return;
+        }
+        shownLoad = load;
 
         simpleForm.value = props.preferSimpleForm;
 
@@ -188,8 +229,19 @@ const fromVariant = computed<"simple" | "advanced">(() => {
     }
 });
 
-function showAdvanced() {
-    advancedForm.value = true;
+/** Opens the other form with what the user has entered in this one */
+async function switchForm(advanced: boolean) {
+    let model: WorkflowRunModel;
+    do {
+        // The form can be loaded again during the lookup.
+        model = workflowModel.value;
+        if (!(await pinChosenItems(model.historyId, () => getChosenItems(model)))) {
+            Toast.error("The chosen items couldn't be looked up in the history. Please try again.", "Form not changed");
+            return;
+        }
+    } while (model !== workflowModel.value);
+    setEnteredValues(model, inputValues, valueOrigins);
+    advancedForm.value = advanced;
 }
 
 onMounted(() => {
@@ -264,7 +316,9 @@ defineExpose({
                         :landing-uuid="props.landingUuid"
                         @submissionSuccess="handleInvocations"
                         @submissionError="handleSubmissionError"
-                        @showAdvanced="showAdvanced" />
+                        @update:inputValues="onInputValues"
+                        @value-origin="onValueOrigin"
+                        @showAdvanced="switchForm(true)" />
                     <WorkflowRunForm
                         v-else
                         :model="workflowModel"
@@ -273,7 +327,9 @@ defineExpose({
                         :disable-simple-form-reason="disableSimpleFormReason"
                         @submissionSuccess="handleInvocations"
                         @submissionError="handleSubmissionError"
-                        @showSimple="advancedForm = false" />
+                        @update:inputValues="onInputValues"
+                        @value-origin="onValueOrigin"
+                        @showSimple="switchForm(false)" />
                 </div>
             </div>
         </span>

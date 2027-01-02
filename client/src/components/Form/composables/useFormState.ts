@@ -58,7 +58,7 @@ export interface UseFormStateReturn {
     syncServerAttributes: (newInputs: FormInputNode[]) => void;
     applyErrors: (errors: FormMessages | null) => void;
     applyWarnings: (warnings: FormMessages | null) => void;
-    setError: (inputId: string, message: string) => void;
+    setError: (inputId: string, message: string | null) => void;
     setWarning: (inputId: string, message: string) => void;
     resetErrors: () => void;
     replaceParams: (params: Record<string, FormParameterValue>) => boolean;
@@ -198,7 +198,7 @@ export function useFormState(options: UseFormStateOptions = {}): UseFormStateRet
         }
     }
 
-    function setError(inputId: string, message: string): void {
+    function setError(inputId: string, message: string | null): void {
         const input = formIndex.value[inputId];
         if (input) {
             // Plain assignment: error property exists from cloneInputs initialization.

@@ -42,6 +42,7 @@ import { findInputByDottedName, visitInputs } from "@/components/Form/utilities"
 import WorkflowIcons from "@/components/Workflow/icons";
 import { useHistoryItemsStore } from "@/stores/historyItemsStore";
 
+import { pinChosenItems } from "./chosenItems";
 import { getTool } from "./services";
 
 import FormCard from "@/components/Form/FormCard.vue";
@@ -85,6 +86,8 @@ export default {
             modelData: {},
             modelIndex: {},
             modelInputs: this.model.inputs,
+            optionsHistoryId: this.historyId,
+            startedUpdates: 0,
         };
     },
     computed: {
@@ -142,21 +145,49 @@ export default {
             }
             this.$emit("onChange", this.model.index, data);
         },
-        onUpdate() {
-            getTool(this.model.id, this.model.version, this.modelData, this.historyId).then(
-                (newModel) => {
-                    this.onCreateIndex();
-                    visitInputs(newModel.inputs, (newInput, name) => {
-                        const input = this.modelIndex[name];
-                        input.options = newInput.options;
-                        input.textable = newInput.textable;
-                    });
-                    this.modelInputs = JSON.parse(JSON.stringify(this.modelInputs));
-                },
-                (errorText) => {
-                    this.errorText = errorText;
-                },
-            );
+        async onUpdate() {
+            const update = ++this.startedUpdates;
+            const historyId = this.historyId;
+            try {
+                const newModel = await getTool(this.model.id, this.model.version, this.modelData, historyId);
+                if (update !== this.startedUpdates) {
+                    return;
+                }
+                const isLookedUp = await pinChosenItems(historyId, () => this.getChosenItems(newModel));
+                // An older answer can list items for a choice or history that the form no longer has.
+                const isOutdated = update !== this.startedUpdates;
+                if (isOutdated || (!isLookedUp && historyId === this.optionsHistoryId)) {
+                    return;
+                }
+                this.optionsHistoryId = historyId;
+                this.onCreateIndex();
+                visitInputs(newModel.inputs, (newInput, name) => {
+                    const input = this.modelIndex[name];
+                    if (!input) {
+                        // The index doesn't follow the cases and repeats that the user has changed.
+                        return;
+                    }
+                    input.options = newInput.options;
+                    input.options_meta = newInput.options_meta;
+                    input.pinned = newInput.pinned;
+                    input.missing = newInput.missing;
+                    input.textable = newInput.textable;
+                });
+                this.modelInputs = JSON.parse(JSON.stringify(this.modelInputs));
+            } catch (errorText) {
+                this.errorText = errorText;
+            }
+        },
+        /** The data inputs of a tool response with the values that the form has. Connected inputs are hidden. */
+        getChosenItems(newModel) {
+            const chosenItems = [];
+            this.onCreateIndex();
+            visitInputs(newModel.inputs, (input, name) => {
+                if (["data", "data_collection"].includes(this.modelIndex[name]?.type)) {
+                    chosenItems.push({ input, value: this.modelData[name] });
+                }
+            });
+            return chosenItems;
         },
         onValidation(validation) {
             this.$emit("onValidation", this.model.index, validation);

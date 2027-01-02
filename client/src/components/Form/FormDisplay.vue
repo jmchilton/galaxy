@@ -20,7 +20,8 @@
         @stop-flagging="emit('stop-flagging')"
         @update:active-node-id="updateActiveNode"
         @load-more="emit('load-more', $event)"
-        @search-change="emit('search-change', $event)" />
+        @search-change="emit('search-change', $event)"
+        @value-origin="emit('value-origin', $event)" />
 </template>
 
 <script setup lang="ts">
@@ -30,6 +31,7 @@ import { getCurrentInstance, toRef, watch } from "vue";
 
 import type { FormData, FormInputNode, FormMessages } from "./composables/useFormState";
 import { useFormState } from "./composables/useFormState";
+import type { ValueOrigin } from "./Elements/FormData/types";
 
 import FormInputs from "./FormInputs.vue";
 
@@ -82,6 +84,7 @@ const emit = defineEmits<{
     (e: "update:active-node-id", id: number): void;
     (e: "load-more", payload: { name: string; src: string; offset: number; limit: number; search?: string }): void;
     (e: "search-change", payload: { name: string; src: string; query: string; limit: number }): void;
+    (e: "value-origin", payload: { name: string; origin: ValueOrigin }): void;
 }>();
 
 const {
@@ -200,7 +203,11 @@ watch(
 
 watch(
     validation,
-    () => {
+    (_current, previous) => {
+        if (previous) {
+            // The reason can be gone without a change of the value, e.g. if a dataset is undeleted.
+            setError(previous[0], null);
+        }
         onHighlight(validation.value, true);
         emit("onValidation", validation.value);
     },

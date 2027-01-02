@@ -9,7 +9,8 @@
                     @onChange="onChange"
                     @onValidation="onValidation"
                     @load-more="onLoadMore"
-                    @search-change="onSearchChange" />
+                    @search-change="onSearchChange"
+                    @value-origin="$emit('value-origin', $event.origin)" />
                 <div v-else class="py-2">No options available.</div>
             </template>
         </FormCard>

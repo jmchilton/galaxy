@@ -2,6 +2,7 @@
  * Service layer for interaction for the workflow run API.
  */
 import axios from "axios";
+import { chunk } from "lodash";
 
 import { VALID_INPUT_DATASET_STATES } from "@/api/datasets";
 import { DEFAULT_OPTIONS_PAGE_SIZE } from "@/components/Form/Elements/FormData/types";
@@ -97,6 +98,29 @@ export async function searchHistoryContents(
         const url = `${getAppRoot()}api/histories/${historyId}/contents?${params.toString()}`;
         const response = await axios.get(url);
         return response.data;
+    } catch (e) {
+        rethrowSimple(e);
+    }
+}
+
+/** Items per request, to keep the URL short */
+const TYPE_IDS_PER_REQUEST = 100;
+
+/**
+ * Fetch items of a history by id, also deleted and hidden ones. Items that are not in the history are left out.
+ *
+ * @param {String} historyId
+ * @param {Array<{src: String, id: String}>} items - datasets (`hda`) and collections (`hdca`)
+ */
+export async function getHistoryItems(historyId, items) {
+    const typeIds = items.map(({ src, id }) => `${src === "hdca" ? "dataset_collection" : "dataset"}-${id}`);
+    const requests = chunk(typeIds, TYPE_IDS_PER_REQUEST).map((ids) => {
+        const params = new URLSearchParams({ v: "dev", limit: String(ids.length), q: "type_id-in", qv: ids.join(",") });
+        return axios.get(`${getAppRoot()}api/histories/${historyId}/contents?${params.toString()}`);
+    });
+    try {
+        const responses = await Promise.all(requests);
+        return responses.flatMap((response) => response.data);
     } catch (e) {
         rethrowSimple(e);
     }
