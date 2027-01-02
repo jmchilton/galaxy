@@ -740,12 +740,15 @@ export interface CollectionUploadOptions {
  * This matches the original item order, so no reordering is needed.
  */
 function buildPairedElements(items: ApiUploadItem[], dataElements: ApiDataElement[]): NestedElement[] {
+    // The dataset is named after its place in the pair, so the name of its file is sent beside it
+    const buildMember = (index: number, name: "forward" | "reverse"): ApiDataElement => ({
+        ...dataElements[index]!,
+        name,
+        created_from_basename: normalizeFileName(items[index]!.name),
+    });
     return getPairNames(items).map((name, index) => ({
         name,
-        elements: [
-            { ...dataElements[2 * index]!, name: "forward" },
-            { ...dataElements[2 * index + 1]!, name: "reverse" },
-        ],
+        elements: [buildMember(2 * index, "forward"), buildMember(2 * index + 1, "reverse")],
         auto_decompress: false,
         dbkey: "?",
         ext: "auto",
