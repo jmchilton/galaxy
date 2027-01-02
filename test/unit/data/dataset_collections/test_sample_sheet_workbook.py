@@ -408,6 +408,17 @@ class TestWorkbookParsing:
         assert result.rows[0]["dbkey"] == "hg38"
         assert result.rows[0]["is control?"] is False
 
+    def test_parse_extra_column_does_not_replace_column_of_workflow(self):
+        tsv = "URI\tElement identifier\tdbkey\tGenome\nhttps://example.org/s1.fastq.gz\ts1\tcustom\thg38"
+        parse_payload = ParseWorkbook(
+            collection_type="sample_sheet",
+            column_definitions=[{"name": "dbkey", "type": "string", "optional": False}],
+            content=base64.b64encode(tsv.encode("utf-8")).decode("utf-8"),
+        )
+        result = parse_workbook(parse_payload)
+        assert result.rows[0]["dbkey"] == "custom"
+        assert result.extra_columns == []
+
     def test_parse_from_collection(self):
         content_base64 = _unittest_file_to_base64("filled_in_workbook_from_collection.xlsx")
         collection = _make_collection("list", ["sample1"])

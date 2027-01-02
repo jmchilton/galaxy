@@ -8,6 +8,7 @@ the workflow editor, so change both. ``rule_target_column_specification.yml`` te
 """
 
 import re
+from collections.abc import Container
 from dataclasses import dataclass
 
 from pydantic import BaseModel
@@ -160,15 +161,21 @@ class InferredColumnMapping(BaseModel):
 
 
 def column_titles_to_headers(
-    column_titles: list[str], column_offset: int = 0
+    column_titles: list[str],
+    column_offset: int = 0,
+    allowed_types: Container[RuleBuilderMappingTargetKey] | None = None,
 ) -> tuple[list[HeaderColumn], list[InferredColumnMapping]]:
+    """Read the headers that Galaxy knows and ignore the others.
+
+    ``allowed_types`` limits which target types the headers can have.
+    """
     headers: list[HeaderColumn] = []
     headers_of_type_seen: dict[RuleBuilderMappingTargetKey, int] = {}
     inferred_columns: list[InferredColumnMapping] = []
 
     for column_index, column_title in enumerate(column_titles):
         column_type_: RuleBuilderMappingTargetKey | None = column_title_to_target_type(column_title)
-        if not column_type_:
+        if not column_type_ or (allowed_types is not None and column_type_ not in allowed_types):
             # make a note in parse log that this column was skipped
             continue
         column_type: RuleBuilderMappingTargetKey = column_type_
