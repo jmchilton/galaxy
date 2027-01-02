@@ -239,7 +239,7 @@ def parse(payload: ParseFetchWorkbook) -> ParsedFetchWorkbook:
     column_headers, inferred_column_log, ignored_columns = column_titles_to_headers(workbook.column_titles())
     parse_log.extend(inferred_column_log)
     parse_log.extend(ignored_columns)
-    _validate_parsed_column_headers(column_headers)
+    _validate_parsed_column_headers(column_headers, ignored_columns)
     column_indexes = [mapping.column_index for mapping in inferred_column_log]
     raw_rows = _load_row_data(workbook, column_headers, column_indexes)
     text_rows = _cells_to_text(raw_rows)
@@ -262,14 +262,18 @@ def parse(payload: ParseFetchWorkbook) -> ParsedFetchWorkbook:
         return ParsedFetchWorkbookForDatasets(rows=rows, columns=columns, parse_log=parse_log)
 
 
-def _validate_parsed_column_headers(column_headers: list[HeaderColumn]) -> None:
+def _validate_parsed_column_headers(column_headers: list[HeaderColumn], ignored_columns: list[IgnoredColumn]) -> None:
     uri_like_columns = _uri_like_columns(column_headers)
     if len(uri_like_columns) > 2:
         raise RequestParameterInvalidException(
             f"{EXCEPTION_TOO_MANY_URI_COLUMNS}. Relevant headers are {[c.title for c in uri_like_columns]}"
         )
     if len(uri_like_columns) == 0:
-        raise RequestParameterInvalidException(EXCEPTION_NO_URIS_FOUND)
+        message = f'{EXCEPTION_NO_URIS_FOUND} Call the column with the links "URI" or "URL".'
+        if ignored_columns:
+            titles = ", ".join(f'"{column.ignored_column_title}"' for column in ignored_columns)
+            message = f"{message} Galaxy doesn't use these columns: {titles}."
+        raise RequestParameterInvalidException(message)
     _validate_pairs_have_list_identifier(column_headers)
 
 

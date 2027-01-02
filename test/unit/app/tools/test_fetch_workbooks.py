@@ -173,6 +173,15 @@ def test_parse_reports_ignored_columns_except_blank_ones():
     ]
 
 
+def test_parse_without_links_names_ignored_columns():
+    tsv = "Name\tdownloadurl\tGenome (hg38)\t\na\thttps://example.org/a.fastq\thg38\t\n"
+    with pytest.raises(RequestParameterInvalidException) as exception_info:
+        parse(ParseFetchWorkbook(content=_text_base64(tsv)))
+    message = str(exception_info.value)
+    assert EXCEPTION_NO_URIS_FOUND in message
+    assert message.endswith('"downloadurl", "Genome (hg38)".')
+
+
 @pytest.mark.parametrize(
     "title, advice",
     [
@@ -627,14 +636,14 @@ def test_column_target_model_parsing():
 
 
 def test_validate_parsed_column_headers():
-    headers = column_titles_to_headers(["URI 1", "URI 2", "URI 3"])[0]
+    headers, _, ignored_columns = column_titles_to_headers(["URI 1", "URI 2", "URI 3"])
     with pytest.raises(RequestParameterInvalidException) as exception_info:
-        _validate_parsed_column_headers(headers)
+        _validate_parsed_column_headers(headers, ignored_columns)
     assert EXCEPTION_TOO_MANY_URI_COLUMNS in str(exception_info.value)
 
-    headers = column_titles_to_headers(["Name", "Paired Indicator"])[0]
+    headers, _, ignored_columns = column_titles_to_headers(["Name", "Paired Indicator"])
     with pytest.raises(RequestParameterInvalidException) as exception_info:
-        _validate_parsed_column_headers(headers)
+        _validate_parsed_column_headers(headers, ignored_columns)
     assert EXCEPTION_NO_URIS_FOUND in str(exception_info.value)
 
 
