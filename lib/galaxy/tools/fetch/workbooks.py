@@ -99,7 +99,7 @@ EXTRA_COLUMN_INSTRUCTIONS = [
     "Extra metadata for the uploaded datasets can be specified by just adding columns with special headers to the first sheet of this workbook.",
     "The columns can appear in order on the first sheet of the workbook and the names are fairly flexible - extra white space and casing do not matter.",
     "The list of supported column metadata types appear in this help sheet to the left along with example column names Galaxy would support.",
-    "Columns with other names are ignored.",
+    "Galaxy ignores columns whose names are neither in this list nor like those of the first sheet.",
 ]
 
 
@@ -253,7 +253,7 @@ def parse(payload: ParseFetchWorkbook) -> ParsedFetchWorkbook:
     if _is_fetch_workbook_for_collections(column_headers):
         collection_type, log_entry = _infer_fetch_workbook_collection_type(column_headers)
         parse_log.append(log_entry)
-        assert collection_type in ["list", "list:paired", "list:list", "list:list:paired", "list:paired_or_unpaired"]
+        _validate_collection_type(collection_type)
         rows = _fill_in_identifier_column_if_needed(rows, column_headers, payload.fill_identifiers)
         return ParsedFetchWorkbookForCollections(
             collection_type=collection_type, rows=rows, columns=columns, parse_log=parse_log
@@ -270,6 +270,32 @@ def _validate_parsed_column_headers(column_headers: list[HeaderColumn]) -> None:
         )
     if len(uri_like_columns) == 0:
         raise RequestParameterInvalidException(EXCEPTION_NO_URIS_FOUND)
+    _validate_pairs_have_list_identifier(column_headers)
+
+
+def _validate_pairs_have_list_identifier(column_headers: list[HeaderColumn]) -> None:
+    collection_type, log_entry = _infer_fetch_workbook_collection_type(column_headers)
+    if collection_type.startswith(":"):
+        # Without list identifiers, only the columns that describe the pair led to this type.
+        titles = [f'"{column.title}"' for column in log_entry.from_columns]
+        if len(titles) == 2:
+            how_to_import_datasets = f"keep only the one of {titles[0]} and {titles[1]} that links to your data"
+        else:
+            how_to_import_datasets = f"remove {titles[0]}"
+        raise RequestParameterInvalidException(
+            f"The workbook describes pairs ({', '.join(titles)}), but has no \"List Identifier\" column to name them. "
+            f"Add one, or {how_to_import_datasets} to import single datasets."
+        )
+
+
+def _validate_collection_type(collection_type: str) -> None:
+    # For the type after the pairs were split. Before that, two list identifiers and an optional
+    # second URI look like list:list:paired_or_unpaired, but can be imported as list:list:paired.
+    if collection_type not in get_args(FetchWorkbookCollectionType):
+        raise RequestParameterInvalidException(
+            f"Galaxy can't import a collection of type {collection_type} from a workbook. A workbook can have two "
+            "list identifier columns, or one if the second file of a pair is optional."
+        )
 
 
 def _request_to_columns(request: GenerateFetchWorkbookRequest) -> list[HeaderColumn]:
