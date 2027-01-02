@@ -41,13 +41,13 @@ export function useSampleSheetTable(source: () => SourceTable | undefined, sheet
 
     const parse = useDebounceFn(async (request: number, text: string) => {
         const { collectionType, columnDefinitions } = sheet();
-        // Blank lines are kept so the row numbers in an error match the text.
-        const content = isCommaSeparated.value
-            ? textToBase64(text)
-            : tableToBase64Tsv(rawToTable(text, { keepBlankLines: true }));
         let result: Awaited<ReturnType<typeof parseWorkbook>> | undefined;
         let failure: unknown;
         try {
+            // Blank lines are kept so the row numbers in an error match the text.
+            const content = isCommaSeparated.value
+                ? textToBase64(text)
+                : tableToBase64Tsv(rawToTable(text, { keepBlankLines: true }));
             result = await parseWorkbook(collectionType, columnDefinitions, "URI", content);
         } catch (e) {
             failure = e;

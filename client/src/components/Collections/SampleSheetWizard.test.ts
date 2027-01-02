@@ -481,6 +481,35 @@ describe("SampleSheetWizard table read by the workbook parser", () => {
         expect((gridInitialElements(wrapper) as ParsedSampleSheetWorkbook).rows).toEqual(PARSED_ROWS);
     });
 
+    it("does not send a dataset that is too large for a sample sheet", async () => {
+        const rows = [
+            ["URI", "Element identifier"],
+            [forwardUri("s1"), "x".repeat(10 * 1024 * 1024)],
+        ];
+        const wrapper = mountWizard("sample_sheet", {
+            columnDefinitions: COLUMNS,
+            stubs: { SelectDataset: selectDatasetStub(rows) },
+        });
+        await selectDataset(wrapper);
+        await parseDebounce();
+
+        expect(parseRequests).toHaveLength(0);
+        expect(wrapper.find("[data-description='sample sheet dataset error']").text()).toContain("too large");
+        expect(wrapper.find(".go-next-btn").attributes("disabled")).toBeDefined();
+    });
+
+    it("sends one request when a table is pasted and edited without a pause", async () => {
+        const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
+        await wrapper.find("[data-import-source-from='pasted_table']").trigger("click");
+        await clickNext(wrapper);
+        for (const edit of ["", "1", "12"]) {
+            await wrapper.find(".paste-data textarea").setValue(PASTED_TSV + edit);
+        }
+        await parseDebounce();
+
+        expect(parseRequests.map(({ content }) => atob(content))).toEqual([PASTED_TSV + "12"]);
+    });
+
     it("shows why a dataset was refused and does not continue", async () => {
         const message = 'Column 3 of the header row is "Replicate", expected "Condition".';
         serveParseError(message);

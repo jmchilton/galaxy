@@ -6,6 +6,9 @@ import { errorMessageAsString } from "@/utils/simple-error";
 
 import HiddenWorkbookUploadInput from "@/components/Collections/wizard/HiddenWorkbookUploadInput.vue";
 
+/** The largest sheet in bytes that is sent to the workbook parser. */
+export const MAX_WORKBOOK_SIZE = 10 * 1024 * 1024;
+
 export const fileToBase64 = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -25,8 +28,7 @@ export function useWorkbookDropHandling(workbookHandler: WorkbookHandler) {
         const input = event.target as HTMLInputElement;
         const file = input.files?.[0] ?? null;
         if (file) {
-            if (file.size > 10 * 1024 * 1024) {
-                // Limit to 10MB
+            if (file.size > MAX_WORKBOOK_SIZE) {
                 uploadErrorMessage.value = "File size exceeds 10MB limit.";
                 return;
             }
@@ -55,8 +57,7 @@ export function useWorkbookDropHandling(workbookHandler: WorkbookHandler) {
         if (!file) {
             return;
         }
-        if (file.size > 10 * 1024 * 1024) {
-            // Limit to 10MB
+        if (file.size > MAX_WORKBOOK_SIZE) {
             uploadErrorMessage.value = "File size exceeds 10MB limit.";
             return;
         }

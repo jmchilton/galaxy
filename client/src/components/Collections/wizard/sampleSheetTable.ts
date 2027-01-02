@@ -1,5 +1,6 @@
 import type { SampleSheetColumnDefinitions } from "@/api";
 import type { SampleSheetCollectionType } from "@/api/datasetCollections";
+import { MAX_WORKBOOK_SIZE } from "@/components/Collections/common/useWorkbooks";
 
 /**
  * Leading column titles of the downloadable sample sheet workbook, so a copied header matches a filled-in template.
@@ -92,12 +93,21 @@ function withClosedQuotes(cell: string): string {
     return cell.startsWith('"') && !/^"([^"]|"")*"$/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
 }
 
+/** Refuse a table that is larger than an uploaded workbook may be, such as a dataset that isn't a sample sheet. */
+function checkTableSize(size: number) {
+    if (size > MAX_WORKBOOK_SIZE) {
+        throw new Error("The table is too large for a sample sheet. It exceeds the 10MB limit.");
+    }
+}
+
 /**
  * Encode a table as base64 TSV for the sample sheet workbook parser. Shorter rows are filled up,
  * as the parser only finds the separator if all rows have the same number of them.
  */
 export function tableToBase64Tsv(table: string[][]): string {
     const width = table.reduce((widest, row) => Math.max(widest, row.length), 2);
+    const textLength = table.reduce((length, row) => row.reduce((sum, cell) => sum + cell.length, length), 0);
+    checkTableSize(textLength + table.length * width);
     const tsv = table
         .map((row) => (row.length > 0 ? [...row, ...Array(width - row.length).fill("")] : row))
         .map((row) => row.map(withClosedQuotes).join("\t"))
@@ -106,6 +116,7 @@ export function tableToBase64Tsv(table: string[][]): string {
 }
 
 export function textToBase64(text: string): string {
+    checkTableSize(text.length);
     let binary = "";
     for (const byte of new TextEncoder().encode(text)) {
         binary += String.fromCharCode(byte);

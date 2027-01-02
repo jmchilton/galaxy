@@ -99,4 +99,10 @@ describe("tableToBase64Tsv", () => {
         const table = [[URI, "s1", '"wt"', '"5 mg', 'say "hi"']];
         expect(atob(tableToBase64Tsv(table))).toBe([URI, "s1", '"wt"', '"""5 mg"', 'say "hi"'].join("\t"));
     });
+
+    it("refuses a table that is too large once its short rows are filled up", () => {
+        const samples = Array.from({ length: 11_000 }, () => [URI]);
+        expect(() => tableToBase64Tsv(samples)).not.toThrow();
+        expect(() => tableToBase64Tsv([...samples, Array(1_000).fill("x")])).toThrow("exceeds the 10MB limit");
+    });
 });
