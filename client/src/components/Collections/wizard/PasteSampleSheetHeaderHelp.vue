@@ -23,6 +23,7 @@ function copyHeader() {
             Paste one URI per line, or a table copied from a spreadsheet. A table needs these columns in this order,
             with or without the header row:
             <code data-description="sample sheet paste header">{{ header.join(" | ") }}</code>
+            Without the header row, separate the columns with tabs.
         </p>
         <GButton size="small" data-description="copy sample sheet paste header" @click="copyHeader">
             <FontAwesomeIcon :icon="faCopy" fixed-width />

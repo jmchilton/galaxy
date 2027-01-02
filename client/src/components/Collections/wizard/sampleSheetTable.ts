@@ -71,7 +71,7 @@ export function readSampleSheetTable(
 
 /**
  * Whether the header row has commas or semicolons between its titles, which only the workbook parser splits.
- * Without a header row they can't be told from commas in links, so such a table is read as a list of links.
+ * Without a header row they can't be told from commas in links, so these are kept.
  */
 function hasCommaSeparatedHeaderRow(text: string): boolean {
     const firstLine = text.trimStart().split(/[\r\n]/, 1)[0] ?? "";
