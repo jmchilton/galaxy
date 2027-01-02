@@ -471,6 +471,16 @@ describe("SampleSheetWizard table read by the workbook parser", () => {
         expect((gridInitialElements(wrapper) as ParsedSampleSheetWorkbook).rows).toEqual(PARSED_ROWS);
     });
 
+    it("sends a comma-separated table as it is", async () => {
+        const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
+        const pasted = PASTED_TSV.replaceAll("\t", ",").replaceAll("treated", '"treated, 24 h"');
+        await pasteForParser(wrapper, pasted);
+
+        expect(parseRequests.map(({ content }) => atob(content))).toEqual([pasted]);
+        await clickNext(wrapper);
+        expect((gridInitialElements(wrapper) as ParsedSampleSheetWorkbook).rows).toEqual(PARSED_ROWS);
+    });
+
     it("shows why a dataset was refused and does not continue", async () => {
         const message = 'Column 3 of the header row is "Replicate", expected "Condition".';
         serveParseError(message);

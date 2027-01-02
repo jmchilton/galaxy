@@ -62,6 +62,31 @@ export function sampleSheetTableKind(
     return !isPaired || table.every(isPairRow) ? "rows" : "files";
 }
 
+/**
+ * Whether a table has commas or semicolons between its cells, which only the workbook parser splits.
+ * Links can have these characters too, so a table without a header row needs a cell for each of the sheet's own columns.
+ */
+export function isCommaSeparatedTable(
+    text: string,
+    collectionType: SampleSheetCollectionType,
+    columnDefinitions: SampleSheetColumnDefinitions | undefined,
+): boolean {
+    const titles = sampleSheetPasteHeader(collectionType, columnDefinitions);
+    const lines = text.split(/\r\n|\n|\r/).filter((line) => line.trim());
+    const firstLine = lines[0];
+    if (!titles || !firstLine || firstLine.includes("\t")) {
+        return false;
+    }
+    return [",", ";"].some((separator) => {
+        if (!isLink(firstLine.split(separator)[0])) {
+            return firstLine.includes(separator);
+        }
+        return (
+            Boolean(columnDefinitions?.length) && lines.every((line) => line.split(separator).length >= titles.length)
+        );
+    });
+}
+
 /** Quote a cell that starts with a quote but has no closing one, or the parser reads on until the next quote. */
 function withClosedQuotes(cell: string): string {
     return cell.startsWith('"') && !/^"([^"]|"")*"$/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
@@ -77,8 +102,12 @@ export function tableToBase64Tsv(table: string[][]): string {
         .map((row) => (row.length > 0 ? [...row, ...Array(width - row.length).fill("")] : row))
         .map((row) => row.map(withClosedQuotes).join("\t"))
         .join("\n");
+    return textToBase64(tsv);
+}
+
+export function textToBase64(text: string): string {
     let binary = "";
-    for (const byte of new TextEncoder().encode(tsv)) {
+    for (const byte of new TextEncoder().encode(text)) {
         binary += String.fromCharCode(byte);
     }
     return btoa(binary);

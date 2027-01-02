@@ -7,7 +7,7 @@ import { parseWorkbook } from "@/components/Collections/sheet/workbooks";
 import { rawToTable } from "@/components/Collections/tables";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { sampleSheetTableKind, tableToBase64Tsv } from "./sampleSheetTable";
+import { isCommaSeparatedTable, sampleSheetTableKind, tableToBase64Tsv, textToBase64 } from "./sampleSheetTable";
 import type { ParsedSampleSheetWorkbook } from "./types";
 
 interface SourceTable {
@@ -23,7 +23,16 @@ interface SampleSheet {
 /** Reads a pasted table or a dataset with the parser of uploaded workbooks, if it holds more than links and names. */
 export function useSampleSheetTable(source: () => SourceTable | undefined, sheet: () => SampleSheet) {
     const table = computed(source);
-    const tableKind = computed(() => table.value && sampleSheetTableKind(table.value.rows, sheet().collectionType));
+    const isCommaSeparated = computed(() => {
+        const { collectionType, columnDefinitions } = sheet();
+        return isCommaSeparatedTable(table.value?.text ?? "", collectionType, columnDefinitions);
+    });
+    const tableKind = computed(() => {
+        if (isCommaSeparated.value) {
+            return "sheet";
+        }
+        return table.value && sampleSheetTableKind(table.value.rows, sheet().collectionType);
+    });
     const isSheetTable = computed(() => tableKind.value === "sheet");
     const workbook = ref<ParsedSampleSheetWorkbook>();
     const error = ref<string>();
@@ -33,7 +42,9 @@ export function useSampleSheetTable(source: () => SourceTable | undefined, sheet
     const parse = useDebounceFn(async (request: number, text: string) => {
         const { collectionType, columnDefinitions } = sheet();
         // Blank lines are kept so the row numbers in an error match the text.
-        const content = tableToBase64Tsv(rawToTable(text, { keepBlankLines: true }));
+        const content = isCommaSeparated.value
+            ? textToBase64(text)
+            : tableToBase64Tsv(rawToTable(text, { keepBlankLines: true }));
         let result: Awaited<ReturnType<typeof parseWorkbook>> | undefined;
         let failure: unknown;
         try {

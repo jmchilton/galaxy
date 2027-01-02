@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { SampleSheetColumnDefinitions } from "@/api";
 import type { SampleSheetCollectionType } from "@/api/datasetCollections";
 
-import { sampleSheetPasteHeader, sampleSheetTableKind, tableToBase64Tsv } from "./sampleSheetTable";
+import {
+    isCommaSeparatedTable,
+    sampleSheetPasteHeader,
+    sampleSheetTableKind,
+    tableToBase64Tsv,
+} from "./sampleSheetTable";
 
 const COLUMNS: SampleSheetColumnDefinitions = [
     { name: "Condition", type: "string", optional: false },
@@ -58,6 +63,20 @@ describe("sampleSheetTableKind", () => {
         ["sample_sheet:paired_or_unpaired", [[URI, "", "s1", "treated"]], "sheet"],
     ] as [SampleSheetCollectionType, string[][], string][])("%s %j: %s", (collectionType, table, expected) => {
         expect(sampleSheetTableKind(table, collectionType)).toBe(expected);
+    });
+});
+
+describe("isCommaSeparatedTable", () => {
+    it.each([
+        ["a header row", `URI,Name,Condition,Replicate\n${URI}`, COLUMNS, true],
+        ["semicolons", `URI;Name;Condition;Replicate\n${URI}`, COLUMNS, true],
+        ["no header row", `${URI},s1,wild type,1\n\n${URI},s2,mut,2`, COLUMNS, true],
+        ["links with commas", `${URI},1,2,3\n${URI}`, COLUMNS, false],
+        ["links with commas in a sheet without own columns", `${URI},1`, [], false],
+        ["tabs", `URI\tName\tCondition, time\tReplicate`, COLUMNS, false],
+        ["spaces", `URI Name Condition Replicate`, COLUMNS, false],
+    ] as [string, string, SampleSheetColumnDefinitions, boolean][])("%s", (_, text, columns, expected) => {
+        expect(isCommaSeparatedTable(text, "sample_sheet", columns)).toBe(expected);
     });
 });
 
