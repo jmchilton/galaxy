@@ -38,12 +38,21 @@ function validatorAcceptsEmptyText(validator: Validator): boolean {
 }
 
 /**
- * Whether a validator's expression matches empty text, or `undefined` if it can't be told here. The server
- * takes expressions of Python, and those that mean something else in JavaScript are errors with the flag `u`.
+ * Whether a validator's expression matches empty text, or `undefined` if that can't be told here.
+ *
+ * The server takes expressions of Python. Most of what JavaScript reads in another way is an error with the flag
+ * `u`. So are escapes that JavaScript doesn't need, such as `\_`, which are written as code points to avoid that.
+ * A reference to a group that took no part in the match is no error, but only matches in JavaScript.
  */
 function matchesEmptyText(expression: string): boolean | undefined {
+    const readable = expression.replace(/\\([^A-Za-z0-9])/gu, (_match, character: string) => {
+        return `\\u{${character.codePointAt(0)!.toString(16)}}`;
+    });
+    if (/\\[1-9k]/.test(readable)) {
+        return undefined;
+    }
     try {
-        return new RegExp(expression, "u").test("");
+        return new RegExp(readable, "u").test("");
     } catch {
         return undefined;
     }

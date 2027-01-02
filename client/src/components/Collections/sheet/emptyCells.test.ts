@@ -20,7 +20,7 @@ describe("empty cells of a sample sheet", () => {
         expect(acceptsEmptyText(column(testCase.column))).toBe(testCase.accepts_empty_text);
     });
 
-    it.each(["\\Z", "(?i)a*", "(?P<name>a)*"])(
+    it.each(["\\Z", "(?i)a*", "(?P<name>a)*", "(a)?\\1"])(
         "has no value if the client can't read the expression %s",
         (expression) => {
             for (const negate of [true, false]) {

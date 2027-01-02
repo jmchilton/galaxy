@@ -51,6 +51,9 @@
 - doc: text that matches an expression for any number of characters
   column: {type: string, validators: [{type: regex, expression: "^[a-z]*$"}]}
   accepts_empty_text: true
+- doc: text that matches an expression with escapes that only Python allows
+  column: {type: string, validators: [{type: regex, expression: '^(\d{4}\-\d{2}\_\ [\w\:\]\\]+)?$'}]}
+  accepts_empty_text: true
 - doc: text that doesn't match an expression for some text
   column: {type: string, validators: [{type: regex, expression: "bad|worse", negate: true}]}
   accepts_empty_text: true

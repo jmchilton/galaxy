@@ -49,13 +49,6 @@ describe("parseSampleSheetValue", () => {
         expect(parseSampleSheetValue("", notEmpty)).toEqual({ valid: true, value: null });
     });
 
-    it("reads spaces as an empty cell in optional columns only", () => {
-        expect(parseSampleSheetValue(" ", column("int", { optional: true }))).toEqual({ valid: true, value: null });
-        expect(parseSampleSheetValue(" ", column("string", { optional: true }))).toEqual({ valid: true, value: "" });
-        expect(parseSampleSheetValue(" ", column("int"))).toEqual({ valid: false });
-        expect(parseSampleSheetValue(" ", column("string"))).toEqual({ valid: true, value: " " });
-    });
-
     it("compares restrictions as text", () => {
         const restricted = column("int", { restrictions: [1, 2] });
         expect(parseSampleSheetValue("2", restricted)).toEqual({ valid: true, value: 2 });

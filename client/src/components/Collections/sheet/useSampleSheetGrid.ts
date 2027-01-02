@@ -73,7 +73,7 @@ export function parseSampleSheetValue(
     columnDefinition: SampleSheetColumnDefinition,
 ): ParsedCellValue {
     const text = newValue === null || newValue === undefined ? "" : String(newValue);
-    if (columnDefinition.optional && text.trim() === "") {
+    if (text === "" && columnDefinition.optional) {
         return valid(emptyOptionalValue(columnDefinition));
     }
     if (columnDefinition.restrictions && !columnDefinition.restrictions.map(String).includes(text)) {
