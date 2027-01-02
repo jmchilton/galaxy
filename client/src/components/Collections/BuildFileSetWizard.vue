@@ -27,6 +27,7 @@ import { useFileSetSources } from "./wizard/useFileSetSources";
 
 import ConfigureFetchWorkbook from "./wizard/ConfigureFetchWorkbook.vue";
 import CreatingWhat from "./wizard/CreatingWhat.vue";
+import IgnoredColumnsAlert from "./wizard/IgnoredColumnsAlert.vue";
 import PasteData from "./wizard/PasteData.vue";
 import SelectDataset from "./wizard/SelectDataset.vue";
 import SelectFolder from "./wizard/SelectFolder.vue";
@@ -335,6 +336,9 @@ const {
                 @workbookContents="handleWorkbook" />
         </div>
         <div v-else-if="wizard.isCurrent('rule-builder')" style="width: 100%">
+            <IgnoredColumnsAlert
+                v-if="parsedWorkbookUploadProps"
+                :column-titles="parsedWorkbookUploadProps.ignoredColumnTitles" />
             <RuleCollectionBuilder
                 ref="collectionCreator"
                 grid-implementation="ag"

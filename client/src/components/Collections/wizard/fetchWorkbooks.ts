@@ -5,6 +5,7 @@ import type {
     ColumnMappingType,
     ParsedFetchWorkbook,
     ParsedFetchWorkbookColumn,
+    ParsedSampleSheetWorkbook,
     RawRowData,
     RuleBuilderMapping,
     RulesCreatingWhat,
@@ -18,6 +19,14 @@ export interface ForBuilderResponse {
     initialElements: string[][];
     rulesCreatingWhat: RulesCreatingWhat;
     initialMapping: RuleBuilderMapping;
+    ignoredColumnTitles: string[];
+}
+
+/** The headers of the columns that Galaxy doesn't use, in the order of the workbook. */
+export function getIgnoredColumnTitles(
+    parseLog: ParsedFetchWorkbook["parse_log"] | ParsedSampleSheetWorkbook["parse_log"],
+): string[] {
+    return parseLog.flatMap((entry) => ("ignored_column_title" in entry ? [entry.ignored_column_title] : []));
 }
 
 export function forBuilder(parsedWorkbook: ParsedFetchWorkbook): ForBuilderResponse {
@@ -40,6 +49,7 @@ export function forBuilder(parsedWorkbook: ParsedFetchWorkbook): ForBuilderRespo
         initialElements,
         initialMapping,
         rulesCreatingWhat,
+        ignoredColumnTitles: getIgnoredColumnTitles(parsedWorkbook.parse_log),
     };
 }
 

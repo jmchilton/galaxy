@@ -1160,6 +1160,7 @@ workflow_run:
         _: '.sample-sheet-collection-creator'
         data_import_source_from: '[data-import-source-from="${source}"]'
         workbook_file_input: '[data-description="sample sheet workbook file input"]'
+        ignored_columns_message: '[data-description="ignored workbook columns"]'
         paste_table_textarea: '.paste-data textarea'
         wizard_next_button: '.wizard-actions .go-next-btn'
         grid_cell: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"]'
@@ -1968,6 +1969,7 @@ rule_builder:
     source: '.rule-source'
     table: '#rules-ag-grid .ag-root'
     extension_select: '.rule-footer-extension-group .extension-select'
+    ignored_columns_message: '[data-description="ignored workbook columns"]'
 
 charts:
   selectors:

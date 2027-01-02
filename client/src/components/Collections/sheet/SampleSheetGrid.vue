@@ -26,6 +26,7 @@ import {
     downloadWorkbookForCollection,
     initialValue,
 } from "@/components/Collections/sheet/workbooks";
+import { getIgnoredColumnTitles } from "@/components/Collections/wizard/fetchWorkbooks";
 import type { InitialElements, ParsedFetchWorkbookColumn } from "@/components/Collections/wizard/types";
 import { enforceColumnUniqueness, useGridHelpers } from "@/components/Landing/gridHelpers";
 import { Toast } from "@/composables/toast";
@@ -45,6 +46,7 @@ import {
     useSampleSheetGrid,
 } from "./useSampleSheetGrid";
 
+import IgnoredColumnsAlert from "@/components/Collections/wizard/IgnoredColumnsAlert.vue";
 import UploadSelect from "@/components/Upload/UploadSelect.vue";
 import UploadSelectExtension from "@/components/Upload/UploadSelectExtension.vue";
 
@@ -85,6 +87,10 @@ const fromWorkbookUpload = computed(() => "rows" in props.initialElements);
 
 const extraColumns = computed<ParsedFetchWorkbookColumn[]>(() =>
     "rows" in props.initialElements ? props.initialElements.extra_columns || [] : [],
+);
+
+const ignoredColumnTitles = computed(() =>
+    "parse_log" in props.initialElements ? getIgnoredColumnTitles(props.initialElements.parse_log) : [],
 );
 
 const columnDefinitionList = computed<SampleSheetColumnDefinition[]>(() => props.columnDefinitions ?? []);
@@ -414,6 +420,7 @@ defineExpose({ attemptCreate });
         @drop.prevent="handleDrop"
         @dragover.prevent="isDragging = true"
         @dragleave.prevent="isDragging = false">
+        <IgnoredColumnsAlert :column-titles="ignoredColumnTitles" />
         <AgGridVue
             v-model="rowData"
             :column-defs="columnDefs"

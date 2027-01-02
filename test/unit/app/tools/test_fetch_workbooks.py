@@ -163,6 +163,16 @@ def test_parse_skips_columns_with_unrecognized_titles():
     ]
 
 
+def test_parse_reports_ignored_columns_except_blank_ones():
+    tsv = "URI\tUrine\tName\tGenome size\t\t \nhttps://example.org/a.fastq.gz\tyes\ta\t3.1 Gb\t\t\n"
+    parsed = parse(ParseFetchWorkbook(content=_text_base64(tsv)))
+    ignored_columns = [entry for entry in parsed.model_dump()["parse_log"] if "ignored_column_title" in entry]
+    assert ignored_columns == [
+        {"column_index": 1, "ignored_column_title": "Urine"},
+        {"column_index": 3, "ignored_column_title": "Genome size"},
+    ]
+
+
 def _xlsx_base64(workbook: Workbook) -> str:
     return base64.b64encode(workbook_to_bytes(workbook).getvalue()).decode("utf-8")
 

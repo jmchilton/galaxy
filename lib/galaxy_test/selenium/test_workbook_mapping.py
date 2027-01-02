@@ -82,6 +82,8 @@ class TestWorkbookMapping(SeleniumTestCase, UsesUploadActivity):
         self._assert_mapping(mapping, 0, "list_identifiers", [0])
         self._assert_mapping(mapping, 1, "url", [1])
         self._assert_mapping(mapping, 2, "dbkey", [2])
+        message = self.components.rule_builder.ignored_columns_message.wait_for_text()
+        assert "Genotype, Urine, Genome size." in message
         self.screenshot("rule_builder_workbook_unrelated_columns")
 
     @selenium_test

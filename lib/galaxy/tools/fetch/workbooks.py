@@ -25,6 +25,7 @@ from galaxy.model.dataset_collections.auto_pairing import paired_element_list_id
 from galaxy.model.dataset_collections.rule_target_columns import (
     column_titles_to_headers,
     HeaderColumn,
+    IgnoredColumn,
     implied_paired_or_unpaired_column_header,
     InferredColumnMapping,
     ParsedColumn,
@@ -98,6 +99,7 @@ EXTRA_COLUMN_INSTRUCTIONS = [
     "Extra metadata for the uploaded datasets can be specified by just adding columns with special headers to the first sheet of this workbook.",
     "The columns can appear in order on the first sheet of the workbook and the names are fairly flexible - extra white space and casing do not matter.",
     "The list of supported column metadata types appear in this help sheet to the left along with example column names Galaxy would support.",
+    "Columns with other names are ignored.",
 ]
 
 
@@ -202,6 +204,7 @@ AnyLogMessage = (
     SplitUpPairedDataLogEntry
     | InferredCollectionTypeLogEntry
     | InferredColumnMapping
+    | IgnoredColumn
     | ContentTypeMessage
     | CsvDialectInferenceMessage
 )
@@ -233,8 +236,9 @@ def parse(payload: ParseFetchWorkbook) -> ParsedFetchWorkbook:
     parse_log: FetchParseLog = []
     workbook: ReadOnlyWorkbook = load_workbook_from_base64(payload.content)
     parse_log.extend(parse_format_messages(workbook))
-    column_headers, inferred_column_log = column_titles_to_headers(workbook.column_titles())
+    column_headers, inferred_column_log, ignored_columns = column_titles_to_headers(workbook.column_titles())
     parse_log.extend(inferred_column_log)
+    parse_log.extend(ignored_columns)
     _validate_parsed_column_headers(column_headers)
     column_indexes = [mapping.column_index for mapping in inferred_column_log]
     raw_rows = _load_row_data(workbook, column_headers, column_indexes)
