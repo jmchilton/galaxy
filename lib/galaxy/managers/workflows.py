@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import uuid
+from collections import defaultdict
 from collections.abc import Collection
 from typing import (
     Annotated,
@@ -856,6 +857,46 @@ class RawWorkflowDescription:
         self.workflow_path = workflow_path
 
 
+def _initial_option(input_dict: dict[str, Any]) -> dict[str, Any] | None:
+    """The option the run form starts a data input on, if any.
+
+    ``value`` tells whether the input starts filled, and with a dataset or a collection. The form then
+    shows the first option of that kind: a collection input's ``value`` can be of a type the input
+    doesn't offer.
+    """
+    if not input_dict["value"]:
+        return None  # optional, or nothing in the history fits
+    options = input_dict["options"][input_dict["value"]["values"][0]["src"]]
+    return options[0] if options else None
+
+
+def _is_direct_match(option: dict[str, Any]) -> bool:
+    """Whether an input takes the option as it is, without converting it or mapping over it."""
+    return "implicit_conversion" not in option and "map_over_type" not in option
+
+
+def _unset_repeated_initial_data(input_dicts: list[dict[str, Any]]) -> None:
+    """Leave data inputs empty that would start on the same history item.
+
+    It is rarely meant for more than one of them. If just one takes it without converting it or
+    mapping over it, that one keeps it. Otherwise the form can't tell which it is meant for.
+    """
+    # By hid, because a dataset and its implicit conversions have different ids.
+    starts_by_item: dict[tuple[str, int], list[tuple[dict[str, Any], dict[str, Any]]]] = defaultdict(list)
+    for input_dict in input_dicts:
+        if option := _initial_option(input_dict):
+            starts_by_item[option["src"], option["hid"]].append((input_dict, option))
+    for starts in starts_by_item.values():
+        if len(starts) == 1:
+            continue
+        direct = [input_dict for input_dict, option in starts if _is_direct_match(option)]
+        kept = direct[0] if len(direct) == 1 else None
+        for input_dict, _ in starts:
+            if input_dict is not kept:
+                input_dict["value"] = None
+                input_dict["default_to_first_option"] = False
+
+
 class WorkflowContentsManager(UsesAnnotations):
     def __init__(self, app: MinimalManagerApp, trs_proxy: TrsProxy):
         self.app = app
@@ -1461,6 +1502,14 @@ class WorkflowContentsManager(UsesAnnotations):
             if step.upgrade_messages:
                 step_model["messages"] = step.upgrade_messages
             step_models.append(step_model)
+        _unset_repeated_initial_data(
+            [
+                input_dict
+                for step_model in step_models
+                if step_model["step_type"] in ("data_input", "data_collection_input")
+                for input_dict in step_model["inputs"]
+            ]
+        )
         return {
             "id": trans.app.security.encode_id(stored.id),
             "workflow_id": trans.app.security.encode_id(workflow.id),

@@ -83,6 +83,8 @@ const props = withDefaults(
         loading?: boolean;
         multiple?: boolean;
         optional?: boolean;
+        /** A required input without a value starts on its first option unless this is false. */
+        defaultToFirstOption?: boolean;
         options: Record<string, Array<DataOption>>;
         pinned?: Record<string, Array<DataOption>>;
         optionsMeta?: Record<string, OptionsMetaEntry>;
@@ -103,6 +105,7 @@ const props = withDefaults(
         loading: false,
         multiple: false,
         optional: false,
+        defaultToFirstOption: true,
         value: undefined,
         extensions: () => [],
         type: "data",
@@ -200,7 +203,12 @@ const currentValue = computed({
                 return value;
             }
         }
-        if (!currentVariant.value?.multiple && !props.optional && formattedOptions.value.length > 0) {
+        if (
+            !currentVariant.value?.multiple &&
+            !props.optional &&
+            props.defaultToFirstOption &&
+            formattedOptions.value.length > 0
+        ) {
             const firstEntry = formattedOptions.value && formattedOptions.value[0];
             if (firstEntry && firstEntry.value) {
                 value.push(firstEntry.value);
@@ -1285,6 +1293,7 @@ const noOptionsWarningMessage = computed(() => {
                     }"
                     :multiple="currentVariant.multiple"
                     :optional="currentVariant.multiple || optional"
+                    :default-to-first-option="defaultToFirstOption"
                     :options="formattedOptions"
                     :placeholder="`Select a ${placeholder}`"
                     @search-change="onSearchChange">

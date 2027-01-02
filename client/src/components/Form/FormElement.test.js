@@ -130,6 +130,25 @@ describe("FormElement", () => {
         expect(wrapper.find(".ui-form-title-message").text()).toContain("required");
     });
 
+    it("says why the run form left a data input empty until something is chosen", async () => {
+        const attributes = { optional: false, default_to_first_option: false, options: { hda: [], hdca: [] } };
+        wrapper = mount(FormElement, {
+            props: { id: "input", type: "data", value: null, attributes },
+            global: { ...localVue, stubs: { ...localVue.stubs, FormData: true } },
+        });
+        expect(wrapper.find(".ui-form-left-empty").text()).toContain("The newest dataset");
+
+        await wrapper.setProps({ value: { values: [{ id: "a", src: "hda" }] } });
+        expect(wrapper.find(".ui-form-left-empty").exists()).toBe(false);
+
+        await wrapper.setProps({ type: "data_collection", value: null });
+        expect(wrapper.find(".ui-form-left-empty").text()).toContain("The newest collection");
+
+        // Text inputs have the same attribute, for another reason.
+        await wrapper.setProps({ type: "select", attributes: { ...attributes, options: [["A", "a", false]] } });
+        expect(wrapper.find(".ui-form-left-empty").exists()).toBe(false);
+    });
+
     it("renders html help through v-sanitize-html", async () => {
         vi.mocked(sanitizeHtml).mockClear();
         await wrapper.setProps({ help: "Use <b>bold</b> values" });

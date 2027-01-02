@@ -1,6 +1,10 @@
 from typing import Literal
 
 from galaxy.schema.schema import CreateWorkflowLandingRequestPayload
+from galaxy_test.base.workflow_fixtures import (
+    WORKFLOW_TWO_TABLES_AND_READS,
+    WORKFLOW_TWO_TABLES_AND_READS_TEST_DATA,
+)
 from .framework import (
     managed_history,
     RunsWorkflows,
@@ -22,6 +26,26 @@ class TestWorkflowLanding(SeleniumTestCase, RunsWorkflows, UsesUploadActivity):
     @managed_history
     def test_pubblic_request(self):
         self._create_landing_and_run(public="true")
+
+    @selenium_test
+    @managed_history
+    def test_dataset_in_request_is_not_repeated(self):
+        _, inputs = self.workflow_run_setup_inputs(WORKFLOW_TWO_TABLES_AND_READS_TEST_DATA)
+        landing_request = self.dataset_populator.create_workflow_landing(
+            CreateWorkflowLandingRequestPayload(
+                workflow_id=self.workflow_populator.upload_yaml_workflow(WORKFLOW_TWO_TABLES_AND_READS),
+                workflow_target_type="stored_workflow",
+                request_state={"results": {"values": [{"src": "hda", "id": inputs["results"]["id"]}]}},
+                public=True,
+            )
+        )
+        self.go_to_workflow_landing(str(landing_request.uuid), public="true", client_secret=None)
+        workflow_run = self.components.workflow_run
+        assert workflow_run.input._(label="results").selected_value.wait_for_text() == "2: results.tabular"
+        assert workflow_run.input._(label="reads").selected_value.wait_for_text() == "3: reads.fastqsanger"
+        workflow_run.input._(label="counts").no_selected_value.wait_for_visible()
+        workflow_run.run_workflow_disabled.wait_for_present()
+        self.screenshot("workflow_landing_dataset_not_repeated")
 
     def _create_landing_and_run(self, public: Literal["false", "true"]):
         self.upload_context("local-file").stage_local_file(self.get_filename("1.txt")).start()

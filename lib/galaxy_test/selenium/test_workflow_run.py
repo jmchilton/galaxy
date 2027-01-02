@@ -23,6 +23,8 @@ from galaxy_test.base.workflow_fixtures import (
     WORKFLOW_RUNTIME_PARAMETER_SIMPLE,
     WORKFLOW_SELECT_FROM_OPTIONAL_DATASET,
     WORKFLOW_SIMPLE_CAT_TWICE,
+    WORKFLOW_TWO_TABLES_AND_READS,
+    WORKFLOW_TWO_TABLES_AND_READS_TEST_DATA,
     WORKFLOW_WITH_CUSTOM_REPORT_1,
     WORKFLOW_WITH_CUSTOM_REPORT_1_TEST_DATA,
     WORKFLOW_WITH_DATA_TAG_FILTER,
@@ -1057,7 +1059,7 @@ steps:
         )
         self.screenshot("workflow_run_invocation_report")
         invocation = self._wait_for_single_invocation(history_id)
-        # Both untyped data inputs share one preselected default, so distinct names need real selections.
+        # Both untyped data inputs accept either dataset, so check that each got the one chosen for it.
         selected = {i["label"]: i["id"] for i in invocation["inputs"].values()}
         for label, name in (("input_1", "my bed file"), ("image_input", "my input image")):
             details = self.dataset_populator.get_history_dataset_details(history_id, content_id=selected[label])
@@ -1120,6 +1122,68 @@ steps: {}
         workflow_run.run_workflow_disabled.wait_for_absent()
         input_element.clear()
         workflow_run.run_workflow_disabled.wait_for_present()
+
+    @selenium_test
+    @managed_history
+    def test_inputs_repeating_a_dataset_start_empty_simple_form(self):
+        workflow_run = self.components.workflow_run
+        results, counts, reads = (workflow_run.input._(label=label) for label in ("results", "counts", "reads"))
+        # Datasets that arrive while the form is open must not fill the two inputs either.
+        self.workflow_run_open_workflow(WORKFLOW_TWO_TABLES_AND_READS)
+        workflow_run.run_workflow_disabled.wait_for_present()
+        history_id, inputs = self.workflow_run_setup_inputs(WORKFLOW_TWO_TABLES_AND_READS_TEST_DATA)
+        self.history_panel_wait_for_hid_ok(3)
+        self._assert_only_reads_selected()
+        self.screenshot("workflow_run_repeated_dataset_simple")
+        workflow_run.run_workflow_disabled.wait_for_present()
+
+        self.workflow_run_specify_inputs({"results": inputs["results"]})
+        assert results.selected_value.wait_for_text() == "2: results.tabular"
+        counts.no_selected_value.wait_for_visible()
+        workflow_run.run_workflow_disabled.wait_for_present()
+
+        self.workflow_run_specify_inputs({"counts": inputs["counts"]})
+        for data_input in (results, counts):
+            data_input.left_empty.wait_for_absent()
+        self.screenshot("workflow_run_repeated_dataset_simple_chosen")
+        self._submit_and_assert_tables_used(history_id)
+
+        # A rerun still fills every input with the dataset it had.
+        self.components.invocations.workflow_rerun_button.wait_for_and_click()
+        assert results.selected_value.wait_for_text() == "2: results.tabular"
+        assert counts.selected_value.wait_for_text() == "1: counts.tabular"
+        assert reads.selected_value.wait_for_text() == "3: reads.fastqsanger"
+        workflow_run.run_workflow_disabled.wait_for_absent()
+        self.screenshot("workflow_run_repeated_dataset_rerun")
+
+    @selenium_test
+    @managed_history
+    def test_inputs_repeating_a_dataset_start_empty_expanded_form(self):
+        history_id, inputs = self.workflow_run_setup_inputs(WORKFLOW_TWO_TABLES_AND_READS_TEST_DATA)
+        self.workflow_run_open_workflow(WORKFLOW_TWO_TABLES_AND_READS)
+        self.workflow_run_ensure_expanded()
+        self._assert_only_reads_selected()
+        self.screenshot("workflow_run_repeated_dataset_expanded")
+        workflow_run = self.components.workflow_run
+        workflow_run.run_workflow.wait_for_and_click()
+        workflow_run.input_error(label="results").wait_for_visible()
+        self.screenshot("workflow_run_repeated_dataset_expanded_refused")
+
+        self.workflow_run_specify_inputs({"results": inputs["results"], "counts": inputs["counts"]})
+        self._submit_and_assert_tables_used(history_id)
+
+    def _assert_only_reads_selected(self) -> None:
+        workflow_run = self.components.workflow_run
+        assert workflow_run.input._(label="reads").selected_value.wait_for_text() == "3: reads.fastqsanger"
+        for label in ("results", "counts"):
+            workflow_run.input._(label=label).no_selected_value.wait_for_visible()
+            workflow_run.input._(label=label).left_empty.wait_for_visible()
+        workflow_run.input._(label="reads").left_empty.assert_absent()
+
+    def _submit_and_assert_tables_used(self, history_id: str) -> None:
+        self.workflow_run_submit()
+        self.workflow_run_wait_for_ok(hid=4)
+        assert self.dataset_populator.get_history_dataset_content(history_id, hid=4) == "gene1\t0.01\ngene1\t5\n"
 
     @selenium_test
     @managed_history

@@ -7,6 +7,7 @@ import type { ComputedRef } from "vue";
 import { computed, ref, useAttrs } from "vue";
 
 import type { IconLike } from "@/components/icons/galaxyIcons";
+import localize from "@/utils/localization";
 import { linkify } from "@/utils/utils";
 
 import { type ExtendedCollectionType, isDataUri } from "./Elements/FormData/types";
@@ -251,6 +252,18 @@ const isEmpty = computed(() => {
     return false;
 });
 
+const defaultToFirstOption = computed(() => attrs.value["default_to_first_option"] !== false);
+
+/** Explains why the workflow run form chose nothing for a data input: another one would start on the same item. */
+const leftEmptyText = computed(() => {
+    if (!formDataField.value || defaultToFirstOption.value || !isEmpty.value) {
+        return undefined;
+    }
+    return formDataField.value === "data"
+        ? localize("The newest dataset that fits here also fits another input. Please choose a dataset.")
+        : localize("The newest collection that fits here also fits another input. Please choose a collection.");
+});
+
 const isRequired = computed(() => attrs.value["optional"] === false);
 const isRequiredType = computed(() => props.type !== "boolean");
 const isOptional = computed(() => !isRequired.value && attrs.value["optional"] !== undefined);
@@ -449,7 +462,7 @@ const extendedCollectionType = computed<ExtendedCollectionType>(() => {
                     :display="attrs.display"
                     :options="attrs.options"
                     :optional="attrs.optional"
-                    :default-to-first-option="attrs.default_to_first_option !== false"
+                    :default-to-first-option="defaultToFirstOption"
                     :multiple="attrs.multiple" />
                 <FormDataUri
                     v-else-if="isUriDataField"
@@ -465,6 +478,7 @@ const extendedCollectionType = computed<ExtendedCollectionType>(() => {
                     :flavor="attrs.flavor"
                     :multiple="attrs.multiple"
                     :optional="attrs.optional"
+                    :default-to-first-option="defaultToFirstOption"
                     :options="attrs.options"
                     :pinned="attrs.pinned"
                     :options-meta="attrs.options_meta"
@@ -500,6 +514,7 @@ const extendedCollectionType = computed<ExtendedCollectionType>(() => {
                 <FormInput v-else :id="props.id" v-model="currentValue" :area="attrs['area']" />
             </div>
 
+            <span v-if="leftEmptyText" class="ui-form-left-empty form-text text-muted">{{ leftEmptyText }}</span>
             <div v-if="showPreview" class="ui-form-preview pt-1 pl-2 mt-1">{{ previewText }}</div>
             <span v-if="showNonMdHelp" v-sanitize-html="nonMdHelp" class="ui-form-info form-text text-muted" />
             <span v-else-if="Boolean(helpText) && helpFormat === 'markdown'" class="ui-form-info form-text text-muted">

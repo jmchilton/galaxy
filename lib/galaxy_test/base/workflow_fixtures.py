@@ -1263,6 +1263,44 @@ outputs:
     outputSource: cross_product/output_b
 """
 
+WORKFLOW_TWO_TABLES_AND_READS = """
+class: GalaxyWorkflow
+inputs:
+  results: {type: data, format: [tabular]}
+  counts: {type: data, format: [tabular]}
+  reads: {type: data, format: [fastqsanger]}
+steps:
+  cat_tables:
+    tool_id: cat
+    in:
+      input1: results
+      queries_0|input2: counts
+  cat_reads:
+    tool_id: cat
+    in:
+      input1: reads
+"""
+
+# Uploaded in this order: a run form that offers the reads offers both tables too. Galaxy doesn't convert
+# reads to a table, so the tables never start on them.
+WORKFLOW_TWO_TABLES_AND_READS_TEST_DATA = r"""
+counts:
+  type: File
+  name: counts.tabular
+  file_type: tabular
+  content: "gene1\t5\n"
+results:
+  type: File
+  name: results.tabular
+  file_type: tabular
+  content: "gene1\t0.01\n"
+reads:
+  type: File
+  name: reads.fastqsanger
+  file_type: fastqsanger
+  content: "@read1\nACGT\n+\nIIII\n"
+"""
+
 WORKFLOW_WITH_DATA_TAG_FILTER = r"""{
     "a_galaxy_workflow": "true",
     "annotation": null,
