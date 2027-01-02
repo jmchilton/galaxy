@@ -159,6 +159,19 @@ ${delimiter}
       <param name="input" value="1.bed" />
       <output name="out_file1" file="eq-cut.dat" />
     </test>
+    <test>
+      <!-- lines starting with # are left out, including the one with the column names -->
+      <param name="columnList" value="c1,c2"/>
+      <param name="delimiter" value="T"/>
+      <param name="input" value="test.vcf"/>
+      <output name="out_file1">
+        <assert_contents>
+          <has_n_lines n="30"/>
+          <not_has_text text="#"/>
+          <has_line line="chr1&#009;500"/>
+        </assert_contents>
+      </output>
+    </test>
   </tests>
   <help><![CDATA[
 .. class:: warningmark
