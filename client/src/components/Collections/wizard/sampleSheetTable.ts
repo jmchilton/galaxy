@@ -74,7 +74,7 @@ export function readSampleSheetTable(
  * Without a header row they can't be told from commas in links, so such a table is read as a list of links.
  */
 function hasCommaSeparatedHeaderRow(text: string): boolean {
-    const firstLine = text.trimStart().split(/[\r\n]/)[0] ?? "";
+    const firstLine = text.trimStart().split(/[\r\n]/, 1)[0] ?? "";
     const firstCell = firstLine.split(/[\t,;]/)[0];
     return !isLink(firstCell) && !firstLine.includes("\t") && /[,;]/.test(firstLine);
 }
@@ -105,9 +105,8 @@ function toTsv(text: string): string {
     // A cell in quotes can have line breaks. A cell with an opening quote only is quoted as a whole,
     // or the parser reads on until the next quote.
     return tsv.replace(
-        /(^|[\t\n])(?:("[^"]*(?:""[^"]*)*"(?=[\t\n]|$))|("[^\t\n]*))/g,
-        (_, separator: string, quoted: string | undefined, unclosed: string | undefined) =>
-            separator + (quoted ?? `"${unclosed?.replaceAll('"', '""')}"`),
+        /(?<=^|[\t\n])(?:("[^"]*(?:""[^"]*)*")(?=[\t\n]|$)|"[^\t\n]*)/g,
+        (cell, closed: string | undefined) => closed ?? `"${cell.replaceAll('"', '""')}"`,
     );
 }
 
