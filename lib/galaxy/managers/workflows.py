@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import uuid
+from collections import Counter
 from collections.abc import Collection
 from typing import (
     Annotated,
@@ -856,6 +857,33 @@ class RawWorkflowDescription:
         self.workflow_path = workflow_path
 
 
+def _initial_item_key(input_dict: dict[str, Any]) -> tuple[str, int] | None:
+    """Source and hid of the history item the run form starts a data input on, if any.
+
+    Read from the first option, which is what the form shows: a collection input's ``value`` can be
+    of a type the input doesn't offer. Compared by hid because a dataset and its implicit
+    conversions have different ids but the same hid.
+    """
+    if not input_dict["value"]:
+        return None  # optional, or nothing in the history fits
+    src = input_dict["value"]["values"][0]["src"]
+    options = input_dict["options"][src]
+    return (src, options[0]["hid"]) if options else None
+
+
+def _unset_repeated_initial_data(input_dicts: list[dict[str, Any]]) -> None:
+    """Leave data inputs empty that would start on the same history item.
+
+    It is rarely meant for more than one of them, and the form can't tell for which.
+    """
+    keys = [_initial_item_key(input_dict) for input_dict in input_dicts]
+    counts = Counter(keys)
+    for input_dict, key in zip(input_dicts, keys, strict=True):
+        if key is not None and counts[key] > 1:
+            input_dict["value"] = None
+            input_dict["default_to_first_option"] = False
+
+
 class WorkflowContentsManager(UsesAnnotations):
     def __init__(self, app: MinimalManagerApp, trs_proxy: TrsProxy):
         self.app = app
@@ -1461,6 +1489,14 @@ class WorkflowContentsManager(UsesAnnotations):
             if step.upgrade_messages:
                 step_model["messages"] = step.upgrade_messages
             step_models.append(step_model)
+        _unset_repeated_initial_data(
+            [
+                input_dict
+                for step_model in step_models
+                if step_model["step_type"] in ("data_input", "data_collection_input")
+                for input_dict in step_model["inputs"]
+            ]
+        )
         return {
             "id": trans.app.security.encode_id(stored.id),
             "workflow_id": trans.app.security.encode_id(workflow.id),

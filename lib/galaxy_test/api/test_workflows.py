@@ -12480,6 +12480,75 @@ steps: {}
         assert inputs["optional_table"]["value"] is None
         assert inputs["samples"]["value"] == {"values": [{"id": samples["id"], "src": "hdca"}]}
 
+    def test_run_form_data_inputs_repeating_a_dataset_start_empty(self):
+        workflow_id = self.workflow_populator.upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  results: {type: data, format: [tabular]}
+  counts: {type: data, format: [tabular]}
+  genome: {type: data, format: [fasta]}
+  optional_table: {type: data, format: [tabular], optional: true}
+steps: {}
+""")
+        with self.dataset_populator.test_history() as history_id:
+            self.dataset_populator.new_dataset(history_id, content="a\t1\n", file_type="tabular", wait=True)
+            genome = self.dataset_populator.new_dataset(history_id, content=">a\nAC\n", file_type="fasta", wait=True)
+            self.dataset_populator.new_dataset(history_id, content="b\t2\n", file_type="tabular", wait=True)
+            inputs = self._run_form_data_inputs(workflow_id, history_id)
+        for label in ("results", "counts"):
+            assert inputs[label]["value"] is None
+            assert inputs[label]["default_to_first_option"] is False
+            assert [option["hid"] for option in inputs[label]["options"]["hda"]] == [3, 2, 1]
+        assert inputs["genome"]["value"] == {"values": [{"id": genome["id"], "src": "hda"}]}
+        assert "default_to_first_option" not in inputs["genome"]
+        assert "default_to_first_option" not in inputs["optional_table"]
+
+    @skip_without_tool("implicit_conversion")
+    def test_run_form_data_inputs_repeating_a_converted_dataset_start_empty(self):
+        workflow_id = self.workflow_populator.upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  table: {type: data, format: [tabular]}
+  genome: {type: data, format: [fasta]}
+steps: {}
+""")
+        with self.dataset_populator.test_history() as history_id:
+            genome = self.dataset_populator.new_dataset(history_id, content=">a\nAC\n", file_type="fasta", wait=True)
+            unconverted = self._run_form_data_inputs(workflow_id, history_id)
+            run_response = self.dataset_populator.run_tool(
+                "implicit_conversion", {"input1": {"src": "hda", "id": genome["id"]}}, history_id
+            )
+            self.dataset_populator.wait_for_history(history_id, assert_ok=True)
+            self.dataset_populator.delete_dataset(history_id, run_response["outputs"][0]["id"])
+            converted = self._run_form_data_inputs(workflow_id, history_id)
+        for inputs in (unconverted, converted):
+            assert inputs["table"]["value"] is None
+            assert inputs["genome"]["value"] is None
+        # The table input now offers the conversion, which is a dataset of its own.
+        assert converted["table"]["options"]["hda"][0]["id"] != genome["id"]
+
+    def test_run_form_collection_inputs_repeating_a_collection_start_empty(self):
+        workflow_id = self.workflow_populator.upload_yaml_workflow("""
+class: GalaxyWorkflow
+inputs:
+  treated: {type: collection, collection_type: list}
+  control: {type: collection, collection_type: list}
+  reads: {type: collection, collection_type: "list:paired"}
+steps: {}
+""")
+        with self.dataset_populator.test_history() as history_id:
+            for fetch_response in (
+                self.dataset_collection_populator.create_list_of_pairs_in_history(history_id),
+                self.dataset_collection_populator.create_list_in_history(history_id),
+            ):
+                self.dataset_collection_populator.wait_for_fetched_collection(fetch_response.json())
+            inputs = self._run_form_data_inputs(workflow_id, history_id)
+        for label in ("treated", "control"):
+            assert inputs[label]["value"] is None
+            assert inputs[label]["default_to_first_option"] is False
+        # The newest collection doesn't fit here, so the form starts on another one.
+        assert "default_to_first_option" not in inputs["reads"]
+
     def test_value_restriction_selects_multiple_text_list_default(self):
         workflow_id = self.workflow_populator.upload_yaml_workflow("""
 class: GalaxyWorkflow
