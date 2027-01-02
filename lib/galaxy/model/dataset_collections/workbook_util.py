@@ -295,8 +295,9 @@ def _find_dialect(file_like: StringIO) -> type[Dialect]:
         # Links can have many commas and semicolons, so their number says nothing.
         delimiters = list(dict.fromkeys([*counts, *SNIFF_DELIMITERS]))
     else:
-        # The delimiter that a header row has most often. Of two with the same number, commas are more likely in titles.
-        delimiters = sorted("\t;,", key=counts.__getitem__, reverse=True)
+        # The delimiter that a header row has most often. One in a title mostly has a space after it.
+        without_space = Counter(re.findall(f"[{SNIFF_DELIMITERS}](?! )", unquoted))
+        delimiters = sorted(SNIFF_DELIMITERS, key=lambda d: (without_space[d], counts[d]), reverse=True)
     for delimiter in delimiters:
         with suppress(CsvError):
             return Sniffer().sniff(sample, delimiters=delimiter)

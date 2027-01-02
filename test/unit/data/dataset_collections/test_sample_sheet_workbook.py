@@ -670,6 +670,10 @@ class TestSeparatorsOfTextFiles:
                 id="semicolons, a comma in every row",
             ),
             pytest.param(
+                "URI, or link, or path\tName\tCondition\nhttps://example.org/1\ta\t0,5\nhttps://example.org/2\tb\t1,5\tx\n",
+                id="tabs, more commas in the first title",
+            ),
+            pytest.param(
                 "https://example.org/1\ta\t0,5\nhttps://example.org/2\tb\t1,5\tx\n",
                 id="tabs, short row",
             ),
@@ -707,8 +711,8 @@ class TestSeparatorsOfTextFiles:
             pytest.param("https://example.org/wt,1.fq\nhttps://example.org/mut.fq\n", id="links"),
             pytest.param("URI,Name,Condition\nhttps://example.org/?f=a,b,wt_1,wt\n", id="a link in a table"),
             pytest.param(
-                "URI, or link, or path\tName\nhttps://example.org/1\ta\nhttps://example.org/2\n",
-                id="more commas than tabs in the header row",
+                "URI,Name,Info\ttext\nhttps://example.org/1,a\nhttps://example.org/2,b,x\n",
+                id="a tab in a title, short row",
             ),
         ],
     )

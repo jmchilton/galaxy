@@ -732,13 +732,25 @@ def test_parse_tab_separated_text(content):
     assert [(row["url"], row["name"]) for row in rows] == [("https://example.org/a.fq", "a, b")]
 
 
-def test_parse_comma_separated_text_with_a_tab_in_every_row():
-    content = 'URI,Name,"Info\tText"\nhttps://example.org/a.fq,a,"x\ty"\nhttps://example.org/b.fq,b,"x\ty"\n'
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(
+            'URI,Name,"Info\ttext"\nhttps://example.org/a.fq,a; x,"1\t2"\nhttps://example.org/b.fq,b; y,"3\t4"\n',
+            id="a tab in every row",
+        ),
+        pytest.param(
+            "URI,Name; label\nhttps://example.org/a.fq,a; x\nhttps://example.org/b.fq,b; y\n",
+            id="a semicolon in every row",
+        ),
+    ],
+)
+def test_parse_comma_separated_text(content):
     encoded_content = base64.b64encode(content.encode("utf-8")).decode("utf-8")
     rows = parse(ParseFetchWorkbook(content=encoded_content)).rows
     assert [(row["url"], row["name"]) for row in rows] == [
-        ("https://example.org/a.fq", "a"),
-        ("https://example.org/b.fq", "b"),
+        ("https://example.org/a.fq", "a; x"),
+        ("https://example.org/b.fq", "b; y"),
     ]
 
 
