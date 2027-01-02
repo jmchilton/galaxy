@@ -7,7 +7,7 @@ import { parseWorkbook } from "@/components/Collections/sheet/workbooks";
 import { rawToTable } from "@/components/Collections/tables";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { isSampleSheetTable, tableToBase64Tsv } from "./sampleSheetTable";
+import { sampleSheetTableKind, tableToBase64Tsv } from "./sampleSheetTable";
 import type { ParsedSampleSheetWorkbook } from "./types";
 
 interface SourceTable {
@@ -23,7 +23,8 @@ interface SampleSheet {
 /** Reads a pasted table or a dataset with the parser of uploaded workbooks, if it holds more than links and names. */
 export function useSampleSheetTable(source: () => SourceTable | undefined, sheet: () => SampleSheet) {
     const table = computed(source);
-    const isSheetTable = computed(() => isSampleSheetTable(table.value?.rows ?? [], sheet().collectionType));
+    const tableKind = computed(() => table.value && sampleSheetTableKind(table.value.rows, sheet().collectionType));
+    const isSheetTable = computed(() => tableKind.value === "sheet");
     const workbook = ref<ParsedSampleSheetWorkbook>();
     const error = ref<string>();
     const isParsing = ref(false);
@@ -63,5 +64,5 @@ export function useSampleSheetTable(source: () => SourceTable | undefined, sheet
         }
     });
 
-    return { isSheetTable, workbook, error, isParsing };
+    return { tableKind, isSheetTable, workbook, error, isParsing };
 }

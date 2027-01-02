@@ -29,7 +29,6 @@ import { useFetchJobMonitor } from "@/composables/fetch";
 import { Toast } from "@/composables/toast";
 import { useHistoryStore } from "@/stores/historyStore";
 import { errorMessageAsString } from "@/utils/simple-error";
-import { isUrl } from "@/utils/url";
 
 import { attemptCreate, type CollectionCreatorComponent } from "./common/useCollectionCreator";
 import { useAutoPairing } from "./usePairing";
@@ -308,27 +307,9 @@ const initialElements = computed<InitialElements>(() => {
     }
 });
 
-const pastedDataLooksPrePaired = computed(() => {
-    // if the pasted data has a header row, we assume it is prepared for sample sheet.
-    if (sourceFrom.value == "pasted_table") {
-        const pastedData = pasteData.value;
-        if (pastedData.length === 0) {
-            return false;
-        }
-        for (const row of pastedData) {
-            const hasIdentifier = row.length > 2 && !isUrl(row[2]!);
-            if (row.length !== 2 && !hasIdentifier) {
-                return false; // we expect two columns for each paired data, and maybe its identifier and metadata.
-            }
-        }
-        return true;
-    } else {
-        return false;
-    }
-});
-
 const pasteHeader = computed(() => sampleSheetPasteHeader(props.collectionType, columnDefinitions.value));
 const {
+    tableKind,
     isSheetTable,
     workbook: sheetTableWorkbook,
     error: sheetTableError,
@@ -362,26 +343,9 @@ function adaptUriToAutoPair(uri: string): { name: string; uri: string } {
     return { name: guessUriFilename(uri), uri };
 }
 
-const toAutoPair = computed(() => {
-    if (props.collectionType === "sample_sheet:paired" || props.collectionType === "sample_sheet:paired_or_unpaired") {
-        if (pastedDataLooksPrePaired.value || isSheetTable.value) {
-            // don't auto-pair anything - the data was pasted in two clean columns or as a
-            // sample sheet - take it as is.
-            return undefined;
-        }
-        if (sourceFrom.value == "pasted_table") {
-            const uris: string[] = [];
-            for (const row of pasteData.value) {
-                uris.push(...row);
-            }
-            return uris.map(adaptUriToAutoPair);
-        } else {
-            return undefined;
-        }
-    } else {
-        return undefined;
-    }
-});
+const toAutoPair = computed(() =>
+    tableKind.value === "files" ? pasteData.value.flat().map(adaptUriToAutoPair) : undefined,
+);
 
 // Whether the built-in filters paired every URI, which makes the auto-pairing step skippable.
 const allPaired = ref<boolean>(false);

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { SampleSheetColumnDefinitions } from "@/api";
+import type { SampleSheetCollectionType } from "@/api/datasetCollections";
 
-import { isSampleSheetTable, sampleSheetPasteHeader, tableToBase64Tsv } from "./sampleSheetTable";
+import { sampleSheetPasteHeader, sampleSheetTableKind, tableToBase64Tsv } from "./sampleSheetTable";
 
 const COLUMNS: SampleSheetColumnDefinitions = [
     { name: "Condition", type: "string", optional: false },
@@ -30,29 +31,33 @@ describe("sampleSheetPasteHeader", () => {
     });
 });
 
-describe("isSampleSheetTable", () => {
+describe("sampleSheetTableKind", () => {
+    const S3 = "s3://bucket/s1_R1.fastq.gz";
+
     it.each([
-        ["sample_sheet", [[URI]], false],
-        ["sample_sheet", [[URI, "s1"]], false],
-        ["sample_sheet", [[URI, "s1", " "]], false],
+        ["sample_sheet", [[URI]], "rows"],
+        ["sample_sheet", [[URI, "s1", " "]], "rows"],
         [
             "sample_sheet",
             [
                 [URI, "s1"],
                 [URI, "s2", "treated"],
             ],
-            true,
+            "sheet",
         ],
-        ["sample_sheet", [["URI"], [URI]], true],
-        ["sample_sheet:paired", [[URI, URI]], false],
-        ["sample_sheet:paired", [[URI, URI, "s1"]], false],
-        ["sample_sheet:paired", [[URI, URI, URI, URI]], false],
-        ["sample_sheet:paired", [[URI, URI, "s1", "treated"]], true],
-        ["sample_sheet:paired", [[URI, URI, "", "treated"]], true],
-        ["sample_sheet:paired_or_unpaired", [[URI, "", "s1", "treated"]], true],
-        ["sample_sheet:record", [["URI"], [URI]], false],
-    ] as const)("%s %j: %s", (collectionType, table, expected) => {
-        expect(isSampleSheetTable(table as unknown as string[][], collectionType)).toBe(expected);
+        ["sample_sheet", [["URI"], [URI]], "sheet"],
+        ["sample_sheet:paired", [[URI, URI]], "rows"],
+        ["sample_sheet:paired", [[URI, URI, "s1"]], "rows"],
+        ["sample_sheet:paired", [[URI, URI, ""]], "files"],
+        ["sample_sheet:paired", [[URI], [URI]], "files"],
+        ["sample_sheet:paired", [[S3, S3, S3, S3]], "files"],
+        ["sample_sheet:paired", [[URI, "s1", "treated"]], "files"],
+        ["sample_sheet:paired", [[URI, URI, "s1", "treated"]], "sheet"],
+        ["sample_sheet:paired", [[URI, URI, "", "treated"]], "sheet"],
+        ["sample_sheet:paired_or_unpaired", [[URI, "", "s1"]], "rows"],
+        ["sample_sheet:paired_or_unpaired", [[URI, "", "s1", "treated"]], "sheet"],
+    ] as [SampleSheetCollectionType, string[][], string][])("%s %j: %s", (collectionType, table, expected) => {
+        expect(sampleSheetTableKind(table, collectionType)).toBe(expected);
     });
 });
 
@@ -69,5 +74,10 @@ describe("tableToBase64Tsv", () => {
     it("fills up short rows but keeps blank lines", () => {
         const table = [["URI"], [], [URI, "s1", "treated"]];
         expect(atob(tableToBase64Tsv(table))).toBe(`URI\t\t\n\n${URI}\ts1\ttreated`);
+    });
+
+    it("quotes only cells with an opening quote that isn't closed", () => {
+        const table = [[URI, "s1", '"wt"', '"5 mg', 'say "hi"']];
+        expect(atob(tableToBase64Tsv(table))).toBe([URI, "s1", '"wt"', '"""5 mg"', 'say "hi"'].join("\t"));
     });
 });

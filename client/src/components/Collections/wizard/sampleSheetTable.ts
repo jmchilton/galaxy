@@ -31,21 +31,40 @@ function isLink(cell: string | undefined): boolean {
 }
 
 /**
- * Whether a pasted table or a dataset holds more than links and identifiers, and is read by the parser of uploaded
- * workbooks: it has a header row, as its first cell isn't a link, or values for the sheet's own columns.
+ * How a pasted table or a dataset is read:
+ * - `sheet`: by the parser of uploaded workbooks, as it has a header row or values for the sheet's own columns
+ * - `rows`: as rows of links that may have an identifier
+ * - `files`: as links that still have to be paired
  */
-export function isSampleSheetTable(table: string[][], collectionType: SampleSheetCollectionType): boolean {
+export type SampleSheetTableKind = "sheet" | "rows" | "files";
+
+export function sampleSheetTableKind(
+    table: string[][],
+    collectionType: SampleSheetCollectionType,
+): SampleSheetTableKind {
     const prefixTitles = WORKBOOK_PREFIX_TITLES[collectionType];
     if (!prefixTitles || !table[0]) {
-        return false;
+        return "rows";
     }
     if (!isLink(table[0][0])) {
-        return true;
+        // The first row doesn't start with a link, so it is a header row.
+        return "sheet";
     }
     const identifierIndex = prefixTitles.length - 1;
-    // More links than a pair has are files for the automatic pairing.
-    const isListOfFiles = identifierIndex > 1 && table.some((row) => isLink(row[identifierIndex]));
-    return !isListOfFiles && table.some((row) => row.slice(identifierIndex + 1).some((cell) => cell.trim()));
+    const isPaired = identifierIndex > 1;
+    const hasMoreLinks = isPaired && table.some((row) => isLink(row[identifierIndex]));
+    if (!hasMoreLinks && table.some((row) => row.slice(identifierIndex + 1).some((cell) => cell.trim()))) {
+        return "sheet";
+    }
+    const hasPairColumn = (row: string[]) => !row[1]?.trim() || isLink(row[1]);
+    const hasName = (row: string[]) => Boolean(row[2]?.trim()) && !isLink(row[2]);
+    const isPairRow = (row: string[]) => row.length === 2 || (hasPairColumn(row) && hasName(row));
+    return !isPaired || table.every(isPairRow) ? "rows" : "files";
+}
+
+/** Quote a cell that starts with a quote but has no closing one, or the parser reads on until the next quote. */
+function withClosedQuotes(cell: string): string {
+    return cell.startsWith('"') && !/^"([^"]|"")*"$/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
 }
 
 /**
@@ -55,7 +74,8 @@ export function isSampleSheetTable(table: string[][], collectionType: SampleShee
 export function tableToBase64Tsv(table: string[][]): string {
     const width = table.reduce((widest, row) => Math.max(widest, row.length), 2);
     const tsv = table
-        .map((row) => (row.length > 0 ? [...row, ...Array(width - row.length).fill("")] : row).join("\t"))
+        .map((row) => (row.length > 0 ? [...row, ...Array(width - row.length).fill("")] : row))
+        .map((row) => row.map(withClosedQuotes).join("\t"))
         .join("\n");
     let binary = "";
     for (const byte of new TextEncoder().encode(tsv)) {
