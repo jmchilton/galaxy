@@ -5,10 +5,6 @@ use warnings;
 
 my @columns = ();
 my $del = "";
-my @in = ();
-my @out = ();
-my $command = "";
-my $field = 0;
 my $start = 0;
 my $end = 0;
 my $i = 0;
@@ -55,32 +51,12 @@ while (my $line=<IN>) {
      #Ignore comment lines
    } else {
      chop($line);
-     @in = split(/$del/, $line);
-     foreach $field (@columns) {
-       if (defined($in[$field-1])) {
-         push(@out, $in[$field-1]);
-       } else {
-         push(@out, ".");
-       }
-     }
+     my @in = split(/$del/, $line);
+     my @out = map { $in[$_-1] // "." } @columns;
      print OUT join("\t",@out), "\n";
-     @out = ();
    }
 }
 
-#while (<IN>) {
-#  chop;
-#  @in = split /$del/;
-#  foreach $field (@columns) {
-#    if (defined($in[$field-1])) {
-#      push(@out, $in[$field-1]);
-#    } else {
-#      push(@out, ".");
-#    }
-#  }
-#  print OUT join("\t",@out), "\n";
-#  @out = ();
-#}
 close IN;
 
 close OUT;
