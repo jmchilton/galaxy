@@ -87,16 +87,17 @@ def target_model_by_type(type: RuleBuilderMappingTargetKey) -> ColumnTarget:
 
 
 # Any URI-based workbook should allow specifying these metadata column types.
-COMMON_COLUMN_TARGETS = [
-    target_model_by_type("name"),
-    target_model_by_type("dbkey"),
-    target_model_by_type("info"),
-    target_model_by_type("file_type"),
-    target_model_by_type("tags"),
-    target_model_by_type("group_tags"),
-    target_model_by_type("name_tag"),
-    target_model_by_type("hash_md5"),
-    target_model_by_type("hash_sha1"),
-    target_model_by_type("hash_sha256"),
-    target_model_by_type("hash_sha512"),
+COMMON_COLUMN_TARGET_TYPES: list[RuleBuilderMappingTargetKey] = [
+    "name",
+    "dbkey",
+    "info",
+    "file_type",
+    "tags",
+    "group_tags",
+    "name_tag",
+    "hash_md5",
+    "hash_sha1",
+    "hash_sha256",
+    "hash_sha512",
 ]
+COMMON_COLUMN_TARGETS = [target_model_by_type(target_type) for target_type in COMMON_COLUMN_TARGET_TYPES]
