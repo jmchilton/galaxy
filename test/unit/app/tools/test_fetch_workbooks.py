@@ -732,6 +732,16 @@ def test_parse_tab_separated_text(content):
     assert [(row["url"], row["name"]) for row in rows] == [("https://example.org/a.fq", "a, b")]
 
 
+def test_parse_comma_separated_text_with_a_tab_in_every_row():
+    content = 'URI,Name,"Info\tText"\nhttps://example.org/a.fq,a,"x\ty"\nhttps://example.org/b.fq,b,"x\ty"\n'
+    encoded_content = base64.b64encode(content.encode("utf-8")).decode("utf-8")
+    rows = parse(ParseFetchWorkbook(content=encoded_content)).rows
+    assert [(row["url"], row["name"]) for row in rows] == [
+        ("https://example.org/a.fq", "a"),
+        ("https://example.org/b.fq", "b"),
+    ]
+
+
 def _parse_stored_number(stored_number: str) -> list[dict[str, str | None]]:
     """Parse a fetch workbook whose one list identifier is a number stored as this text."""
     workbook = Workbook()

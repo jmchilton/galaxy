@@ -666,6 +666,10 @@ class TestSeparatorsOfTextFiles:
                 id="semicolons, short row",
             ),
             pytest.param(
+                "URI, link;Name;Condition\nhttps://example.org/1;a;0,5\nhttps://example.org/2;b;1,5\n",
+                id="semicolons, a comma in every row",
+            ),
+            pytest.param(
                 "https://example.org/1\ta\t0,5\nhttps://example.org/2\tb\t1,5\tx\n",
                 id="tabs, short row",
             ),

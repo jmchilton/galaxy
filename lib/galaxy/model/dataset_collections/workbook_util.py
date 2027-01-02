@@ -281,19 +281,24 @@ def _find_dialect(file_like: StringIO) -> type[Dialect]:
 
     The sniffer itself prefers commas, and would split a table with tabs or semicolons at the
     commas in its cells if every row has the same number of them. So this asks it for one
-    delimiter at a time: tabs, then the one that comes first. The sniffer gives up if the
-    rows have different numbers of delimiters, then the first line decides.
+    delimiter at a time, the one that the first line has most often first. The sniffer gives up
+    if the rows have different numbers of delimiters, then the first line decides.
     """
     sample = _sniff_sample(file_like)
     first_line = sample.partition("\n")[0]
     counts = Counter(re.findall(f"[{SNIFF_DELIMITERS}]", first_line))  # in the order they come in the line
-    starts_with_tab = next(iter(counts), None) == "\t"
-    for delimiter in ["\t"] if starts_with_tab else dict.fromkeys(["\t", *counts, *SNIFF_DELIMITERS]):
+    if next(iter(counts), None) == "\t":
+        delimiters = ["\t"]
+    else:
+        # of two that are as frequent, a tab is more likely, then the one that comes first
+        in_order = dict.fromkeys(["\t", *counts, *SNIFF_DELIMITERS])
+        delimiters = sorted(in_order, key=counts.__getitem__, reverse=True)
+    for delimiter in delimiters:
         with suppress(CsvError):
             return Sniffer().sniff(sample, delimiters=delimiter)
-    if "\t" in counts:
-        return _excel_dialect("\t", first_line)
-    dialect = _excel_dialect(max(counts, key=counts.__getitem__, default=","), first_line)
+    dialect = _excel_dialect(delimiters[0] if counts else ",", first_line)
+    if dialect.delimiter == "\t":
+        return dialect
     first_cell = re.split("[,;]", first_line)[0]
     if "://" in first_cell or _has_cells_beyond_first_row(file_like, dialect):
         # Links and names can have commas and semicolons too, so these may not be delimiters.
