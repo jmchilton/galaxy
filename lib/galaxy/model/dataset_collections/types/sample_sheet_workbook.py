@@ -247,20 +247,27 @@ def _match_rows_to_column_types(workbook: ReadOnlyWorkbook, rows: ParsedRows, pa
     validation to report, and is false in a text file.
     """
     boolean_from_text = _boolean_from_excel_text if workbook.typed else _boolean_from_text_file_text
-    typed_columns = {c.name: c for c in payload.column_definitions if not _is_text_column(c)}
-    empty_values = {c.name: "" if accepts_empty_text(c) else None for c in payload.column_definitions if c.optional}
+    column_definitions = {c.name: c for c in payload.column_definitions}
     for row in rows:
         for column_name, value in row.items():
-            if value is None:
-                continue
-            if column_name in empty_values and is_empty_cell_value(value):
-                row[column_name] = empty_values[column_name]
-                continue
-            column_definition = typed_columns.get(column_name)
-            if column_definition is None:
-                row[column_name] = cell_value_to_text(value)
-            else:
-                row[column_name] = _typed_column_value(value, column_definition, boolean_from_text)
+            row[column_name] = _column_value(value, column_definitions.get(column_name), boolean_from_text)
+
+
+def _column_value(
+    value: Any,
+    column_definition: SampleSheetColumnDefinitionModel | None,
+    boolean_from_text: Callable[[str, bool], bool | None],
+) -> SampleSheetColumnValueT:
+    """Return the value of a cell. URI, element identifier and extra metadata columns have no definition."""
+    if value is None:  # An empty cell of an Excel file, which is never empty text.
+        return None
+    if column_definition is None:
+        return cell_value_to_text(value)
+    if column_definition.optional and is_empty_cell_value(value):
+        return "" if accepts_empty_text(column_definition) else None
+    if _is_text_column(column_definition):
+        return cell_value_to_text(value)
+    return _typed_column_value(value, column_definition, boolean_from_text)
 
 
 _NUMBER_COLUMN_TYPES = ("int", "float")
@@ -284,7 +291,7 @@ def _typed_column_value(
     column_definition: SampleSheetColumnDefinitionModel,
     boolean_from_text: Callable[[str, bool], bool | None],
 ) -> SampleSheetColumnValueT:
-    """Return the value of a cell in an ``int``, ``float`` or ``boolean`` column.
+    """Return the value of a cell in an ``int``, ``float`` or ``boolean`` column, which isn't ``None``.
 
     A number in a number column or a boolean in a ``boolean`` column of an Excel
     file is returned as it is, for validation to check, except that a whole

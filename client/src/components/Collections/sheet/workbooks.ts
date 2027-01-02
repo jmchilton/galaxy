@@ -51,24 +51,19 @@ export async function downloadWorkbookForCollection(columnDefinitions: SampleShe
 }
 
 export function initialValue(columnDefinition: SampleSheetColumnDefinition) {
-    const defaultValue = columnDefinition.default_value;
+    const { type, optional, default_value: defaultValue } = columnDefinition;
     // The workflow editor gives each new text column the default "", also if it doesn't accept empty text.
-    if (defaultValue === undefined || defaultValue === "") {
-        switch (columnDefinition.type) {
-            case "int":
-                return columnDefinition.optional ? null : 0;
-            case "float":
-                return columnDefinition.optional ? null : 0.0;
-            case "boolean":
-                // TODO!!!
-                return false;
-            case "string":
-            default:
-                return columnDefinition.optional ? emptyOptionalValue(columnDefinition) : "";
-        }
-    } else {
+    if (defaultValue !== undefined && defaultValue !== "") {
         return defaultValue;
     }
+    if (type === "boolean") {
+        // A checkbox that is left alone means no, in optional columns too.
+        return false;
+    }
+    if (optional) {
+        return emptyOptionalValue(columnDefinition);
+    }
+    return type === "int" || type === "float" ? 0 : "";
 }
 
 export function parseWorkbook(

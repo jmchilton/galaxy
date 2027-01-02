@@ -5,6 +5,9 @@ type Validator = NonNullable<SampleSheetColumnDefinition["validators"]>[number];
 /**
  * Whether empty text is a valid value of a column, as it is in most columns for text.
  *
+ * It is also false if the client can't tell, which is safe for optional columns, as they can have no value instead.
+ * A cell of a required column must not be refused because of it.
+ *
  * Keep in step with `accepts_empty_text` in lib/galaxy/model/dataset_collections/types/sample_sheet_util.py.
  * Both are tested with sample_sheet_empty_cells_spec.yml.
  */
