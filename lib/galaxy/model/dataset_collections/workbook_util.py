@@ -245,7 +245,11 @@ class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
         """Initialize the read-only workbook."""
         self._file_like = file_like
 
-        dialect = Sniffer().sniff(_sniff_sample(self._file_like), delimiters=SNIFF_DELIMITERS)
+        sample = _sniff_sample(self._file_like)
+        first_line = sample.partition("\n")[0]
+        # The sniffer prefers commas, so a table with tabs and as many commas in every row would be split at these.
+        delimiters = "\t" if "\t" in first_line else SNIFF_DELIMITERS
+        dialect = Sniffer().sniff(sample, delimiters=delimiters)
         self._file_like.seek(0)
         self._dialect = dialect
         if self._dialect.delimiter == "\t":
@@ -261,16 +265,18 @@ class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
         return CsvDialect.from_csv_dialect(self._dialect)
 
     def column_titles(self) -> list[str]:
-        titles = next(reader(self._file_like, self._dialect))
-        self._file_like.seek(0)  # Reset the file pointer after reading
-        return titles
+        return next(self._read_rows())
 
     def iter_numbered_rows(self, column_indexes: Collection[int]) -> Iterator[tuple[int, MappedRow]]:
         """Iterate over every row in the CSV file, blank ones included."""
-        for row_number, row in enumerate(reader(self._file_like, self._dialect), start=1):
+        for row_number, row in enumerate(self._read_rows(), start=1):
             yield row_number, {
                 column_index: row[column_index] for column_index in column_indexes if column_index < len(row)
             }
+
+    def _read_rows(self) -> Iterator[list[str]]:
+        self._file_like.seek(0)
+        return reader(self._file_like, self._dialect)
 
 
 def parse_format_messages(
@@ -321,7 +327,7 @@ def load_workbook_from_base64(content: str) -> ReadOnlyWorkbook:
             )
     else:
         try:
-            tabular = decoded_content.decode("utf-8")
+            tabular = decoded_content.decode("utf-8-sig")  # Excel starts its text files with a byte order mark
             file_like_as_utf8 = StringIO(tabular)
             workbook = CsvReaderReadOnlyWorkbook(file_like_as_utf8)
         except Exception as e:
