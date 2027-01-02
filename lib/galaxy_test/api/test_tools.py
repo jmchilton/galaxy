@@ -3567,6 +3567,16 @@ class TestToolsApi(ApiTestCase, TestsTools):
         assert output1_content.startswith("chr1")
         assert output2_content.startswith("chr1")
 
+    @skip_without_tool("Cut1")
+    def test_cut_keeps_last_character_without_final_newline(self, history_id):
+        # Not a tool test, because the upload of a tool test's input adds the final newline.
+        hda = self.dataset_populator.new_dataset(
+            history_id, content="a\t1\nb\t500", file_type="tabular", to_posix_lines=False, wait=True
+        )
+        inputs = {"columnList": "c2", "delimiter": "T", "input": {"src": "hda", "id": hda["id"]}}
+        output = self.dataset_populator.run_tool("Cut1", inputs, history_id)["outputs"][0]
+        assert self.dataset_populator.get_history_dataset_content(history_id, dataset=output) == "1\n500\n"
+
     @skip_without_tool("collection_creates_dynamic_list_of_pairs")
     def test_map_over_with_discovered_output_collection_elements(self, history_id):
         hdca_id = self.dataset_collection_populator.create_list_in_history(history_id, wait=True).json()["outputs"][0][

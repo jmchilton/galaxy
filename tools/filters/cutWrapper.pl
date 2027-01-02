@@ -52,7 +52,7 @@ while (my $line=<IN>) {
      #Ignore comment lines
      $skipped_lines++;
    } else {
-     chop($line);
+     chomp($line);
      my @in = split(/$del/, $line);
      my @out = map { $in[$_-1] // "." } @columns;
      print OUT join("\t",@out), "\n";
