@@ -667,6 +667,54 @@ def test_parse_xlsx_empty_cells_in_typed_columns_stay_empty():
     assert (row["replicate"], row["ratio"], row["control"]) == (None, None, None)
 
 
+KINDS_OF_COLUMNS: dict[str, dict] = {
+    "int": {"type": "int"},
+    "float": {"type": "float"},
+    "boolean": {"type": "boolean"},
+    "text": {"type": "string"},
+    "suggestions": {"type": "string", "suggestions": ["a"]},
+    "restrictions": {"type": "string", "restrictions": ["a"]},
+    "validator": {"type": "string", "validators": [{"type": "length", "min": 1}]},
+    "identifier": {"type": "element_identifier"},
+}
+
+
+def _parse_cell(cell: str | None, column: dict, as_text_file: bool = True):
+    """Parse a sheet with ``cell`` in a column, which isn't the last one, and return its value."""
+    header = ["URI", "Element identifier", "value", "last"]
+    row = ["https://example.org/a.fastq.gz", "s1", cell, "x"]
+    if as_text_file:
+        text = "\n".join("\t".join(cells) for cells in [header, [cell or "" for cell in row]])
+        content = base64.b64encode(text.encode("utf-8")).decode("utf-8")
+    else:
+        content = _typed_cells_workbook_base64([header, row])
+    payload = ParseWorkbook(
+        collection_type="sample_sheet",
+        column_definitions=[{"name": "value", **column}, {"name": "last", "type": "string", "optional": False}],
+        content=content,
+    )
+    return parse_workbook(payload).rows[0]["value"]
+
+
+class TestEmptyCells:
+    """Tests for empty cells in each kind of column."""
+
+    @pytest.mark.parametrize("kind", KINDS_OF_COLUMNS)
+    @pytest.mark.parametrize("cell", ["", " "])
+    def test_text_file_cell_of_required_column_is_kept_for_validation(self, kind, cell):
+        value = _parse_cell(cell, {**KINDS_OF_COLUMNS[kind], "optional": False})
+        assert value == (False if kind == "boolean" else cell)
+
+    @pytest.mark.parametrize("kind", ["text", "suggestions"])
+    def test_text_file_cell_of_optional_text_column_is_empty_text(self, kind):
+        assert _parse_cell("", {**KINDS_OF_COLUMNS[kind], "optional": True}) == ""
+
+    @pytest.mark.parametrize("kind", KINDS_OF_COLUMNS)
+    @pytest.mark.parametrize("optional", [True, False])
+    def test_excel_cell_has_no_value(self, kind, optional):
+        assert _parse_cell(None, {**KINDS_OF_COLUMNS[kind], "optional": optional}, as_text_file=False) is None
+
+
 class TestTypedExcelCells:
     """Excel cells holding numbers, dates and booleans."""
 
