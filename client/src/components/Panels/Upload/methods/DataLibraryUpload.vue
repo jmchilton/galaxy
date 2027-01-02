@@ -1033,7 +1033,7 @@ defineExpose<UploadMethodComponent>({ prepareUpload, reset });
     height: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow: hidden auto;
     min-height: 0;
 }
 
