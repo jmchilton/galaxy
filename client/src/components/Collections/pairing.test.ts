@@ -4,6 +4,7 @@ import AUTO_PAIRING_SPECIFICATION from "./auto_pairing_spec.yml";
 import {
     autoDetectPairs,
     autoPairWithCommonFilters,
+    findPairProblem,
     guessInitialFilterType,
     guessNameForPair,
     isValidFilter,
@@ -163,5 +164,74 @@ describe("fulfills auto pairing specification ", () => {
                 expect(pair?.reverse.name).toEqual(expectedPair.reverse);
             }
         });
+    });
+});
+
+describe("findPairProblem", () => {
+    test.each([
+        // R1, R2
+        ["S1_R1.fastq.gz", "S1_R2.fastq.gz"],
+        ["S1_S1_L001_R1_001.fastq.gz", "S1_S1_L001_R2_001.fastq.gz"],
+        ["wt_1_R1.fq", "wt_1_R2.fq"],
+        ["wt_Rep1_R1.fq", "wt_Rep1_R2.fq"],
+        ["S1_R1_1.fq", "S1_R2_1.fq"],
+        // 1, 2
+        ["SRR1039508_1.fastq.gz", "SRR1039508_2.fastq.gz"],
+        ["wt_Rep1_1.fq", "wt_Rep1_2.fq"],
+        ["wt_R1_1.fq", "wt_R1_2.fq"],
+        ["s_12_1.fq", "s_12_2.fq"],
+        ["s_1_1_sequence.txt", "s_1_2_sequence.txt"],
+        // F, R and .1.fastq, .2.fastq
+        ["sample_F.fq", "sample_R.fq"],
+        ["sample_1.1.fastq.gz", "sample_1.2.fastq.gz"],
+        // Trimmed reads have a second mark
+        ["S1_R1_val_1.fq.gz", "S1_R2_val_2.fq.gz"],
+        ["wt_1_val_1.fq.gz", "wt_1_val_2.fq.gz"],
+    ])("accepts %s and %s, and finds them swapped", (forward, reverse) => {
+        expect(findPairProblem(forward, reverse)).toBeUndefined();
+        expect(findPairProblem(reverse, forward)).toBe("swapped");
+    });
+
+    test.each([
+        ["S1_R1.fastq.gz", "S2_R1.fastq.gz"],
+        ["S1_R1.fastq.gz", "S2_R2.fastq.gz"],
+        ["S1_R1.fastq.gz", "S1_R1.fastq.gz"],
+        ["S1_L001_R1_001.fastq.gz", "S1_L002_R1_001.fastq.gz"],
+        // The end of donor1 and the start of R10 aren't labels for the reads
+        ["donor1_R1.fq", "donor2_R1.fq"],
+        ["R10_R1.fq", "R11_R1.fq"],
+        // Replicates
+        ["wt_1_R1.fq", "wt_2_R1.fq"],
+        ["wt_1_R1.fq", "wt_2_R2.fq"],
+        ["wt_1_1.fq", "wt_2_1.fq"],
+    ])("finds that %s and %s don't belong together, in both orders", (one, other) => {
+        expect(findPairProblem(one, other)).toBe("mismatched");
+        expect(findPairProblem(other, one)).toBe("mismatched");
+    });
+
+    test.each([
+        // No mark
+        ["treated.bam", "control.bam"],
+        ["A_fwd.fq", "A_rev.fq"],
+        ["sample1.fastq", "sample2.fastq"],
+        ["quant.sf", "quant.sf"],
+        ["Pasted Dataset 1", "Pasted Dataset 2"],
+        ["S1_R1.fq", "S1.fq"],
+        // Different text after the mark
+        ["S1_R1.fastq.gz", "S1_R2.fastq"],
+        // The number belongs to the sample
+        ["donor_1_fwd.fq", "donor_1_rev.fq"],
+        ["patient_1_tumor.bam", "patient_1_normal.bam"],
+        ["wt_1.1.fq.gz", "wt_1.2.fq.gz"],
+        ["S_1-R1.fq", "S_1-R2.fq"],
+        ["S1_fwd_1.fq", "S1_rev_1.fq"],
+        ["S1_Forward_1.fq", "S1_Reverse_1.fq"],
+        ["S1_Read1_1.fq", "S1_Read2_1.fq"],
+        ["R1_donor_1.fq", "R2_donor_1.fq"],
+        // The mark of the trimmed reads is the only one
+        ["S1.R1_val_1.fq.gz", "S1.R2_val_2.fq.gz"],
+    ])("says nothing about %s and %s, in both orders", (one, other) => {
+        expect(findPairProblem(one, other)).toBeUndefined();
+        expect(findPairProblem(other, one)).toBeUndefined();
     });
 });

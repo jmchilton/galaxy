@@ -421,3 +421,71 @@ export function autoPairWithCommonFilters<T extends HasName>(elements: T[], will
         return { filterType, forwardFilter: undefined, reverseFilter: undefined, pairs: [], unpaired: elements };
     }
 }
+
+const WORD_END = "(?![A-Za-z0-9])";
+
+/** One of the marks of `COMMON_FILTERS` at the end of a word, so not the `_R` of `_Rep1` or the `_1` of `_12`. */
+const READ_MARK = new RegExp(
+    `(?:${Object.values(COMMON_FILTERS)
+        .flat()
+        .map((mark) => mark.replaceAll(".", "\\."))
+        .join("|")})${WORD_END}`,
+    "g",
+);
+
+const REVERSE_MARKS = new Map<string, string>(Object.values(COMMON_FILTERS));
+
+/** Trim Galore adds this to a name, which usually has a mark for the read already, as in `a_R1_val_1`. */
+const TRIMMED_MARK = new RegExp(`_val_[12]${WORD_END}`);
+
+/** Labels for the read that aren't in `COMMON_FILTERS`. */
+const OTHER_READ_LABEL = new RegExp(`(^|[^A-Za-z0-9])(fwd|rev|forward|reverse|r[12]|read[12])${WORD_END}`, "i");
+
+/** The names that the other file of a pair can have: one forward mark becomes the reverse mark. */
+function getReverseNames(forwardName: string): string[] {
+    return [...forwardName.matchAll(READ_MARK)].flatMap(({ 0: mark, index }, i, marks) => {
+        const reverseMark = REVERSE_MARKS.get(mark);
+        // A number before another mark is a replicate: `a_1_R1` and `a_2_R1` are both forward reads
+        const isReplicate = mark === COMMON_FILTERS.illumina[0] && i < marks.length - 1;
+        return reverseMark && !isReplicate
+            ? [forwardName.slice(0, index) + reverseMark + forwardName.slice(index + mark.length)]
+            : [];
+    });
+}
+
+function fitsAsPair(forwardName: string, reverseName: string): boolean {
+    return getReverseNames(forwardName).includes(reverseName);
+}
+
+/** The text after the last mark, or nothing if there is no mark, or another label that can be the read instead. */
+function getTextAfterRead(name: string): string | undefined {
+    const texts = name.split(READ_MARK);
+    return texts.length > 1 && !texts.some((text) => OTHER_READ_LABEL.test(text)) ? texts.at(-1) : undefined;
+}
+
+export type PairProblem = "swapped" | "mismatched";
+
+export const PAIR_PROBLEM_MESSAGES: Record<PairProblem, string> = {
+    swapped: "Forward and reverse may be swapped.",
+    mismatched: "These files may not belong together.",
+};
+
+/**
+ * Checks whether the names of two files speak against making them a pair.
+ *
+ * @returns Nothing if the names fit, or if they don't say which reads the files contain. If the names differ after
+ * the last mark, as in `patient_1_tumor` and `patient_1_normal`, the mark isn't the read.
+ */
+export function findPairProblem(forwardName: string, reverseName: string): PairProblem | undefined {
+    const forward = forwardName.replace(TRIMMED_MARK, "");
+    const reverse = reverseName.replace(TRIMMED_MARK, "");
+    // The number that Trim Galore adds can be the only difference, as in `a_1_val_1` and `a_1_val_2`
+    if (fitsAsPair(forward, reverse) || fitsAsPair(forwardName, reverseName)) {
+        return undefined;
+    }
+    if (fitsAsPair(reverse, forward) || fitsAsPair(reverseName, forwardName)) {
+        return "swapped";
+    }
+    const text = getTextAfterRead(forward);
+    return text !== undefined && text === getTextAfterRead(reverse) ? "mismatched" : undefined;
+}

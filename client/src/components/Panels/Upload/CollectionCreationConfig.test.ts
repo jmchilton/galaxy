@@ -7,6 +7,8 @@ import type { CollectionCreationState } from "@/composables/upload/collectionTyp
 
 import CollectionCreationConfig from "./CollectionCreationConfig.vue";
 
+const doubtfulPairs = '[data-test-id="doubtful-pairs"]';
+const pairProblem = '[data-test-id="pair-problem"]';
 const numberedFile = '[data-test-id="numbered-list-file"]';
 
 async function mountActive(names: string[], collectionType = "list", uploadMode: UploadMethod = "local-file") {
@@ -46,9 +48,24 @@ describe("CollectionCreationConfig", () => {
         ]);
     });
 
-    it("names a pair without the numbers of an earlier Galaxy download", async () => {
+    it("marks and counts the pairs that the names speak against, and still accepts them", async () => {
+        const names = ["a_R1.fq", "b_R1.fq", "c_R2.fq", "c_R1.fq", "d_R1.fq", "d_R2.fq"];
+        const wrapper = await mountActive(names, "list:paired");
+        expect(wrapper.find(doubtfulPairs).text()).toContain("2 of 3 may be wrong");
+        expect(textsOf(wrapper, pairProblem)).toEqual([
+            "These files may not belong together.",
+            "Forward and reverse may be swapped.",
+        ]);
+        expect(lastState(wrapper).config).toEqual({ name: "My collection", type: "list:paired" });
+
+        await wrapper.find("#collection-type-select").setValue("list");
+        expect(wrapper.find(doubtfulPairs).exists()).toBe(false);
+    });
+
+    it("names and compares the files of a pair without the numbers of an earlier Galaxy download", async () => {
         const wrapper = await mountActive(["Galaxy5-[a_2].fastq", "Galaxy6-[a_1].fastq"], "list:paired");
         expect(wrapper.find(".pair-files strong").text()).toBe("a");
+        expect(textsOf(wrapper, pairProblem)).toEqual(["Forward and reverse may be swapped."]);
     });
 
     it("shows the numbers that files with the same name get, but only in a list", async () => {
