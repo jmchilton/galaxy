@@ -36,6 +36,12 @@ class TestWorkbookMapping(SeleniumTestCase, UsesUploadActivity):
         self._assert_mapping(mapping, 1, "url", [1])
         self._assert_mapping(mapping, 2, "dbkey", [2])
 
+    def _assert_example_5_mapping(self) -> None:
+        mapping = self._mapping(3)
+        self._assert_mapping(mapping, 0, "list_identifiers", [0])
+        self._assert_mapping(mapping, 1, "url", [1])
+        self._assert_mapping(mapping, 2, "dbkey", [2])
+
     @selenium_test
     def test_dataset_mapping_from_workbook(self):
         """Dataset name, URL and genome columns are recognized by their headers."""
@@ -77,14 +83,24 @@ class TestWorkbookMapping(SeleniumTestCase, UsesUploadActivity):
     def test_unrelated_columns_of_workbook_are_ignored(self):
         """Genotype, Urine and Genome size are no file type, link or genome build."""
         self.upload_context("rule").upload_workbook(self._workbook(5))
+        self._assert_example_5_mapping()
 
-        mapping = self._mapping(3)
-        self._assert_mapping(mapping, 0, "list_identifiers", [0])
-        self._assert_mapping(mapping, 1, "url", [1])
-        self._assert_mapping(mapping, 2, "dbkey", [2])
         message = self.components.rule_builder.ignored_columns_message.wait_for_text()
         assert "Genotype, Urine, Genome size." in message
         self.screenshot("rule_builder_workbook_unrelated_columns")
+
+    @selenium_test
+    def test_second_workbook_replaces_mapping_of_first(self):
+        """A workbook dropped in the last step is read by its own headers."""
+        rule_import = self.upload_context("rule").upload_workbook(self._workbook(1))
+        self._assert_example_1_mapping()
+
+        rule_import.upload_workbook(self._workbook(5))
+        self.components.rule_builder.ignored_columns_message.wait_for_visible()
+        self._assert_example_5_mapping()
+        # The datasets of the first workbook were ready to import, but this collection has no name yet.
+        self.components.file_set_wizard.wizard_submit_button.assert_disabled()
+        self.screenshot("rule_builder_second_workbook")
 
     @selenium_test
     def test_list_paired_collection_mapping_from_workbook(self):

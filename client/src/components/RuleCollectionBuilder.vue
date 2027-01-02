@@ -1334,10 +1334,8 @@ export default {
                 });
         }
         // is this comparable to watch immediate in newer Vue code?, I just need that event to
-        // to flair if it is initially okay also.
-        if (this.validInput) {
-            this.$emit("validInput", true);
-        }
+        // flair for the initial state also, the parent can still have the state of an earlier builder.
+        this.$emit("validInput", this.validInput);
     },
     mounted() {
         // something bizarre is up with the rendering of hands-on-table, needs a click to render.

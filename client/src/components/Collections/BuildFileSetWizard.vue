@@ -71,6 +71,8 @@ const workbookIncludeCollectionName = ref<boolean>(false);
 const sourceFrom = ref<RulesSourceFrom>("remote_files");
 // if we upload a workbook - just jump to the end with these properties
 const parsedWorkbookUploadProps = ref<ForBuilderResponse | undefined>(undefined);
+// The rule builder reads its initial mapping only when it is created, so each workbook gets a new rule builder.
+const workbookUploadCount = ref(0);
 
 const { routeToTool } = useToolRouting();
 
@@ -227,10 +229,12 @@ function handleUploadedData(response: ParsedFetchWorkbook) {
     creatingWhat.value = builderPropsFromUpload.rulesCreatingWhat;
     parsedWorkbookUploadProps.value = builderPropsFromUpload;
     workbookCompleted.value = true;
+    workbookUploadCount.value += 1;
     wizard.goTo("rule-builder");
 }
 
 async function handleWorkbook(base64Content: string) {
+    uploadErrorMessage.value = undefined;
     const parseBody = {
         content: base64Content,
     };
@@ -340,6 +344,7 @@ const {
                 v-if="parsedWorkbookUploadProps"
                 :column-titles="parsedWorkbookUploadProps.ignoredColumnTitles" />
             <RuleCollectionBuilder
+                :key="workbookUploadCount"
                 ref="collectionCreator"
                 grid-implementation="ag"
                 :import-type="creatingWhat"
