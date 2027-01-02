@@ -8,7 +8,7 @@
 // Table container with scrolling - use as mixin
 @mixin upload-table-container {
     flex: 1;
-    // Keep the header and two rows in sight when the collection settings below need the space
+    // Keep the header and the first rows in sight when the collection settings below need the space
     min-height: 12rem;
     overflow: auto;
 

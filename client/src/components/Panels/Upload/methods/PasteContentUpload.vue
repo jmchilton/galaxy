@@ -129,6 +129,8 @@ function scrollToBottom() {
         if (tableContainerRef.value) {
             const container = tableContainerRef.value;
             container.scrollTop = container.scrollHeight;
+            // In a low window the button that adds a row is below the table, in a list that scrolls too
+            container.scrollIntoView({ block: "nearest" });
         }
     });
 }
