@@ -425,6 +425,36 @@ steps:
         assert textarea_columns.get_attribute("value") == "4\n5\n6"
 
     @selenium_test
+    def test_collection_input_column_names_galaxy_reads_itself(self):
+        """A column can't be called "Genome build", which Galaxy reads itself, but it can be "Genotype"."""
+        self.open_in_workflow_editor("""
+class: GalaxyWorkflow
+inputs:
+  input1:
+    type: collection
+    collection_type: sample_sheet
+    column_definitions:
+    - type: string
+      name: condition
+      optional: false
+steps: {}
+""")
+        editor = self.components.workflow_editor
+        editor.node._(label="input1").title.wait_for_and_click()
+        name_input = editor.column_definition_name_by_index(index=0)
+        name_error = self.components.tool_form.parameter_error(parameter="column_definition_0_name")
+
+        # Selenium's clear() also leaves the field, which then shows its old name again until the form is updated.
+        name_input.wait_for_and_clear_aggressive_and_send_keys("Genome build")
+        assert name_input.wait_for_value() == "Genome build"
+        assert "please choose a different name" in name_error.wait_for_text()
+        self.screenshot("workflow_editor_column_name_galaxy_reads_itself")
+
+        name_input.wait_for_and_clear_aggressive_and_send_keys("Genotype")
+        assert name_input.wait_for_value() == "Genotype"
+        name_error.wait_for_absent()
+
+    @selenium_test
     def test_integer_input(self):
         editor = self.components.workflow_editor
 

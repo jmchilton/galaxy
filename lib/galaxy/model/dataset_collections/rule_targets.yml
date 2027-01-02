@@ -1,8 +1,16 @@
 # This file defines the column targets for the rule builder.
+#
+# column_titles and column_title_terms say which headers of an import sheet stand for a
+# target. rule_target_columns.py and, for the workflow editor, fetchWorkbooks.ts read them.
+# - column_titles are the whole header. Lab sheets use these everyday words in headers of
+#   their own, such as "Patient name", "Sample type" or "Genome size".
+# - column_title_terms can have other words before or after them, such as "FASTQ URL" or
+#   "Checksum (MD5)".
 list_identifiers:
   multiple: true
   label: "List Identifier(s)"
   columnHeader: "List Identifier"
+  column_title_terms: ["list identifier"]
   help: |
     This should be a short description of the replicate, sample name, 
     condition, etc... that describes each level of the list structure.
@@ -10,6 +18,7 @@ list_identifiers:
 paired_identifier:
   label: "Paired-end Indicator"
   columnHeader: "Paired Indicator"
+  column_title_terms: ["paired identifier"]
   help: |
     This should be set to '1', 'R1', 'forward', 'f', or 'F' to indicate 
     forward reads, and '2', 'r', 'reverse', 'R2', 'R', or 'R2' to indicate 
@@ -28,6 +37,7 @@ paired_or_unpaired_identifier:
   advanced: true
 collection_name:
   label: "Collection Name"
+  column_titles: ["collection name", "list name"]
   help: |
     If this is set, all rows with the same collection name will be joined 
     into a collection and it is possible to create multiple collections 
@@ -40,6 +50,7 @@ collection_name:
   importType: "collections"
 name_tag:
   label: "Name Tag"
+  column_title_terms: ["name tag"]
   help: |
     Add a name tag or hash tag based on the specified column value for 
     imported datasets.
@@ -52,6 +63,7 @@ tags:
   multiple: true
   label: "General Purpose Tag(s)"
   columnHeader: "General Purpose Tag"
+  column_titles: ["tag", "general purpose tag"]
   help: |
     Add a general purpose tag based on the specified column value, use : 
     to separate key-value pairs if desired. These tags are not propagated 
@@ -67,6 +79,7 @@ group_tags:
   multiple: true
   label: "Group Tag(s)"
   columnHeader: "Group Tag"
+  column_title_terms: ["group tag"]
   help: |
     Add a group tag based on the specified column value, use : to separate 
     key-value pairs. These tags are propagated to derived datasets and may 
@@ -81,12 +94,15 @@ group_tags:
 name:
   label: "Name"
   importType: "datasets"
+  column_titles: ["name", "sample name", "dataset name"]
   help: |
     This is just the name of the dataset as it appears in the Galaxy history
     panel.
   example_column_names: ["Name"]
 dbkey:
   label: "Genome"
+  column_titles: ["genome", "genome build", "genome assembly", "genome version", "reference genome", "reference genome build", "build"]
+  column_title_terms: ["dbkey"]
   help: |
     This should be the genome build (e.g. hg19, mm9, etc...) that the data 
     is associated with. If this is not set, there will be no genome associated
@@ -97,6 +113,7 @@ dbkey:
   example_column_names: ["DBKey", "DB Key", "Genome", "Genome Build"]
 hash_sha1:
   label: "Hash (SHA1)"
+  column_title_terms: ["sha1", "sha1 hash", "sha1 sum"]
   help: |
     This is the SHA1 hash of the URI, this is used to verify that the file 
     has not been corrupted during transfer.
@@ -107,6 +124,7 @@ hash_sha1:
   example_column_names: ["SHA1", "sha-1 hash", "SHA1-Sum"]
 hash_md5:
   label: "Hash (MD5)"
+  column_title_terms: ["md5", "md5 hash", "md5 sum"]
   help: |
     This is the MD5 hash of the URI, this is used to verify that the file 
     has not been corrupted during transfer.
@@ -117,6 +135,7 @@ hash_md5:
   example_column_names: ["MD5", "MD5 hash", "MD5-Sum"]
 hash_sha256:
   label: "Hash (SHA256)"
+  column_title_terms: ["sha256", "sha256 hash", "sha256 sum"]
   help: |
     This is the SHA256 hash of the URI, this is used to verify that the file 
     has not been corrupted during transfer.
@@ -127,6 +146,7 @@ hash_sha256:
   example_column_names: ["SHA256", "sha-256 hash", "SHA256-Sum"]
 hash_sha512:
   label: "Hash (SHA512)"
+  column_title_terms: ["sha512", "sha512 hash", "sha512 sum"]
   help: |
     This is the SHA512 hash of the URI, this is used to verify that the file 
     has not been corrupted during transfer.
@@ -137,6 +157,7 @@ hash_sha512:
   example_column_names: ["SHA512", "sha-512 hash", "SHA512-Sum"]
 file_type:
   label: "Type"
+  column_titles: ["type", "file type", "data type", "galaxy file type", "galaxy data type", "extension", "file extension"]
   modes:
     - "raw"
     - "ftp"
@@ -145,6 +166,7 @@ file_type:
   example_column_names: ["File Type", "file extension", "Extension"]
 url:
   label: "URL"
+  column_title_terms: ["uri", "url"]
   modes:
     - "raw"
   help: |
@@ -152,6 +174,7 @@ url:
     from.
 url_deferred:
   label: "Deferred URL"
+  column_title_terms: ["url deferred", "deferred url"]
   modes:
     - "raw"
   help: |
@@ -159,6 +182,7 @@ url_deferred:
     from - the file will not be downloaded until it used by a tool.
 info:
   label: "Info"
+  column_titles: ["info"]
   help: |
     Unstructured text associated with the dataset that shows up in the 
     history panel, this is optional and can be whatever you would like.
