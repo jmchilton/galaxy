@@ -4,6 +4,8 @@ import { ref, watch } from "vue";
 import type { DCESummary, SampleSheetColumnDefinition } from "@/api";
 import type { SampleSheetColumnValueT } from "@/api/datasetCollections";
 
+import { emptyOptionalValue } from "./emptyCells";
+
 export const MODEL_OBJECT = Symbol("sample sheet model object");
 
 export type UriRow = Record<string, unknown> & {
@@ -71,12 +73,8 @@ export function parseSampleSheetValue(
     columnDefinition: SampleSheetColumnDefinition,
 ): ParsedCellValue {
     const text = newValue === null || newValue === undefined ? "" : String(newValue);
-    if (
-        text === "" &&
-        columnDefinition.optional &&
-        (columnDefinition.type !== "string" || columnDefinition.restrictions)
-    ) {
-        return valid(null);
+    if (columnDefinition.optional && text.trim() === "") {
+        return valid(emptyOptionalValue(columnDefinition));
     }
     if (columnDefinition.restrictions && !columnDefinition.restrictions.map(String).includes(text)) {
         return INVALID;

@@ -170,6 +170,20 @@ def validate_column_value(
             raise RequestParameterInvalidException(str(e))
 
 
+def accepts_empty_text(column_definition: SampleSheetColumnDefinitionDictOrModel) -> bool:
+    """Whether ``""`` is a valid value of a column, as it is in most columns for text.
+
+    An empty cell of an optional column that doesn't accept it has no value, which is ``None``.
+    ``acceptsEmptyText`` in the client's emptyCells.ts follows the same rule, and both are tested
+    with sample_sheet_empty_cells_spec.yml.
+    """
+    try:
+        validate_column_value("", column_definition, [])
+    except RequestParameterInvalidException:
+        return False
+    return True
+
+
 def column_definitions_compatible(
     collection_columns: SampleSheetColumnDefinitions | None,
     required_columns: SampleSheetColumnDefinitions | None,

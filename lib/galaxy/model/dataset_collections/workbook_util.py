@@ -515,10 +515,14 @@ def read_column_header_titles(worksheet: Worksheet) -> list[str]:
 MAX_ROW_NUMBERS_IN_EXCEPTION = 10
 
 
-def _is_empty_cell(row: MappedRow, column_index: int) -> bool:
-    """Whether ``row`` holds nothing at ``column_index``. 0 and False are values, whitespace is not."""
-    value = row.get(column_index)
+def is_empty_cell_value(value: Any) -> bool:
+    """Whether a cell with ``value`` is empty. 0 and False are values, whitespace is not."""
     return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _is_empty_cell(row: MappedRow, column_index: int) -> bool:
+    """Whether ``row`` holds nothing at ``column_index``."""
+    return is_empty_cell_value(row.get(column_index))
 
 
 def _is_blank_row(row: MappedRow, column_indexes: Collection[int], ignored_texts: Collection[str]) -> bool:

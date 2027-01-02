@@ -2,6 +2,7 @@ include src/galaxy/model/dataset_collections/rule_target_column_specification.ym
 include src/galaxy/model/dataset_collections/auto_pairing_spec.yml
 include src/galaxy/model/dataset_collections/rule_targets.yml
 include src/galaxy/model/dataset_collections/types/collection_semantics.yml
+include src/galaxy/model/dataset_collections/types/sample_sheet_empty_cells_spec.yml
 include src/galaxy/model/unittest_utils/filled_in_workbook_1_with_dbkey.xlsx
 include src/galaxy/model/unittest_utils/filled_in_workbook_1.xlsx
 include src/galaxy/model/unittest_utils/filled_in_workbook_paired.xlsx

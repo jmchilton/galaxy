@@ -8,6 +8,8 @@ import { createWorkbook, createWorkbookForCollection, type SampleSheetCollection
 import { stripExtension } from "@/components/Collections/common/stripExtension";
 import type { ParsedSampleSheetWorkbook, PrefixColumnsType } from "@/components/Collections/wizard/types";
 
+import { emptyOptionalValue } from "./emptyCells";
+
 export async function downloadWorkbook(
     columnDefinitions: SampleSheetColumnDefinitions,
     collectionType: SampleSheetCollectionType,
@@ -50,7 +52,8 @@ export async function downloadWorkbookForCollection(columnDefinitions: SampleShe
 
 export function initialValue(columnDefinition: SampleSheetColumnDefinition) {
     const defaultValue = columnDefinition.default_value;
-    if (defaultValue === undefined) {
+    // The workflow editor gives each new text column the default "", also if it doesn't accept empty text.
+    if (defaultValue === undefined || defaultValue === "") {
         switch (columnDefinition.type) {
             case "int":
                 return columnDefinition.optional ? null : 0;
@@ -61,7 +64,7 @@ export function initialValue(columnDefinition: SampleSheetColumnDefinition) {
                 return false;
             case "string":
             default:
-                return "";
+                return columnDefinition.optional ? emptyOptionalValue(columnDefinition) : "";
         }
     } else {
         return defaultValue;

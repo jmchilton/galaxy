@@ -37,4 +37,15 @@ describe("initialValue", () => {
     ] as const)("starts a %s cell with the column's default %j", (type, default_value) => {
         expect(initialValue(column(type, { default_value }))).toBe(default_value);
     });
+
+    // The workflow editor stores the default "" for each new text column.
+    it.each([undefined, ""])(
+        "starts an optional cell without a value if the column refuses empty text",
+        (default_value) => {
+            expect(initialValue(column("element_identifier", { default_value }))).toBeNull();
+            expect(initialValue(column("string", { default_value, restrictions: ["a"] }))).toBeNull();
+            expect(initialValue(column("string", { default_value, restrictions: ["", "a"] }))).toBe("");
+            expect(initialValue(column("string", { default_value, optional: false, restrictions: ["a"] }))).toBe("");
+        },
+    );
 });

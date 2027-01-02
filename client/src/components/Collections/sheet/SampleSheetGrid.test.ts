@@ -264,7 +264,7 @@ describe("SampleSheetGrid", () => {
         (wrapper.vm as unknown as { attemptCreate: () => void }).attemptCreate();
         expect(wrapper.emitted("on-fetch-target")![0]![0]).toMatchObject({
             elements: [
-                { name: "a", row: [""] },
+                { name: "a", row: [null] },
                 { name: "b", row: ["a"] },
             ],
         });
@@ -287,7 +287,7 @@ describe("SampleSheetGrid", () => {
             expect(wrapper.emitted("on-fetch-target")![0]![0]).toMatchObject({
                 elements: [
                     { name: "a", row: [null] },
-                    { name: "b", row: [type === "int" ? null : ""] },
+                    { name: "b", row: [null] },
                 ],
             });
         },

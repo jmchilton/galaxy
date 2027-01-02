@@ -1,0 +1,68 @@
+# Whether the columns of a sample sheet accept empty text, "", as a value. An empty cell of an
+# optional column that doesn't has no value, null. The server and the client both follow this.
+- doc: whole number
+  column: {type: int}
+  accepts_empty_text: false
+- doc: number
+  column: {type: float}
+  accepts_empty_text: false
+- doc: yes or no
+  column: {type: boolean}
+  accepts_empty_text: false
+- doc: identifier of another sample
+  column: {type: element_identifier}
+  accepts_empty_text: false
+- doc: text
+  column: {type: string}
+  accepts_empty_text: true
+- doc: text, nothing set for the rest
+  column: {type: string, restrictions: null, suggestions: null, validators: null}
+  accepts_empty_text: true
+- doc: text with suggestions
+  column: {type: string, suggestions: [a, b]}
+  accepts_empty_text: true
+- doc: text with allowed values
+  column: {type: string, restrictions: [a, b]}
+  accepts_empty_text: false
+- doc: text with allowed values, empty text among them
+  column: {type: string, restrictions: ["", a]}
+  accepts_empty_text: true
+- doc: text with no allowed values
+  column: {type: string, restrictions: []}
+  accepts_empty_text: false
+- doc: text with no validators
+  column: {type: string, validators: []}
+  accepts_empty_text: true
+- doc: text of at least one character
+  column: {type: string, validators: [{type: length, min: 1}]}
+  accepts_empty_text: false
+- doc: text of at most ten characters
+  column: {type: string, validators: [{type: length, min: 0, max: 10}]}
+  accepts_empty_text: true
+- doc: text that doesn't have one to ten characters
+  column: {type: string, validators: [{type: length, min: 1, max: 10, negate: true}]}
+  accepts_empty_text: true
+- doc: text that has more than ten characters
+  column: {type: string, validators: [{type: length, max: 10, negate: true}]}
+  accepts_empty_text: false
+- doc: text that matches an expression for one or more characters
+  column: {type: string, validators: [{type: regex, expression: "[a-z]+"}]}
+  accepts_empty_text: false
+- doc: text that matches an expression for any number of characters
+  column: {type: string, validators: [{type: regex, expression: "^[a-z]*$"}]}
+  accepts_empty_text: true
+- doc: text that doesn't match an expression for some text
+  column: {type: string, validators: [{type: regex, expression: "bad|worse", negate: true}]}
+  accepts_empty_text: true
+- doc: text that doesn't match an expression for empty text
+  column: {type: string, validators: [{type: regex, expression: "^$", negate: true}]}
+  accepts_empty_text: false
+- doc: text with a range, which is only checked for numbers
+  column: {type: string, validators: [{type: in_range, min: 1}]}
+  accepts_empty_text: true
+- doc: text with allowed values, empty text among them, and a validator that refuses it
+  column: {type: string, restrictions: ["", a], validators: [{type: length, min: 1}]}
+  accepts_empty_text: false
+- doc: text with one validator that accepts empty text and one that refuses it
+  column: {type: string, validators: [{type: length, max: 10}, {type: regex, expression: "[a-z]"}]}
+  accepts_empty_text: false

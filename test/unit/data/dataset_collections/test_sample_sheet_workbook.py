@@ -11,7 +11,9 @@ from galaxy.model import (
     DatasetCollectionElement,
 )
 from galaxy.model.dataset_collections.types.sample_sheet_util import (
+    SampleSheetColumnDefinitionModel,
     SampleSheetColumnDefinitionsModel,
+    validate_column_value,
 )
 from galaxy.model.dataset_collections.types.sample_sheet_workbook import (
     _list_to_sample_sheet_collection_type,
@@ -708,6 +710,33 @@ class TestEmptyCells:
     @pytest.mark.parametrize("kind", ["text", "suggestions"])
     def test_text_file_cell_of_optional_text_column_is_empty_text(self, kind):
         assert _parse_cell("", {**KINDS_OF_COLUMNS[kind], "optional": True}) == ""
+
+    @pytest.mark.parametrize("kind", [kind for kind in KINDS_OF_COLUMNS if kind not in ("text", "suggestions")])
+    def test_text_file_cell_of_other_optional_column_has_no_value(self, kind):
+        assert _parse_cell("", {**KINDS_OF_COLUMNS[kind], "optional": True}) is None
+
+    @pytest.mark.parametrize(
+        "column",
+        [
+            {"type": "string", "validators": [{"type": "length", "max": 10}]},
+            {"type": "string", "restrictions": ["", "a"]},
+        ],
+    )
+    def test_text_file_cell_is_empty_text_if_the_optional_column_accepts_it(self, column):
+        assert _parse_cell("", {**column, "optional": True}) == ""
+
+    @pytest.mark.parametrize("as_text_file", [True, False])
+    @pytest.mark.parametrize("kind", KINDS_OF_COLUMNS)
+    def test_whitespace_in_optional_column_is_an_empty_cell(self, kind, as_text_file):
+        value = _parse_cell(" ", {**KINDS_OF_COLUMNS[kind], "optional": True}, as_text_file)
+        assert value == ("" if kind in ("text", "suggestions") else None)
+
+    @pytest.mark.parametrize("as_text_file", [True, False])
+    @pytest.mark.parametrize("kind", KINDS_OF_COLUMNS)
+    def test_empty_cell_of_optional_column_is_valid(self, kind, as_text_file):
+        column = {**KINDS_OF_COLUMNS[kind], "optional": True}
+        value = _parse_cell("" if as_text_file else None, column, as_text_file)
+        validate_column_value(value, SampleSheetColumnDefinitionModel(name="value", **column), ["s1"])
 
     @pytest.mark.parametrize("kind", KINDS_OF_COLUMNS)
     @pytest.mark.parametrize("optional", [True, False])

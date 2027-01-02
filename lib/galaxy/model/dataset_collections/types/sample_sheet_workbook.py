@@ -47,6 +47,7 @@ from galaxy.model.dataset_collections.workbook_util import (
     HasHelp,
     HelpConfiguration,
     index_to_excel_column,
+    is_empty_cell_value,
     load_workbook_from_base64,
     make_headers_bold,
     parse_format_messages,
@@ -59,7 +60,10 @@ from galaxy.util import (
     string_as_bool,
     string_as_bool_or_none,
 )
-from .sample_sheet_util import SampleSheetColumnDefinitionModel
+from .sample_sheet_util import (
+    accepts_empty_text,
+    SampleSheetColumnDefinitionModel,
+)
 
 if TYPE_CHECKING:
     from galaxy.model import (
@@ -232,17 +236,26 @@ def _match_rows_to_column_types(workbook: ReadOnlyWorkbook, rows: ParsedRows, pa
     metadata columns and the ``string`` and ``element_identifier`` columns, so a
     sample named ``1`` is the same identifier from an Excel file as from a text
     file. The cells of ``int``, ``float`` and ``boolean`` columns are read by
-    ``_typed_column_value``. Empty cells are not made to agree: they stay ``None``
-    from an Excel file, and from a text file they are ``""``, or false in a
-    required ``boolean`` column.
+    ``_typed_column_value``.
+
+    An empty cell of an Excel file stays ``None``. From a text file it is ``None``
+    in an optional column, or ``""`` if the column accepts that as a value. In a
+    required column it stays as it is, for validation to check, or is false in a
+    ``boolean`` column. A cell that holds only whitespace is empty too.
 
     Boolean text that is neither true nor false stays text in an Excel file, for
     validation to report, and is false in a text file.
     """
     boolean_from_text = _boolean_from_excel_text if workbook.typed else _boolean_from_text_file_text
     typed_columns = {c.name: c for c in payload.column_definitions if not _is_text_column(c)}
+    empty_values = {c.name: "" if accepts_empty_text(c) else None for c in payload.column_definitions if c.optional}
     for row in rows:
         for column_name, value in row.items():
+            if value is None:
+                continue
+            if column_name in empty_values and is_empty_cell_value(value):
+                row[column_name] = empty_values[column_name]
+                continue
             column_definition = typed_columns.get(column_name)
             if column_definition is None:
                 row[column_name] = cell_value_to_text(value)
@@ -289,17 +302,15 @@ def _typed_column_value(
         return int(value)
     if _is_cell_of_column_type(value, column_type):
         return value
-    text = cell_value_to_text(value)
-    if not text and column_definition.optional:
-        return text
+    text = cell_value_to_text(value) or ""
     try:
         if column_type == "int":
-            return int(text or "")
+            return int(text)
         elif column_type == "float":
-            number = float(text or "")
+            number = float(text)
             return number if isfinite(number) else text
         else:
-            return boolean_from_text(text or "", column_definition.optional)
+            return boolean_from_text(text, column_definition.optional)
     except ValueError:
         # TODO: capture this and log it.
         return text
