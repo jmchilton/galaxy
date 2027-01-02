@@ -39,11 +39,11 @@ describe("CollectionCreationConfig", () => {
         expect(wrapper.find(".pair-files").exists()).toBe(false);
     });
 
-    it("shows which files become a pair", async () => {
-        const wrapper = await mountActive(["a_1.fq", "a_2.fq", "b_1.fq", "b_2.fq"], "list:paired");
+    it("shows which files become a pair, and its name", async () => {
+        const wrapper = await mountActive(["a_1.fq", "a_2.fq", "a_1.fq", "a_2.fq", "b_1.fq"], "list:paired");
         expect(textsOf(wrapper, ".pair-files")).toEqual([
-            "Forward a_1.fq +Reverse a_2.fq",
-            "Forward b_1.fq +Reverse b_2.fq",
+            "Forward a_1.fq +Reverse a_2.fq a",
+            "Forward a_1.fq +Reverse a_2.fq a_1",
         ]);
     });
 

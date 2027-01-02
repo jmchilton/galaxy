@@ -4,6 +4,7 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { BFormCheckbox, BFormInput, BFormSelect } from "bootstrap-vue";
 import { computed, ref, watch } from "vue";
 
+import { getPairNames } from "@/composables/upload/collectionElements";
 import type {
     CollectionCreationState,
     CollectionTypeOption,
@@ -60,21 +61,17 @@ const collectionValidation = computed(() => {
 
 // Pairing preview for list:paired
 const filePairs = computed(() => {
-    if (collectionType.value !== "list:paired" || !props.files) {
+    if (collectionType.value !== "list:paired") {
         return [];
     }
-
-    const pairs = [];
-    for (let i = 0; i < props.files.length; i += 2) {
-        if (i + 1 < props.files.length) {
-            pairs.push({
-                index: i / 2,
-                forward: props.files[i],
-                reverse: props.files[i + 1],
-            });
-        }
-    }
-    return pairs;
+    // getPairNames would log a warning for a file without a partner on every edit
+    const filesWithPartner = props.files.slice(0, props.files.length - (props.files.length % 2));
+    return getPairNames(filesWithPartner).map((name, index) => ({
+        index,
+        name,
+        forward: filesWithPartner[2 * index]!,
+        reverse: filesWithPartner[2 * index + 1]!,
+    }));
 });
 
 // Preview of the names that change in a list
@@ -186,12 +183,14 @@ defineExpose({ reset });
                         :key="pair.index"
                         class="preview-item small d-flex align-items-center">
                         <span class="pair-number">{{ pair.index + 1 }}.</span>
-                        <span v-if="pair.forward && pair.reverse" class="pair-files">
+                        <span class="pair-files">
                             <span class="badge badge-primary mr-1">Forward</span>
                             {{ pair.forward.name }}
                             <span class="mx-2">+</span>
                             <span class="badge badge-success mr-1">Reverse</span>
                             {{ pair.reverse.name }}
+                            <FontAwesomeIcon :icon="faArrowRight" class="mx-1" />
+                            <strong>{{ pair.name }}</strong>
                         </span>
                     </div>
                     <div v-if="files.length % 2 !== 0" class="text-warning small mt-1">

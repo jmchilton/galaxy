@@ -113,6 +113,7 @@ class TestBetaUploadCollection(SeleniumTestCase, UsesUploadActivity, UsesHistory
 
         # Enable collection creation as list:paired
         self._enable_collection_creation("Test Paired Collection", collection_type="list:paired")
+        self.screenshot("upload_list_paired_names")
 
         # Start the upload
         self._click_start_upload()
