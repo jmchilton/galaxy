@@ -5,6 +5,7 @@ workbooks.
 """
 
 import base64
+import re
 from collections.abc import (
     Collection,
     Iterator,
@@ -273,39 +274,47 @@ def _sniff_sample(file_like: StringIO) -> str:
     return "".join(lines)
 
 
-def _sniff_dialect(sample: str) -> type[Dialect]:
-    """Find out how the cells of a text file are separated, trying tabs first.
+def _find_dialect(file_like: StringIO) -> type[Dialect]:
+    """Find out how the cells of a text file are separated.
 
-    The sniffer itself prefers commas, and would split a table with tabs at the commas
-    in its cells if every row has the same number of them. It gives up on a table with
-    short rows, or with text beside it that has commas, so the first line decides then.
+    The sniffer itself prefers commas, and would split a table with tabs or semicolons at the
+    commas in its cells if every row has the same number of them. So this asks it for one
+    delimiter at a time: tabs, then the one that comes first. The sniffer gives up if the
+    rows have different numbers of delimiters, then the first line decides.
     """
-    for delimiters in ("\t", SNIFF_DELIMITERS):
+    sample = _sniff_sample(file_like)
+    first_line = sample.partition("\n")[0]
+    first_cell = re.split(f"[{SNIFF_DELIMITERS}]", first_line)[0]
+    by_position = sorted(",;", key=lambda delimiter: (delimiter not in first_line, first_line.find(delimiter)))
+    for delimiter in ["\t", *by_position]:
         try:
-            return Sniffer().sniff(sample, delimiters=delimiters)
+            return Sniffer().sniff(sample, delimiters=delimiter)
         except CsvError as e:
             sniffer_error = e
-    first_line = sample.partition("\n")[0]
-    for delimiter in _unambiguous_delimiters(first_line):
-        if delimiter in first_line:
-            return _excel_dialect(delimiter)
-    raise sniffer_error
+        if first_line.startswith(f"{first_cell}\t"):
+            return _excel_dialect("\t", first_line)
+    if "\t" in first_line:
+        return _excel_dialect("\t", first_line)
+    dialect = _excel_dialect(max(by_position, key=first_line.count), first_line)
+    if "://" in first_cell or _has_cells_beyond_first_row(file_like, dialect):
+        # Links and names can have commas and semicolons too, so these may not be delimiters.
+        raise sniffer_error
+    return dialect
 
 
-def _unambiguous_delimiters(first_line: str) -> str:
-    """Delimiters to look for in the first line of a table whose lines don't all have the same number of them.
-
-    Links can have commas and semicolons in them, so these only count in a header row.
-    """
-    starts_with_link = "://" in first_line.replace(";", ",").partition(",")[0]
-    return "\t" if starts_with_link else SNIFF_DELIMITERS
-
-
-def _excel_dialect(excel_delimiter: str) -> type[Dialect]:
+def _excel_dialect(excel_delimiter: str, first_line: str) -> type[Dialect]:
     class ExcelDialect(excel):
         delimiter = excel_delimiter
+        skipinitialspace = first_line.count(excel_delimiter) == first_line.count(f"{excel_delimiter} ")
 
     return ExcelDialect
+
+
+def _has_cells_beyond_first_row(file_like: StringIO, dialect: type[Dialect]) -> bool:
+    file_like.seek(0)
+    rows = (row for row in reader(file_like, dialect) if any(cell.strip() for cell in row))
+    width = len(next(rows, []))
+    return any(cell.strip() for row in rows for cell in row[width:])
 
 
 class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
@@ -316,7 +325,7 @@ class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
         """Initialize the read-only workbook."""
         self._file_like = file_like
 
-        self._dialect = _sniff_dialect(_sniff_sample(self._file_like))
+        self._dialect = _find_dialect(self._file_like)
         if self._dialect.delimiter == "\t":
             self.content_type = "text/tab-separated-values"
         elif self._dialect.delimiter == ",":

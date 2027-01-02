@@ -415,7 +415,9 @@ describe("SampleSheetWizard table read by the workbook parser", () => {
         await clickNext(wrapper);
         const initialElements = gridInitialElements(wrapper);
 
-        await wrapper.setProps({ extendedCollectionType: { columnDefinitions: structuredClone(COLUMNS) } });
+        await wrapper.setProps({
+            extendedCollectionType: { columnDefinitions: structuredClone(COLUMNS) },
+        } as Record<string, unknown>);
         await parseDebounce();
 
         expect(gridInitialElements(wrapper)).toBe(initialElements);

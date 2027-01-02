@@ -19,10 +19,9 @@ interface SampleSheet {
  * of uploaded workbooks, `rows` and `linksToPair`, see `SampleSheetTable`.
  */
 export function useSampleSheetTable(source: () => string | undefined, sheet: () => SampleSheet) {
-    // The definitions are often replaced by equal ones, which must not read the table again and reset the sheet.
+    // The column definitions are often replaced by equal ones. This must not read the table again and reset the sheet.
     const collectionType = computed(() => sheet().collectionType);
-    const ownColumnCount = computed(() => sheet().columnDefinitions.length);
-    const table = computed(() => readSampleSheetTable(source() ?? "", collectionType.value, ownColumnCount.value));
+    const table = computed(() => readSampleSheetTable(source() ?? "", collectionType.value));
 
     const workbook = ref<ParsedSampleSheetWorkbook>();
     const error = ref<string>();

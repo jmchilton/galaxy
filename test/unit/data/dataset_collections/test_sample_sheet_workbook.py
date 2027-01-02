@@ -664,10 +664,49 @@ def test_text_file_with_short_rows(separator):
     assert [(row["Condition"], row.get("Batch")) for row in result.rows] == [("wt", None), ("wt", "monday")]
 
 
-def test_links_are_not_split_at_commas():
-    content = "https://example.org/wt,1.fq\nhttps://example.org/mut.fq\n"
+def _parse_text(content: str) -> list[list]:
+    """Parse a text file for a sheet with one own column and return the values of its rows."""
+    payload = ParseWorkbook(
+        collection_type="sample_sheet",
+        column_definitions=SAMPLE_COLUMNS[:1],
+        content=base64.b64encode(content.encode("utf-8")).decode("utf-8"),
+    )
+    return [list(row.values()) for row in parse_workbook(payload).rows]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("https://example.org/wt,1.fq\nhttps://example.org/mut.fq\n", id="links"),
+        pytest.param("URI,Name,Condition\nhttps://example.org/?f=a,b,wt_1,wt\n", id="a link in a table"),
+    ],
+)
+def test_links_are_not_split_at_commas(content):
     with pytest.raises(RequestParameterInvalidException, match="Could not determine delimiter"):
-        _parse_samples(base64.b64encode(content.encode("utf-8")).decode("utf-8"))
+        _parse_text(content)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("https://example.org/1;a;0,5\nhttps://example.org/2;b;1,5\n", id="semicolons"),
+        pytest.param("https://example.org/1\ta\t0,5\nhttps://example.org/2\tb\t1,5\tx\n", id="tabs, short row"),
+        pytest.param(
+            "URI;Name;Condition;Info, free\nhttps://example.org/1;a;0,5\nhttps://example.org/2;b;1,5;x, y\n",
+            id="semicolons, short row",
+        ),
+    ],
+)
+def test_commas_in_cells_are_not_taken_for_delimiters(content):
+    assert [row[:3] for row in _parse_text(content)] == [
+        ["https://example.org/1", "a", "0,5"],
+        ["https://example.org/2", "b", "1,5"],
+    ]
+
+
+def test_spaces_after_commas_are_left_out_beside_short_rows():
+    content = "URI, Name, Condition\nhttps://example.org/1, a\nhttps://example.org/2, b, wt\n"
+    assert _parse_text(content)[1] == ["https://example.org/2", "b", "wt"]
 
 
 def test_generated_workbook_saved_with_commas():

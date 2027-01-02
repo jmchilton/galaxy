@@ -49,11 +49,8 @@ export type SampleSheetTable =
 export function readSampleSheetTable(
     text: string,
     collectionType: SampleSheetCollectionType,
-    ownColumnCount: number,
 ): SampleSheetTable | undefined {
-    // Blank lines are kept for the parser so the row numbers in an error match the text.
-    const lines = rawToTable(text, { keepBlankLines: true });
-    const rows = lines.filter((row) => row.length > 0);
+    const rows = rawToTable(text);
     if (rows.length === 0) {
         return undefined;
     }
@@ -61,33 +58,25 @@ export function readSampleSheetTable(
     if (!prefixTitles) {
         return { kind: "rows", rows };
     }
-    if (isCommaSeparated(text, prefixTitles.length, ownColumnCount)) {
+    if (hasCommaSeparatedHeaderRow(text)) {
         return { kind: "sheet", encode: () => textToBase64(text) };
     }
     const identifierIndex = prefixTitles.length - 1;
     if (hasHeaderRowOrValues(rows, identifierIndex)) {
-        return { kind: "sheet", encode: () => tableToBase64Tsv(lines) };
+        return { kind: "sheet", encode: () => textToBase64(toTsv(text)) };
     }
     const isPaired = identifierIndex > 1;
     return isPaired && !rows.every(isPairRow) ? { kind: "files", links: rows.flat() } : { kind: "rows", rows };
 }
 
 /**
- * Whether a table has commas or semicolons between its cells, which only the workbook parser splits.
- * Links can have these characters too, so a table without a header row needs a cell for each of the sheet's own columns.
+ * Whether the header row has commas or semicolons between its titles, which only the workbook parser splits.
+ * Without a header row they can't be told from commas in links, so such a table is read as a list of links.
  */
-function isCommaSeparated(text: string, prefixColumnCount: number, ownColumnCount: number): boolean {
-    const lines = text.split(/\r\n|\n|\r/).filter((line) => line.trim());
-    const firstLine = lines[0];
-    if (!firstLine || firstLine.includes("\t")) {
-        return false;
-    }
-    const columnCount = prefixColumnCount + ownColumnCount;
-    return [",", ";"].some((separator) =>
-        isLink(firstLine.split(separator)[0])
-            ? ownColumnCount > 0 && lines.every((line) => line.split(separator).length >= columnCount)
-            : firstLine.includes(separator),
-    );
+function hasCommaSeparatedHeaderRow(text: string): boolean {
+    const firstLine = text.trimStart().split(/[\r\n]/)[0] ?? "";
+    const firstCell = firstLine.split(/[\t,;]/)[0];
+    return !isLink(firstCell) && !firstLine.includes("\t") && /[,;]/.test(firstLine);
 }
 
 function hasHeaderRowOrValues(rows: string[][], identifierIndex: number): boolean {
@@ -107,35 +96,26 @@ function isPairRow(row: string[]): boolean {
     return row.length === 2 || (hasPairColumn && hasName);
 }
 
-/** Quote a cell that starts with a quote but has no closing one, or the parser reads on until the next quote. */
-function withClosedQuotes(cell: string): string {
-    return cell.startsWith('"') && !/^"([^"]|"")*"$/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
+/** Write a table as tab-separated text for the workbook parser. */
+function toTsv(text: string): string {
+    // Blank lines are kept so the row numbers in an error match the text.
+    const tsv = rawToTable(text, { keepBlankLines: true })
+        .map((row) => row.join("\t"))
+        .join("\n");
+    // A cell in quotes can have line breaks. A cell with an opening quote only is quoted as a whole,
+    // or the parser reads on until the next quote.
+    return tsv.replace(
+        /(^|[\t\n])(?:("[^"]*(?:""[^"]*)*"(?=[\t\n]|$))|("[^\t\n]*))/g,
+        (_, separator: string, quoted: string | undefined, unclosed: string | undefined) =>
+            separator + (quoted ?? `"${unclosed?.replaceAll('"', '""')}"`),
+    );
 }
 
-/** Refuse a table that is larger than an uploaded workbook may be, such as a dataset that isn't a sample sheet. */
-function checkTableSize(size: number) {
-    if (size > MAX_WORKBOOK_SIZE) {
+/** Throws for a text that is larger than an uploaded workbook may be, such as a dataset that isn't a sample sheet. */
+function textToBase64(text: string): string {
+    if (text.length > MAX_WORKBOOK_SIZE) {
         throw new Error("The table is too large for a sample sheet. It exceeds the 10MB limit.");
     }
-}
-
-/**
- * Encode a table as base64 TSV for the sample sheet workbook parser. Shorter rows are filled up,
- * as the parser only finds the separator if all rows have the same number of them.
- */
-function tableToBase64Tsv(table: string[][]): string {
-    const width = table.reduce((widest, row) => Math.max(widest, row.length), 2);
-    const textLength = table.reduce((length, row) => row.reduce((sum, cell) => sum + cell.length, length), 0);
-    checkTableSize(textLength + table.length * width);
-    const tsv = table
-        .map((row) => (row.length > 0 ? [...row, ...Array(width - row.length).fill("")] : row))
-        .map((row) => row.map(withClosedQuotes).join("\t"))
-        .join("\n");
-    return textToBase64(tsv);
-}
-
-function textToBase64(text: string): string {
-    checkTableSize(text.length);
     let binary = "";
     for (const byte of new TextEncoder().encode(text)) {
         binary += String.fromCharCode(byte);
