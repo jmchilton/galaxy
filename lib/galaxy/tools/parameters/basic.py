@@ -108,7 +108,11 @@ from . import (
     dynamic_options,
     validation,
 )
-from .dataset_matcher import get_dataset_matcher_factory
+from .dataset_matcher import (
+    get_dataset_matcher_factory,
+    HdaDirectMatch,
+    HdaImplicitMatch,
+)
 from .sanitize import ToolParameterSanitizer
 from .workflow_utils import (
     ConnectedValue,
@@ -2731,6 +2735,14 @@ def src_id_to_item_collection(
     return rval
 
 
+def _make_hda_match_entry(security, match: HdaDirectMatch | HdaImplicitMatch, *, keep: bool = False) -> dict[str, Any]:
+    """Build the entry of a matched HDA. A conversion is named after the dataset it is made from."""
+    name = (
+        f"{match.original_hda.name} (as {match.target_ext})" if isinstance(match, HdaImplicitMatch) else match.hda.name
+    )
+    return make_hda_entry(security, match.hda, name, keep=keep)
+
+
 class DataToolParameter(BaseDataToolParameter):
     # TODO, Nate: Make sure the following unit tests appropriately test the dataset security
     # components.  Add as many additional tests as necessary.
@@ -3178,10 +3190,7 @@ class DataToolParameter(BaseDataToolParameter):
             if len(matches) > 1:
                 # Multiple matches for the same hid → prefer the original HDA and skip implicit conversions.
                 match = next((m for m in matches if len(m.hda.implicitly_converted_parent_datasets) == 0), match)
-            m_name = (
-                f"{match.original_hda.name} (as {match.target_ext})" if match.implicit_conversion else match.hda.name
-            )
-            builder.options["hda"].append(make_hda_entry(builder.security, match.hda, m_name))
+            builder.options["hda"].append(_make_hda_match_entry(builder.security, match))
 
         return selected_values
 
@@ -3203,12 +3212,7 @@ class DataToolParameter(BaseDataToolParameter):
             ):
                 match = dataset_matcher.hda_match(value)
                 if match:
-                    name = (
-                        f"{match.original_hda.name} (as {match.target_ext})"
-                        if match.implicit_conversion
-                        else match.hda.name
-                    )
-                    builder.pinned["hda"].append(make_hda_entry(builder.security, match.hda, name, keep=True))
+                    builder.pinned["hda"].append(_make_hda_match_entry(builder.security, match, keep=True))
                     continue
             unresolved.append(value)
         return unresolved
