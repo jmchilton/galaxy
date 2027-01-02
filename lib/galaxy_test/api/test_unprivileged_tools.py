@@ -236,6 +236,35 @@ class TestUnprivilegedToolsApi(ApiTestCase, TestsTools):
             output_content = self.dataset_populator.get_history_dataset_content(history_id)
         assert output_content == "forward r1.fq reverse r2.fq\n"
 
+    def test_run_uploaded_pair_writes_original_file_names(self):
+        tool = {
+            **TOOL_WITH_SHELL_COMMAND,
+            "shell_command": "echo '$(inputs.input.forward.basename) $(inputs.input.reverse.basename)' > output.fastq",
+            "inputs": [{"type": "data_collection", "name": "input", "collection_type": "paired"}],
+        }
+        # The datasets are named after their place in the pair, as the upload form does
+        elements = [
+            {"src": "pasted", "paste_content": "a", "name": "forward", "created_from_basename": "r1.fq"},
+            {"src": "pasted", "paste_content": "b", "name": "reverse", "created_from_basename": "r2.fq"},
+        ]
+        with (
+            self.dataset_populator.test_history() as history_id,
+            self.dataset_populator.user_tool_execute_permissions(),
+        ):
+            dynamic_tool = self.dataset_populator.create_unprivileged_tool(UserToolSource(**tool))
+            hdca = self.dataset_collection_populator.upload_collection(
+                history_id, "paired", elements=elements, wait=True
+            ).json()["outputs"][0]
+            self._run(
+                history_id=history_id,
+                tool_uuid=dynamic_tool["uuid"],
+                inputs={"input": {"src": "hdca", "id": hdca["id"]}},
+                assert_ok=True,
+            )
+            self.dataset_populator.wait_for_history(history_id, assert_ok=True)
+            output_content = self.dataset_populator.get_history_dataset_content(history_id)
+        assert output_content == "r1.fq r2.fq\n"
+
     def test_run_mapped_over_deferred_list_with_deferred_input_writes_element_identifiers(self):
         tool = {
             **TOOL_WITH_SHELL_COMMAND,
