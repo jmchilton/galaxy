@@ -173,6 +173,39 @@ def test_parse_reports_ignored_columns_except_blank_ones():
     ]
 
 
+@pytest.mark.parametrize(
+    "title, advice",
+    [
+        ("Download URL", 'keep only the one of "URI" and "Download URL" that links to your data'),
+        ("Paired Identifier", 'remove "Paired Identifier"'),
+    ],
+)
+def test_parse_rejects_pairs_without_list_identifier(title: str, advice: str):
+    tsv = f"Name\tURI\t{title}" + "\na\thttps://example.org/a.fastq\thttps://example.org/b.fastq\n"
+    with pytest.raises(RequestParameterInvalidException) as exception_info:
+        parse(ParseFetchWorkbook(content=_text_base64(tsv)))
+    message = str(exception_info.value)
+    assert 'no "List Identifier" column' in message
+    assert advice in message
+
+
+@pytest.mark.parametrize(
+    "titles, collection_type",
+    [
+        (["List Identifier 1", "List Identifier 2", "List Identifier 3", "URI"], "list:list:list"),
+        (
+            ["List Identifier 1", "List Identifier 2", "Paired Identifier (Optional)", "URI"],
+            "list:list:paired_or_unpaired",
+        ),
+    ],
+)
+def test_parse_rejects_unsupported_collection_type(titles: list[str], collection_type: str):
+    tsv = "\t".join(titles) + "\na\tb\t1\thttps://example.org/a.fastq\n"
+    with pytest.raises(RequestParameterInvalidException) as exception_info:
+        parse(ParseFetchWorkbook(content=_text_base64(tsv)))
+    assert f"collection of type {collection_type} " in str(exception_info.value)
+
+
 def _xlsx_base64(workbook: Workbook) -> str:
     return base64.b64encode(workbook_to_bytes(workbook).getvalue()).decode("utf-8")
 
