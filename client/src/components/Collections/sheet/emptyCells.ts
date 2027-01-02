@@ -8,7 +8,7 @@ type Validator = NonNullable<SampleSheetColumnDefinition["validators"]>[number];
  * Keep in step with `accepts_empty_text` in lib/galaxy/model/dataset_collections/types/sample_sheet_util.py.
  * Both are tested with sample_sheet_empty_cells_spec.yml.
  */
-export function acceptsEmptyText({ type, restrictions, validators }: SampleSheetColumnDefinition): boolean {
+function acceptsEmptyText({ type, restrictions, validators }: SampleSheetColumnDefinition): boolean {
     return (
         type === "string" &&
         (!restrictions || restrictions.includes("")) &&

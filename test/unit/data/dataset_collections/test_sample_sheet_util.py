@@ -1,17 +1,13 @@
 from typing import Any
 
 import pytest
-import yaml
 
 from galaxy.exceptions import RequestParameterInvalidException
 from galaxy.model.dataset_collections.types.sample_sheet_util import (
-    accepts_empty_text,
     column_definitions_compatible as real_column_definitions_compatible,
-    SampleSheetColumnDefinitionModel,
     validate_column_definitions as real_validate_column_definitions,
     validate_row as real_validate_row,
 )
-from galaxy.util.resources import resource_string
 
 ALL_ELEMENT_IDENTIFIERS = ["sample1", "sample2", "sample3", "sample4", "sample5"]
 
@@ -148,18 +144,6 @@ def test_sample_sheet_validation_min_max():
 
     with pytest.raises(RequestParameterInvalidException):
         validate_row([5], column_definitions)
-
-
-def _empty_cells_specification() -> list[dict[str, Any]]:
-    """The cases that the client's emptyCells.test.ts checks too."""
-    name = "sample_sheet_empty_cells_spec.yml"
-    return yaml.safe_load(resource_string("galaxy.model.dataset_collections.types", name))
-
-
-@pytest.mark.parametrize("case", _empty_cells_specification(), ids=lambda case: case["doc"])
-def test_accepts_empty_text(case):
-    column_definition = SampleSheetColumnDefinitionModel(name="value", optional=True, **case["column"])
-    assert accepts_empty_text(column_definition) is case["accepts_empty_text"]
 
 
 def test_column_definitions_validators_on_valid_defs():

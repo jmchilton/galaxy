@@ -65,9 +65,11 @@ class TestSampleSheetEmptyCells(SeleniumTestCase, RunsWorkflows):
         )
         self._assert_row_shows(0, ["1", None, "wt", "monday", "mut_1", "first"])
         self._assert_row_shows(1, ["", None, "", "", "", ""])
+        self._clear_cell(0, "Batch")
+        self._assert_row_shows(0, ["1", None, "wt", "", "mut_1", "first"])
         self.screenshot("sample_sheet_empty_cells_pasted_table")
         self._import_and_check_samples(
-            {"wt_1": [1, True, "wt", "monday", "mut_1", "first"], "mut_1": [None, None, None, None, None, ""]}
+            {"wt_1": [1, True, "wt", None, "mut_1", "first"], "mut_1": [None, None, None, None, None, ""]}
         )
 
     @selenium_test
@@ -92,6 +94,13 @@ class TestSampleSheetEmptyCells(SeleniumTestCase, RunsWorkflows):
         text = "\n".join("\t".join(row) for row in rows)
         self.set_element_value(sample_sheet.paste_table_textarea.wait_for_visible(), text)
         sample_sheet.wizard_next_button.wait_for_and_click()
+
+    def _clear_cell(self, row_index: int, column_name: str) -> None:
+        sample_sheet = self.components.workflow_run.input.sample_sheet
+        sample_sheet.grid_cell(row_index=row_index, column_name=column_name).wait_for_and_double_click()
+        cell_input = sample_sheet.grid_cell_input(row_index=row_index, column_name=column_name)
+        cell_input.wait_for_and_clear_and_send_keys("")
+        cell_input.wait_for_and_send_enter()
 
     @retry_assertion_during_transitions
     def _assert_row_shows(self, row_index: int, texts: list[str | None]) -> None:

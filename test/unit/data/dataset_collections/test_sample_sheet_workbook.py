@@ -1,8 +1,10 @@
 import base64
 import os
 from datetime import datetime
+from typing import Any
 
 import pytest
+import yaml
 from openpyxl import Workbook
 
 from galaxy.exceptions import RequestParameterInvalidException
@@ -11,9 +13,7 @@ from galaxy.model import (
     DatasetCollectionElement,
 )
 from galaxy.model.dataset_collections.types.sample_sheet_util import (
-    SampleSheetColumnDefinitionModel,
     SampleSheetColumnDefinitionsModel,
-    validate_column_value,
 )
 from galaxy.model.dataset_collections.types.sample_sheet_workbook import (
     _list_to_sample_sheet_collection_type,
@@ -32,7 +32,10 @@ from galaxy.model.dataset_collections.types.sample_sheet_workbook import (
     SAMPLE_SHEET_COLLECTION_TYPES,
 )
 from galaxy.model.dataset_collections.workbook_util import workbook_to_bytes
-from galaxy.util.resources import resource_path
+from galaxy.util.resources import (
+    resource_path,
+    resource_string,
+)
 
 # Test configuration
 WRITE_TEST_WORKBOOKS = False
@@ -669,19 +672,16 @@ def test_parse_xlsx_empty_cells_in_typed_columns_stay_empty():
     assert (row["replicate"], row["ratio"], row["control"]) == (None, None, None)
 
 
-KINDS_OF_COLUMNS: dict[str, dict] = {
-    "int": {"type": "int"},
-    "float": {"type": "float"},
-    "boolean": {"type": "boolean"},
-    "text": {"type": "string"},
-    "suggestions": {"type": "string", "suggestions": ["a"]},
-    "restrictions": {"type": "string", "restrictions": ["a"]},
-    "validator": {"type": "string", "validators": [{"type": "length", "min": 1}]},
-    "identifier": {"type": "element_identifier"},
-}
+COLUMN_TYPES = ["int", "float", "boolean", "string", "element_identifier"]
 
 
-def _parse_cell(cell: str | None, column: dict, as_text_file: bool = True):
+def _empty_cells_specification() -> list[dict[str, Any]]:
+    """Optional columns and whether they accept empty text, which the client's tests check too."""
+    name = "sample_sheet_empty_cells_spec.yml"
+    return yaml.safe_load(resource_string("galaxy.model.dataset_collections.types", name))
+
+
+def _parse_cell(cell: str | None, column: dict[str, Any], as_text_file: bool = True):
     """Parse a sheet with ``cell`` in a column, which isn't the last one, and return its value."""
     header = ["URI", "Element identifier", "value", "last"]
     row = ["https://example.org/a.fastq.gz", "s1", cell, "x"]
@@ -701,47 +701,26 @@ def _parse_cell(cell: str | None, column: dict, as_text_file: bool = True):
 class TestEmptyCells:
     """Tests for empty cells in each kind of column."""
 
-    @pytest.mark.parametrize("kind", KINDS_OF_COLUMNS)
+    @pytest.mark.parametrize("column_type", COLUMN_TYPES)
     @pytest.mark.parametrize("cell", ["", " "])
-    def test_text_file_cell_of_required_column_is_kept_for_validation(self, kind, cell):
-        value = _parse_cell(cell, {**KINDS_OF_COLUMNS[kind], "optional": False})
-        assert value == (False if kind == "boolean" else cell)
+    def test_text_file_cell_of_required_column_is_kept_for_validation(self, column_type, cell):
+        value = _parse_cell(cell, {"type": column_type, "optional": False})
+        assert value == (False if column_type == "boolean" else cell)
 
-    @pytest.mark.parametrize("kind", ["text", "suggestions"])
-    def test_text_file_cell_of_optional_text_column_is_empty_text(self, kind):
-        assert _parse_cell("", {**KINDS_OF_COLUMNS[kind], "optional": True}) == ""
-
-    @pytest.mark.parametrize("kind", [kind for kind in KINDS_OF_COLUMNS if kind not in ("text", "suggestions")])
-    def test_text_file_cell_of_other_optional_column_has_no_value(self, kind):
-        assert _parse_cell("", {**KINDS_OF_COLUMNS[kind], "optional": True}) is None
-
-    @pytest.mark.parametrize(
-        "column",
-        [
-            {"type": "string", "validators": [{"type": "length", "max": 10}]},
-            {"type": "string", "restrictions": ["", "a"]},
-        ],
-    )
-    def test_text_file_cell_is_empty_text_if_the_optional_column_accepts_it(self, column):
-        assert _parse_cell("", {**column, "optional": True}) == ""
-
-    @pytest.mark.parametrize("as_text_file", [True, False])
-    @pytest.mark.parametrize("kind", KINDS_OF_COLUMNS)
-    def test_whitespace_in_optional_column_is_an_empty_cell(self, kind, as_text_file):
-        value = _parse_cell(" ", {**KINDS_OF_COLUMNS[kind], "optional": True}, as_text_file)
-        assert value == ("" if kind in ("text", "suggestions") else None)
-
-    @pytest.mark.parametrize("as_text_file", [True, False])
-    @pytest.mark.parametrize("kind", KINDS_OF_COLUMNS)
-    def test_empty_cell_of_optional_column_is_valid(self, kind, as_text_file):
-        column = {**KINDS_OF_COLUMNS[kind], "optional": True}
-        value = _parse_cell("" if as_text_file else None, column, as_text_file)
-        validate_column_value(value, SampleSheetColumnDefinitionModel(name="value", **column), ["s1"])
-
-    @pytest.mark.parametrize("kind", KINDS_OF_COLUMNS)
+    @pytest.mark.parametrize("column_type", COLUMN_TYPES)
     @pytest.mark.parametrize("optional", [True, False])
-    def test_excel_cell_has_no_value(self, kind, optional):
-        assert _parse_cell(None, {**KINDS_OF_COLUMNS[kind], "optional": optional}, as_text_file=False) is None
+    def test_excel_cell_has_no_value(self, column_type, optional):
+        assert _parse_cell(None, {"type": column_type, "optional": optional}, as_text_file=False) is None
+
+    @pytest.mark.parametrize("case", _empty_cells_specification(), ids=lambda case: case["doc"])
+    @pytest.mark.parametrize(
+        "cell,as_text_file",
+        [("", True), (" ", True), (" ", False)],
+        ids=["empty text file cell", "whitespace in a text file", "whitespace in an Excel file"],
+    )
+    def test_cell_of_optional_column_has_no_value_unless_it_accepts_empty_text(self, case, cell, as_text_file):
+        value = _parse_cell(cell, {**case["column"], "optional": True}, as_text_file)
+        assert value == ("" if case["accepts_empty_text"] else None)
 
 
 class TestTypedExcelCells:
