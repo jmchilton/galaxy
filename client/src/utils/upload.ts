@@ -341,6 +341,11 @@ function normalizeFileName(filename: string): string | null {
     return cleanUrlFilename(filename);
 }
 
+/** The name that the upload gives to a file, where a default name takes the place of a missing one. */
+function cleanFileName(filename: string): string {
+    return normalizeFileName(filename) || DEFAULT_FILE_NAME;
+}
+
 // ============================================================================
 // Factory Functions
 // ============================================================================
@@ -740,7 +745,7 @@ export interface CollectionUploadOptions {
  * This matches the original item order, so no reordering is needed.
  */
 function buildPairedElements(items: ApiUploadItem[], dataElements: ApiDataElement[]): NestedElement[] {
-    return getPairNames(items).map((name, index) => ({
+    return getPairNames(items.map(({ name }) => ({ name: cleanFileName(name) }))).map((name, index) => ({
         name,
         elements: [
             { ...dataElements[2 * index]!, name: "forward" },
@@ -1277,16 +1282,18 @@ export function buildPreparedUpload(items: NewUploadItem[], collectionConfig?: U
 /** The part of an upload item that decides its name in a list. */
 export type NamedUpload = Pick<NewUploadItem, "name" | "uploadMode">;
 
+/** The name of an item as the upload cleans it up. Library datasets are copied, so their names stay as they are. */
+export function getUploadName(item: NamedUpload): string {
+    return isFetchApiCompatible(item) ? cleanFileName(item.name) : item.name;
+}
+
 /**
  * Decides the names that items get in a list. Each name is different, and they have to be sent as they are.
- * Library datasets are copied, so their names aren't cleaned up.
  *
  * @param items - The items in the order of the list
  */
 export function getListNames(items: NamedUpload[]): { name: string; isNumbered: boolean }[] {
-    const names = items.map((item) =>
-        isFetchApiCompatible(item) ? normalizeFileName(item.name) || DEFAULT_FILE_NAME : item.name,
-    );
+    const names = items.map(getUploadName);
     return numberRepeatedNames(names, addNumberToFileName).map((name, index) => ({
         name,
         isNumbered: name !== names[index],

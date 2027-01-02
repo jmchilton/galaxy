@@ -749,6 +749,16 @@ describe("buildCollectionUploadPayload", () => {
         expect(pair2.name).toBe("s2");
     });
 
+    test("names a pair after its files as the upload cleans them up", () => {
+        const names = ["s%201_R1.fq", "Galaxy5-[s 1_R2.fq].fastqsanger"];
+        const items = names.map((name) => createFileUploadItem(createMockFile(name), "historyId"));
+
+        const result = buildCollectionUploadPayload(items, { collectionName: "Pairs", collectionType: "list:paired" });
+
+        const [pair] = (result.targets[0] as HdcaUploadTarget).elements as NestedElement[];
+        expect(pair!.name).toBe("s 1");
+    });
+
     test("numbers pairs that get the same name", () => {
         const items = ["s1/reads_R1.fq", "s1/reads_R2.fq", "s2/reads_R1.fq", "s2/reads_R2.fq"].map((path) =>
             createUrlUploadItem(`http://example.com/${path}`, "historyId"),

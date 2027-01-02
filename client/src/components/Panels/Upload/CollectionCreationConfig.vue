@@ -10,7 +10,7 @@ import type {
     CollectionTypeOption,
     SupportedCollectionType,
 } from "@/composables/upload/collectionTypes";
-import { getListNames, type NamedUpload } from "@/utils/upload";
+import { getListNames, getUploadName, type NamedUpload } from "@/utils/upload";
 
 interface CollectionCreationConfigProps {
     /** The items that will be uploaded, for validation and the previews */
@@ -66,7 +66,8 @@ const filePairs = computed(() => {
     }
     // getPairNames would log a warning for a file without a partner on every edit
     const filesWithPartner = props.files.slice(0, props.files.length - (props.files.length % 2));
-    return getPairNames(filesWithPartner).map((name, index) => ({
+    const pairNames = getPairNames(filesWithPartner.map((file) => ({ name: getUploadName(file) })));
+    return pairNames.map((name, index) => ({
         index,
         name,
         forward: filesWithPartner[2 * index]!,

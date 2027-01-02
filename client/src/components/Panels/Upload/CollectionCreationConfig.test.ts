@@ -46,6 +46,11 @@ describe("CollectionCreationConfig", () => {
         ]);
     });
 
+    it("names a pair without the numbers of an earlier Galaxy download", async () => {
+        const wrapper = await mountActive(["Galaxy5-[a_2].fastq", "Galaxy6-[a_1].fastq"], "list:paired");
+        expect(wrapper.find(".pair-files strong").text()).toBe("a");
+    });
+
     it("shows the numbers that files with the same name get, but only in a list", async () => {
         const wrapper = await mountActive(["quant.sf", "quant.sf", "other.sf"]);
         expect(textsOf(wrapper, numberedFile)).toEqual(["quant.sf quant_1.sf"]);
