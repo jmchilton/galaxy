@@ -3,12 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SampleSheetColumnDefinitions } from "@/api";
 import type { SampleSheetCollectionType } from "@/api/datasetCollections";
 
-import {
-    isCommaSeparatedTable,
-    sampleSheetPasteHeader,
-    sampleSheetTableKind,
-    tableToBase64Tsv,
-} from "./sampleSheetTable";
+import { readSampleSheetTable, sampleSheetPasteHeader } from "./sampleSheetTable";
 
 const COLUMNS: SampleSheetColumnDefinitions = [
     { name: "Condition", type: "string", optional: false },
@@ -36,7 +31,20 @@ describe("sampleSheetPasteHeader", () => {
     });
 });
 
-describe("sampleSheetTableKind", () => {
+function asTsv(rows: string[][]) {
+    return rows.map((row) => row.join("\t")).join("\n");
+}
+
+/** The text that the workbook parser gets for a table. */
+function encodedText(text: string): string {
+    const table = readSampleSheetTable(text, "sample_sheet", COLUMNS.length);
+    if (table?.kind !== "sheet") {
+        throw new Error(`The table is read as ${table?.kind}, not sent to the parser`);
+    }
+    return new TextDecoder().decode(Uint8Array.from(atob(table.encode()), (c) => c.charCodeAt(0)));
+}
+
+describe("readSampleSheetTable", () => {
     const S3 = "s3://bucket/s1_R1.fastq.gz";
 
     it.each([
@@ -61,48 +69,54 @@ describe("sampleSheetTableKind", () => {
         ["sample_sheet:paired", [[URI, URI, "", "treated"]], "sheet"],
         ["sample_sheet:paired_or_unpaired", [[URI, "", "s1"]], "rows"],
         ["sample_sheet:paired_or_unpaired", [[URI, "", "s1", "treated"]], "sheet"],
-    ] as [SampleSheetCollectionType, string[][], string][])("%s %j: %s", (collectionType, table, expected) => {
-        expect(sampleSheetTableKind(table, collectionType)).toBe(expected);
+    ] as [SampleSheetCollectionType, string[][], string][])("%s %j: %s", (collectionType, rows, expected) => {
+        expect(readSampleSheetTable(asTsv(rows), collectionType, COLUMNS.length)?.kind).toBe(expected);
     });
-});
 
-describe("isCommaSeparatedTable", () => {
+    it("finds no table in blank text", () => {
+        expect(readSampleSheetTable(" \n\t\n", "sample_sheet", 0)).toBeUndefined();
+    });
+
     it.each([
-        ["a header row", `URI,Name,Condition,Replicate\n${URI}`, COLUMNS, true],
-        ["semicolons", `URI;Name;Condition;Replicate\n${URI}`, COLUMNS, true],
-        ["no header row", `${URI},s1,wild type,1\n\n${URI},s2,mut,2`, COLUMNS, true],
-        ["links with commas", `${URI},1,2,3\n${URI}`, COLUMNS, false],
-        ["links with commas in a sheet without own columns", `${URI},1`, [], false],
-        ["tabs", `URI\tName\tCondition, time\tReplicate`, COLUMNS, false],
-        ["spaces", `URI Name Condition Replicate`, COLUMNS, false],
-    ] as [string, string, SampleSheetColumnDefinitions, boolean][])("%s", (_, text, columns, expected) => {
-        expect(isCommaSeparatedTable(text, "sample_sheet", columns)).toBe(expected);
+        ["a header row", `URI,Name,Condition,Replicate\n${URI}`],
+        ["semicolons", `URI;Name;Condition;Replicate\n${URI}`],
+        ["no header row", `${URI},s1,wild type,1\n\n${URI},s2,mut,2`],
+    ])("sends a comma-separated table as it is: %s", (_, text) => {
+        expect(encodedText(text)).toBe(text);
     });
-});
 
-describe("tableToBase64Tsv", () => {
-    it("encodes rows as UTF-8 TSV", () => {
-        const encoded = tableToBase64Tsv([
-            ["URI", "Element identifier"],
-            [URI, "échantillon"],
-        ]);
-        const decoded = new TextDecoder().decode(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
-        expect(decoded).toBe(`URI\tElement identifier\n${URI}\téchantillon`);
+    it.each([
+        ["in a sheet with own columns", `${URI},1,2,3\n${URI}`, 2],
+        ["in a sheet without own columns", `${URI},1`, 0],
+    ])("keeps commas in links %s", (_, text, ownColumnCount) => {
+        const rows = text.split("\n").map((line) => [line]);
+        expect(readSampleSheetTable(text, "sample_sheet", ownColumnCount)).toEqual({ kind: "rows", rows });
+    });
+
+    it.each([
+        ["tabs", `URI\tName\tCondition, time\tReplicate`],
+        ["spaces", `URI Name Condition Replicate`],
+    ])("splits a table with %s", (_, header) => {
+        expect(encodedText(`${header}\n${URI}`).split("\n")[1]).toBe(`${URI}\t\t\t`);
+    });
+
+    it("sends rows as UTF-8 TSV", () => {
+        const tsv = `URI\tElement identifier\n${URI}\téchantillon`;
+        expect(encodedText(tsv)).toBe(tsv);
     });
 
     it("fills up short rows but keeps blank lines", () => {
-        const table = [["URI"], [], [URI, "s1", "treated"]];
-        expect(atob(tableToBase64Tsv(table))).toBe(`URI\t\t\n\n${URI}\ts1\ttreated`);
+        expect(encodedText(`URI\n\n${URI} s1 treated`)).toBe(`URI\t\t\n\n${URI}\ts1\ttreated`);
     });
 
     it("quotes only cells with an opening quote that isn't closed", () => {
-        const table = [[URI, "s1", '"wt"', '"5 mg', 'say "hi"']];
-        expect(atob(tableToBase64Tsv(table))).toBe([URI, "s1", '"wt"', '"""5 mg"', 'say "hi"'].join("\t"));
+        const text = asTsv([[URI, "s1", '"wt"', '"5 mg', 'say "hi"']]);
+        expect(encodedText(text)).toBe([URI, "s1", '"wt"', '"""5 mg"', 'say "hi"'].join("\t"));
     });
 
     it("refuses a table that is too large once its short rows are filled up", () => {
-        const samples = Array.from({ length: 11_000 }, () => [URI]);
-        expect(() => tableToBase64Tsv(samples)).not.toThrow();
-        expect(() => tableToBase64Tsv([...samples, Array(1_000).fill("x")])).toThrow("exceeds the 10MB limit");
+        const samples = [["URI", "Name"], ...Array.from({ length: 11_000 }, () => [URI])];
+        expect(() => encodedText(asTsv(samples))).not.toThrow();
+        expect(() => encodedText(asTsv([...samples, Array(1_000).fill("x")]))).toThrow("exceeds the 10MB limit");
     });
 });

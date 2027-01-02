@@ -58,17 +58,8 @@ const { currentHistoryId } = storeToRefs(historyStore);
 
 const sourceIsBusy = ref<boolean>(false);
 const workbookCompleted = ref<boolean>(false);
-const {
-    pasteData,
-    pasteText,
-    tabularDatasetContents,
-    tabularDatasetText,
-    uris,
-    setRemoteFilesFolder,
-    onFtp,
-    setDatasetContents,
-    setPasteTable,
-} = useFileSetSources(sourceIsBusy);
+const { pasteText, tabularDatasetText, uris, setRemoteFilesFolder, onFtp, setDatasetContents, setPasteTable } =
+    useFileSetSources(sourceIsBusy);
 
 interface Props {
     collectionType: SampleSheetCollectionType;
@@ -217,16 +208,13 @@ const wizard = useWizard({
     "paste-data": {
         label: "Paste data",
         instructions: "Paste data containing URIs and optional extra metadata.",
-        isValid: () => sourceFrom.value === "pasted_table" && pasteData.value.length > 0 && sheetTableIsRead.value,
+        isValid: () => sourceFrom.value === "pasted_table" && sheetTableIsRead.value,
         isSkippable: () => sourceFrom.value !== "pasted_table",
     },
     "select-dataset": {
         label: "Select dataset",
         instructions: "Select tabular dataset to load URIs and metadata from.",
-        isValid: () =>
-            sourceFrom.value === "dataset_as_table" &&
-            tabularDatasetContents.value.length > 0 &&
-            sheetTableIsRead.value,
+        isValid: () => sourceFrom.value === "dataset_as_table" && sheetTableIsRead.value,
         isSkippable: () => sourceFrom.value !== "dataset_as_table",
     },
     "select-collection": {
@@ -269,8 +257,8 @@ const initialElements = computed<InitialElements>(() => {
     if (parsedWorkbook.value) {
         // just short cut all the rest - we have an upload with actual sample sheet data...
         return parsedWorkbook.value;
-    } else if (isSheetTable.value && sheetTableWorkbook.value) {
-        return sheetTableWorkbook.value;
+    } else if (sheetTableElements.value) {
+        return sheetTableElements.value;
     } else {
         if (pairs.value) {
             // if we have pairs, we return them as initial elements.
@@ -292,10 +280,6 @@ const initialElements = computed<InitialElements>(() => {
                 rows.push([uri.uri]);
             }
             return withAutoListIdentifiers(rows);
-        } else if (sourceFrom.value == "pasted_table") {
-            return withAutoListIdentifiers(pasteData.value) as InitialElements;
-        } else if (sourceFrom.value == "dataset_as_table") {
-            return withAutoListIdentifiers(tabularDatasetContents.value) as InitialElements;
         } else if (sourceFrom.value == "collection") {
             if (!targetCollection.value) {
                 console.log("LOGIC ERROR: calling initial element for collection without collection contents fetched");
@@ -309,24 +293,23 @@ const initialElements = computed<InitialElements>(() => {
 
 const pasteHeader = computed(() => sampleSheetPasteHeader(props.collectionType, columnDefinitions.value));
 const {
-    tableKind,
-    isSheetTable,
-    workbook: sheetTableWorkbook,
+    elements: sheetTableElements,
+    linksToPair,
+    isRead: sheetTableIsRead,
     error: sheetTableError,
     isParsing: parsingSheetTable,
 } = useSampleSheetTable(
     () => {
         if (sourceFrom.value === "pasted_table") {
-            return { rows: pasteData.value, text: pasteText.value };
+            return pasteText.value;
         } else if (sourceFrom.value === "dataset_as_table") {
-            return { rows: tabularDatasetContents.value, text: tabularDatasetText.value };
+            return tabularDatasetText.value;
         } else {
             return undefined;
         }
     },
     () => ({ collectionType: props.collectionType, columnDefinitions: columnDefinitions.value }),
 );
-const sheetTableIsRead = computed(() => !isSheetTable.value || Boolean(sheetTableWorkbook.value));
 
 function guessUriFilename(uri: string): string {
     const parts = uri.split("/");
@@ -343,9 +326,7 @@ function adaptUriToAutoPair(uri: string): { name: string; uri: string } {
     return { name: guessUriFilename(uri), uri };
 }
 
-const toAutoPair = computed(() =>
-    tableKind.value === "files" ? pasteData.value.flat().map(adaptUriToAutoPair) : undefined,
-);
+const toAutoPair = computed(() => linksToPair.value?.map(adaptUriToAutoPair));
 
 // Whether the built-in filters paired every URI, which makes the auto-pairing step skippable.
 const allPaired = ref<boolean>(false);

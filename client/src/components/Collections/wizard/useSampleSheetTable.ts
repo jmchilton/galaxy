@@ -1,54 +1,39 @@
 import { useDebounceFn } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 
-import type { SampleSheetColumnDefinitions } from "@/api";
+import type { SampleSheetColumnDefinition } from "@/api";
 import type { SampleSheetCollectionType } from "@/api/datasetCollections";
-import { parseWorkbook } from "@/components/Collections/sheet/workbooks";
-import { rawToTable } from "@/components/Collections/tables";
+import { parseWorkbook, withAutoListIdentifiers } from "@/components/Collections/sheet/workbooks";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { isCommaSeparatedTable, sampleSheetTableKind, tableToBase64Tsv, textToBase64 } from "./sampleSheetTable";
-import type { ParsedSampleSheetWorkbook } from "./types";
-
-interface SourceTable {
-    rows: string[][];
-    text: string;
-}
+import { readSampleSheetTable } from "./sampleSheetTable";
+import type { InitialElements, ParsedSampleSheetWorkbook } from "./types";
 
 interface SampleSheet {
     collectionType: SampleSheetCollectionType;
-    columnDefinitions: SampleSheetColumnDefinitions;
+    columnDefinitions: SampleSheetColumnDefinition[];
 }
 
-/** Reads a pasted table or a dataset with the parser of uploaded workbooks, if it holds more than links and names. */
-export function useSampleSheetTable(source: () => SourceTable | undefined, sheet: () => SampleSheet) {
-    const table = computed(source);
-    const isCommaSeparated = computed(() => {
-        const { collectionType, columnDefinitions } = sheet();
-        return isCommaSeparatedTable(table.value?.text ?? "", collectionType, columnDefinitions);
-    });
-    const tableKind = computed(() => {
-        if (isCommaSeparated.value) {
-            return "sheet";
-        }
-        return table.value && sampleSheetTableKind(table.value.rows, sheet().collectionType);
-    });
-    const isSheetTable = computed(() => tableKind.value === "sheet");
+/**
+ * Fills a sheet from the text of a pasted table or a dataset. The parser of uploaded workbooks reads it
+ * if it holds more than links and names.
+ */
+export function useSampleSheetTable(source: () => string | undefined, sheet: () => SampleSheet) {
+    // The definitions are often replaced by equal ones, which must not read the table again and reset the sheet.
+    const collectionType = computed(() => sheet().collectionType);
+    const ownColumnCount = computed(() => sheet().columnDefinitions.length);
+    const table = computed(() => readSampleSheetTable(source() ?? "", collectionType.value, ownColumnCount.value));
+
     const workbook = ref<ParsedSampleSheetWorkbook>();
     const error = ref<string>();
     const isParsing = ref(false);
     let currentRequest = 0;
 
-    const parse = useDebounceFn(async (request: number, text: string) => {
-        const { collectionType, columnDefinitions } = sheet();
+    const parse = useDebounceFn(async (request: number, encode: () => string) => {
         let result: Awaited<ReturnType<typeof parseWorkbook>> | undefined;
         let failure: unknown;
         try {
-            // Blank lines are kept so the row numbers in an error match the text.
-            const content = isCommaSeparated.value
-                ? textToBase64(text)
-                : tableToBase64Tsv(rawToTable(text, { keepBlankLines: true }));
-            result = await parseWorkbook(collectionType, columnDefinitions, "URI", content);
+            result = await parseWorkbook(collectionType.value, sheet().columnDefinitions, "URI", encode());
         } catch (e) {
             failure = e;
         }
@@ -65,15 +50,22 @@ export function useSampleSheetTable(source: () => SourceTable | undefined, sheet
         }
     }, 300);
 
-    watch(table, () => {
+    watch(table, (newTable) => {
         currentRequest++;
         workbook.value = undefined;
         error.value = undefined;
-        isParsing.value = isSheetTable.value;
-        if (table.value && isSheetTable.value) {
-            parse(currentRequest, table.value.text);
+        isParsing.value = newTable?.kind === "sheet";
+        if (newTable?.kind === "sheet") {
+            parse(currentRequest, newTable.encode);
         }
     });
 
-    return { tableKind, isSheetTable, workbook, error, isParsing };
+    /** What fills the sheet, undefined as long as the table isn't read or its links aren't paired. */
+    const elements = computed<InitialElements | undefined>(() =>
+        table.value?.kind === "rows" ? withAutoListIdentifiers(table.value.rows) : workbook.value,
+    );
+    const linksToPair = computed(() => (table.value?.kind === "files" ? table.value.links : undefined));
+    const isRead = computed(() => Boolean(elements.value ?? linksToPair.value));
+
+    return { elements, linksToPair, isRead, error, isParsing };
 }

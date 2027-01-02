@@ -53,7 +53,8 @@ function reverseUri(sample: string) {
 const PasteDataStub = {
     emits: ["onChange"],
     setup(_props: unknown, { emit }: SetupContext) {
-        onMounted(() => emit("onChange", [["https://example.org/sample1.fastq"]]));
+        const uri = "https://example.org/sample1.fastq";
+        onMounted(() => emit("onChange", [[uri]], uri));
         return () => h("div");
     },
 };
@@ -402,6 +403,22 @@ describe("SampleSheetWizard table read by the workbook parser", () => {
             Condition: "treated",
             Replicate: 1,
         });
+    });
+
+    it.each([
+        ["a parsed table", PASTED_TSV],
+        ["links with identifiers", asTsv(SAMPLES.map((sample) => [forwardUri(sample), reverseUri(sample), sample]))],
+        ["links that are paired", SAMPLES.map((sample) => `${BASE}/${sample}_1.fq\n${BASE}/${sample}_2.fq`).join("\n")],
+    ])("keeps the sheet filled from %s when it gets equal column definitions again", async (_, content) => {
+        const wrapper = mountWizard("sample_sheet:paired", { columnDefinitions: COLUMNS });
+        await pasteForParser(wrapper, content);
+        await clickNext(wrapper);
+        const initialElements = gridInitialElements(wrapper);
+
+        await wrapper.setProps({ extendedCollectionType: { columnDefinitions: structuredClone(COLUMNS) } });
+        await parseDebounce();
+
+        expect(gridInitialElements(wrapper)).toBe(initialElements);
     });
 
     it("sends blank lines along, so reported row numbers match the pasted text", async () => {
