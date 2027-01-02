@@ -113,7 +113,7 @@ dbkey:
   example_column_names: ["DBKey", "DB Key", "Genome", "Genome Build"]
 hash_sha1:
   label: "Hash (SHA1)"
-  column_title_terms: ["sha1", "sha1 hash", "sha1 sum"]
+  column_title_terms: ["sha1", "sha1 hash", "sha1 sum", "hash sha1", "hash sha1 sum"]
   help: |
     This is the SHA1 hash of the URI, this is used to verify that the file 
     has not been corrupted during transfer.
@@ -124,7 +124,7 @@ hash_sha1:
   example_column_names: ["SHA1", "sha-1 hash", "SHA1-Sum"]
 hash_md5:
   label: "Hash (MD5)"
-  column_title_terms: ["md5", "md5 hash", "md5 sum"]
+  column_title_terms: ["md5", "md5 hash", "md5 sum", "hash md5", "hash md5 sum"]
   help: |
     This is the MD5 hash of the URI, this is used to verify that the file 
     has not been corrupted during transfer.
@@ -135,7 +135,7 @@ hash_md5:
   example_column_names: ["MD5", "MD5 hash", "MD5-Sum"]
 hash_sha256:
   label: "Hash (SHA256)"
-  column_title_terms: ["sha256", "sha256 hash", "sha256 sum"]
+  column_title_terms: ["sha256", "sha256 hash", "sha256 sum", "hash sha256", "hash sha256 sum"]
   help: |
     This is the SHA256 hash of the URI, this is used to verify that the file 
     has not been corrupted during transfer.
@@ -146,7 +146,7 @@ hash_sha256:
   example_column_names: ["SHA256", "sha-256 hash", "SHA256-Sum"]
 hash_sha512:
   label: "Hash (SHA512)"
-  column_title_terms: ["sha512", "sha512 hash", "sha512 sum"]
+  column_title_terms: ["sha512", "sha512 hash", "sha512 sum", "hash sha512", "hash sha512 sum"]
   help: |
     This is the SHA512 hash of the URI, this is used to verify that the file 
     has not been corrupted during transfer.

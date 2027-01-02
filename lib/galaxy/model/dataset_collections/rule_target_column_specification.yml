@@ -300,6 +300,12 @@
 - doc: "'General Purpose Tag(s)' maps to tags"
   column_header: "General Purpose Tag(s)"
   maps_to: "tags"
+- doc: "'Hash MD5 Sum for read 1' maps to hash_md5"
+  column_header: "Hash MD5 Sum for read 1"
+  maps_to: "hash_md5"
+- doc: "'Hash (SHA-256) R1' maps to hash_sha256"
+  column_header: "Hash (SHA-256) R1"
+  maps_to: "hash_sha256"
 
 # Headers that only begin or end like a name Galaxy knows
 - doc: "the letters of 'uri' in 'Urine' are not a word"
