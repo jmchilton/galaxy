@@ -689,6 +689,14 @@ class TestSeparatorsOfTextFiles:
             ["https://example.org/2", "b", "1,5"],
         ]
 
+    @pytest.mark.parametrize("last_row", ["\tmut_1\tmut", "\tmut_1"], ids=["even rows", "short row"])
+    def test_keeps_commas_of_links_beside_tabs(self, last_row):
+        content = f"https://example.org/?f=a,b,c\twt_1\twt\nhttps://example.org/?f=d,e,f{last_row}\n"
+        assert [row[:2] for row in _parse_text(content)] == [
+            ["https://example.org/?f=a,b,c", "wt_1"],
+            ["https://example.org/?f=d,e,f", "mut_1"],
+        ]
+
     def test_leaves_out_spaces_after_commas_beside_short_rows(self):
         content = "URI, Name, Condition\nhttps://example.org/1, a\nhttps://example.org/2, b, wt\n"
         assert _parse_text(content) == [["https://example.org/1", "a"], ["https://example.org/2", "b", "wt"]]
@@ -698,6 +706,10 @@ class TestSeparatorsOfTextFiles:
         [
             pytest.param("https://example.org/wt,1.fq\nhttps://example.org/mut.fq\n", id="links"),
             pytest.param("URI,Name,Condition\nhttps://example.org/?f=a,b,wt_1,wt\n", id="a link in a table"),
+            pytest.param(
+                "URI, or link, or path\tName\nhttps://example.org/1\ta\nhttps://example.org/2\n",
+                id="more commas than tabs in the header row",
+            ),
         ],
     )
     def test_does_not_split_links_at_commas(self, content):
