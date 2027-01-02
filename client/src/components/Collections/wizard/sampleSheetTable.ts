@@ -28,7 +28,7 @@ export function sampleSheetPasteHeader(
     return [...prefixTitles, ...(columnDefinitions ?? []).map((column) => column.name)];
 }
 
-/** Keep in step with `_is_link` in the same file, which decides whether a table that is sent has a header row. */
+/** Keep in step with `_is_link` in sample_sheet_workbook.py, which decides whether a table that is sent has a header row. */
 function isLink(cell: string | undefined): boolean {
     return Boolean(cell?.includes("://"));
 }
