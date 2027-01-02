@@ -593,13 +593,14 @@ function onPageChange(page: number) {
     }
 }
 
+const uploads = computed(() => remoteFileItems.value.map((item) => mapToRemoteFileUpload(item, props.targetHistoryId)));
+
 function prepareUpload(): PreparedUpload | null {
     if (remoteFileItems.value.length === 0) {
         return null;
     }
 
-    const uploads = remoteFileItems.value.map((item) => mapToRemoteFileUpload(item, props.targetHistoryId));
-    return buildPreparedUpload(uploads, buildCollectionConfig(props.targetHistoryId));
+    return buildPreparedUpload(uploads.value, buildCollectionConfig(props.targetHistoryId));
 }
 
 onMounted(() => {
@@ -889,7 +890,7 @@ defineExpose<UploadMethodComponent>({ prepareUpload, reset });
             <CollectionCreationConfig
                 v-if="props.allowCollections !== false"
                 ref="collectionConfigComponent"
-                :files="remoteFileItems"
+                :files="uploads"
                 @update:state="handleCollectionStateChange" />
 
             <div class="file-list-actions mt-2">

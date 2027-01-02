@@ -234,14 +234,18 @@ function reset() {
     resetCollection();
 }
 
+const uploads = computed(() =>
+    urlItems.value
+        .filter((item) => item.url.trim().length > 0)
+        .map((item) => mapToPasteUrlUpload(item, props.targetHistoryId)),
+);
+
 function prepareUpload(): PreparedUpload | null {
-    const validItems = urlItems.value.filter((item) => item.url.trim().length > 0);
-    if (validItems.length === 0) {
+    if (uploads.value.length === 0) {
         return null;
     }
 
-    const uploads = validItems.map((item) => mapToPasteUrlUpload(item, props.targetHistoryId));
-    return buildPreparedUpload(uploads, buildCollectionConfig(props.targetHistoryId));
+    return buildPreparedUpload(uploads.value, buildCollectionConfig(props.targetHistoryId));
 }
 
 defineExpose<UploadMethodComponent>({ prepareUpload, reset });
@@ -388,7 +392,7 @@ defineExpose<UploadMethodComponent>({ prepareUpload, reset });
             <CollectionCreationConfig
                 v-if="props.allowCollections !== false"
                 ref="collectionConfigComponent"
-                :files="urlItems"
+                :files="uploads"
                 @update:state="handleCollectionStateChange" />
 
             <div class="url-list-actions mt-2">

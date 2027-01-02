@@ -19,7 +19,7 @@ const SELECTORS = {
     collectionToggle: '[data-test-id="collection-toggle"] input',
     collectionName: "#collection-name-input",
     collectionType: "#collection-type-select",
-    pairItems: ".pairing-preview .pair-item",
+    pairItems: ".pair-files",
 };
 
 function makeFiles(names: string[]): File[] {

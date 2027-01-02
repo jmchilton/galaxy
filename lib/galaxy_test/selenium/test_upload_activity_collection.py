@@ -6,11 +6,15 @@ directly via HdcaDataItemsTarget (destination: hdca) in a single
 of uploading individual datasets then creating a collection separately.
 """
 
+import tempfile
+from pathlib import Path
+
 from .framework import (
     selenium_test,
     SeleniumTestCase,
     UsesHistoryItemAssertions,
 )
+from .upload_activity_helpers import UsesUploadActivity
 
 BED_URLS = [
     "https://raw.githubusercontent.com/galaxyproject/galaxy/dev/test-data/1.bed",
@@ -18,7 +22,7 @@ BED_URLS = [
 ]
 
 
-class TestUploadActivityCollection(SeleniumTestCase, UsesHistoryItemAssertions):
+class TestUploadActivityCollection(SeleniumTestCase, UsesUploadActivity, UsesHistoryItemAssertions):
     """Tests for direct collection creation through the upload activity panel."""
 
     ensure_registered = True
@@ -109,6 +113,7 @@ class TestUploadActivityCollection(SeleniumTestCase, UsesHistoryItemAssertions):
 
         # Enable collection creation as list:paired
         self._enable_collection_creation("Test Paired Collection", collection_type="list:paired")
+        self.screenshot("upload_list_paired_names")
 
         # Start the upload
         self._click_start_upload()
@@ -116,3 +121,32 @@ class TestUploadActivityCollection(SeleniumTestCase, UsesHistoryItemAssertions):
         # Collection should appear directly
         self.history_panel_wait_for_hid_ok(1)
         self.assert_item_name(1, "Test Paired Collection")
+
+    @selenium_test
+    def test_upload_activity_list_keeps_files_with_the_same_name(self):
+        """Files with the same name are numbered in the form, and all of them end up in the list."""
+        numbered_list_file = self.components.upload_activity.numbered_list_file
+        uploader = self.upload_context("local-file")
+        with tempfile.TemporaryDirectory() as directory:
+            items = []
+            for content in ["first\n", "second\n", "third\n"]:
+                path = Path(directory) / content.strip() / "quant.sf"
+                path.parent.mkdir()
+                path.write_text(content)
+                items.append(uploader.stage_local_file(str(path)))
+            self._enable_collection_creation("Same Names")
+            numbered_list_file(name="quant_2.sf").wait_for_visible()
+
+            # A name typed by the user is used as it is, and frees the number
+            items[1].set_name("treated.sf")
+            numbered_list_file(name="quant_2.sf").wait_for_absent_or_hidden()
+            numbered_list_file(name="quant_1.sf").wait_for_visible()
+            self.screenshot("upload_list_repeated_names")
+
+            self._click_start_upload()
+            self.history_panel_wait_for_hid_ok(1)
+
+        history_id = self.current_history_id()
+        collection = self.dataset_populator.get_history_collection_details(history_id, hid=1)
+        contents = self.dataset_populator.get_collection_element_contents(history_id, collection["id"])
+        assert contents == {"quant.sf": "first\n", "treated.sf": "second\n", "quant_1.sf": "third\n"}

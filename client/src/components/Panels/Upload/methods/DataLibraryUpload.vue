@@ -514,14 +514,16 @@ function updateSearchQuery(newQuery: string) {
     searchQuery.value = newQuery;
 }
 
+const uploads = computed(() =>
+    libraryDatasetItems.value.map((item) => mapToLibraryDatasetUpload(item, props.targetHistoryId)),
+);
+
 function prepareUpload(): PreparedUpload | null {
     if (libraryDatasetItems.value.length === 0) {
         return null;
     }
 
-    const uploads = libraryDatasetItems.value.map((item) => mapToLibraryDatasetUpload(item, props.targetHistoryId));
-
-    return buildPreparedUpload(uploads, buildCollectionConfig(props.targetHistoryId));
+    return buildPreparedUpload(uploads.value, buildCollectionConfig(props.targetHistoryId));
 }
 
 const libraryFields: TableField[] = [
@@ -940,7 +942,7 @@ defineExpose<UploadMethodComponent>({ prepareUpload, reset });
             <CollectionCreationConfig
                 v-if="props.allowCollections !== false"
                 ref="collectionConfigComponent"
-                :files="libraryDatasetItems"
+                :files="uploads"
                 @update:state="handleCollectionStateChange" />
 
             <div class="file-list-actions mt-2">

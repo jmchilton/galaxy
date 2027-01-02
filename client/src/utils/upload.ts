@@ -47,14 +47,9 @@ import {
     type PastedDataElement,
     type UrlDataElement,
 } from "@/api/tools";
-import {
-    COMMON_FILTERS,
-    DEFAULT_FILTER,
-    guessInitialFilterType,
-    guessNameForPair,
-} from "@/components/Collections/pairing";
 import type { PreparedUpload } from "@/components/Panels/Upload/types";
 import type { UploadRowModel } from "@/components/Upload/model";
+import { addNumberToFileName, getPairNames, numberRepeatedNames } from "@/composables/upload/collectionElements";
 import type { SupportedCollectionType, UploadCollectionConfig } from "@/composables/upload/collectionTypes";
 import type { NewUploadItem } from "@/composables/upload/uploadItemTypes";
 import { uploadApiOptionDefaults } from "@/composables/upload/uploadOptionModel";
@@ -131,6 +126,8 @@ interface UploadItemCommon {
     hashes?: FetchDatasetHash[];
     /** Whether to auto-decompress the upload */
     auto_decompress: boolean;
+    /** Whether to send the name as it is, instead of cleaning it up */
+    keep_name?: boolean;
 }
 
 /** Upload item from a local file */
@@ -570,7 +567,7 @@ function buildDataElement(item: ApiUploadItem): ApiDataElement {
     const base = {
         dbkey: item.dbkey,
         ext: item.ext,
-        name: normalizeFileName(item.name),
+        name: item.keep_name ? item.name : normalizeFileName(item.name),
         space_to_tab: item.space_to_tab,
         to_posix_lines: item.to_posix_lines,
         auto_decompress: item.auto_decompress ?? uploadItemDefaults.auto_decompress ?? true,
@@ -736,8 +733,6 @@ export interface CollectionUploadOptions {
 /**
  * Builds nested paired elements from a flat list of data elements.
  * Groups consecutive pairs with "forward"/"reverse" names inside NestedElement wrappers.
- * Uses the shared pairing abstractions from @/components/Collections/pairing for
- * pair name extraction (synchronized with the backend via auto_pairing_spec.yml).
  *
  * IMPORTANT: The files array order must match depth-first element traversal order.
  * For list:paired, the backend's replace_file_srcs iterates depth-first:
@@ -745,49 +740,19 @@ export interface CollectionUploadOptions {
  * This matches the original item order, so no reordering is needed.
  */
 function buildPairedElements(items: ApiUploadItem[], dataElements: ApiDataElement[]): NestedElement[] {
-    const pairs: NestedElement[] = [];
-    const usedNames = new Set<string>();
-
-    // Use the shared filter detection to determine forward/reverse naming convention
-    const filterType = guessInitialFilterType(items) ?? DEFAULT_FILTER;
-    const [forwardFilter, reverseFilter] = COMMON_FILTERS[filterType];
-
-    for (let i = 0; i < items.length; i += 2) {
-        if (i + 1 >= items.length) {
-            console.warn(`Skipping unpaired file at index ${i}: ${items[i]?.name}`);
-            break;
-        }
-
-        const item1 = items[i]!;
-        const item2 = items[i + 1]!;
-
-        const basePairName =
-            guessNameForPair(item1, item2, forwardFilter, reverseFilter, true) || `pair_${Math.floor(i / 2) + 1}`;
-        let pairName = basePairName;
-        let counter = 1;
-        while (usedNames.has(pairName)) {
-            pairName = `${basePairName}_${counter}`;
-            counter++;
-        }
-        usedNames.add(pairName);
-
-        const nestedElement: NestedElement = {
-            name: pairName,
-            elements: [
-                { ...dataElements[i]!, name: "forward" },
-                { ...dataElements[i + 1]!, name: "reverse" },
-            ],
-            auto_decompress: false,
-            dbkey: "?",
-            ext: "auto",
-            space_to_tab: false,
-            to_posix_lines: false,
-            deferred: false,
-        };
-        pairs.push(nestedElement);
-    }
-
-    return pairs;
+    return getPairNames(items).map((name, index) => ({
+        name,
+        elements: [
+            { ...dataElements[2 * index]!, name: "forward" },
+            { ...dataElements[2 * index + 1]!, name: "reverse" },
+        ],
+        auto_decompress: false,
+        dbkey: "?",
+        ext: "auto",
+        space_to_tab: false,
+        to_posix_lines: false,
+        deferred: false,
+    }));
 }
 
 /**
@@ -1298,7 +1263,7 @@ export async function uploadDatasets(items: ApiUploadItem[], config: UploadDatas
  * Determines if an upload item is compatible with the Fetch API (i.e., can be included in the payload).
  * Items with uploadMode "data-library" are not compatible because they are copied from the data library and require a different handling approach.
  */
-export function isFetchApiCompatible(item: NewUploadItem): boolean {
+export function isFetchApiCompatible(item: Pick<NewUploadItem, "uploadMode">): boolean {
     return item.uploadMode !== "data-library";
 }
 
@@ -1307,6 +1272,30 @@ export function isFetchApiCompatible(item: NewUploadItem): boolean {
  */
 export function buildPreparedUpload(items: NewUploadItem[], collectionConfig?: UploadCollectionConfig): PreparedUpload {
     return buildPreparedUploadWithOptions(items, collectionConfig);
+}
+
+/** The part of an upload item that decides its name in a list. */
+export type NamedUpload = Pick<NewUploadItem, "name" | "uploadMode">;
+
+/**
+ * Decides the names that items get in a list. Each name is different, and they have to be sent as they are.
+ * Library datasets are copied, so their names aren't cleaned up.
+ *
+ * @param items - The items in the order of the list
+ */
+export function getListNames(items: NamedUpload[]): { name: string; isNumbered: boolean }[] {
+    const names = items.map((item) =>
+        isFetchApiCompatible(item) ? normalizeFileName(item.name) || DEFAULT_FILE_NAME : item.name,
+    );
+    return numberRepeatedNames(names, addNumberToFileName).map((name, index) => ({
+        name,
+        isNumbered: name !== names[index],
+    }));
+}
+
+function withListNames(items: NewUploadItem[]): NewUploadItem[] {
+    const listNames = getListNames(items);
+    return items.map((item, index) => ({ ...item, name: listNames[index]!.name }));
 }
 
 interface PreparedUploadBuildOptions {
@@ -1319,10 +1308,14 @@ export function buildPreparedUploadWithOptions(
     collectionConfig?: UploadCollectionConfig,
     options?: PreparedUploadBuildOptions,
 ): PreparedUpload {
+    const isList = collectionConfig?.type === "list";
+    const uploadItems = isList ? withListNames(items) : items;
     return {
-        apiItems: options?.apiItems ?? items.filter(isFetchApiCompatible).map((item) => toApiUploadItem(item)),
+        apiItems:
+            options?.apiItems ??
+            uploadItems.filter(isFetchApiCompatible).map((item) => ({ ...toApiUploadItem(item), keep_name: isList })),
         collectionConfig,
-        uploadItems: items,
+        uploadItems,
         uploadOptions: options?.uploadOptions,
     };
 }
