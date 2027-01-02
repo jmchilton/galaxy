@@ -12,6 +12,7 @@ from collections.abc import (
 )
 from csv import (
     Dialect,
+    Error as CsvError,
     reader,
     Sniffer,
 )
@@ -22,6 +23,7 @@ from datetime import (
     time,
     timedelta,
 )
+from functools import cached_property
 from io import (
     BytesIO,
     StringIO,
@@ -135,8 +137,18 @@ class ReadOnlyWorkbook(Protocol):
     typed: bool
     content_type: KnownContentTypes
 
+    @property
+    def first_row_number(self) -> int:
+        """The number of the first row that isn't blank, which is the header row if the sheet has one."""
+
+    def first_row_cells(self, column_count: int) -> list[Any]:
+        """Return the first cells of the first row that isn't blank, None for those that the row doesn't have."""
+
     def column_titles(self) -> list[str]:
         """Return the column titles from the first (or only) worksheet."""
+
+    def iter_values_from_column(self, column_index: int) -> Iterator[Any]:
+        """Iterate over the values in this column and all columns to the right of it."""
 
     def iter_numbered_rows(self, column_indexes: Collection[int]) -> Iterator[tuple[int, MappedRow]]:
         """Iterate over the rows in the first (or only) worksheet, each with its row number counted from 1.
@@ -159,9 +171,24 @@ class ExcelReadOnlyWorkbook(ReadOnlyWorkbook):
         """Initialize the read-only workbook."""
         self._workbook = workbook
 
+    @cached_property
+    def first_row_number(self) -> int:
+        cells = self._workbook.active._cells.items()
+        return min((row_number for (row_number, _), cell in cells if not _is_empty_value(cell.value)), default=1)
+
+    def first_row_cells(self, column_count: int) -> list[Any]:
+        cells = self._workbook.active._cells
+        row_cells = [cells.get((self.first_row_number, column_index + 1)) for column_index in range(column_count)]
+        return [cell.value if cell else None for cell in row_cells]
+
     def column_titles(self) -> list[str]:
         """Return the column titles from the first worksheet."""
-        return read_column_header_titles(self._workbook.active)
+        return read_column_header_titles(self._workbook.active, self.first_row_number)
+
+    def iter_values_from_column(self, column_index: int) -> Iterator[Any]:
+        for (_, column_number), cell in self._workbook.active._cells.items():
+            if column_number > column_index and cell.value is not None:
+                yield cell.value
 
     def iter_numbered_rows(self, column_indexes: Collection[int]) -> Iterator[tuple[int, MappedRow]]:
         """Iterate over the rows holding a value in ``column_indexes`` of the first worksheet.
@@ -237,6 +264,18 @@ def _sniff_sample(file_like: StringIO) -> str:
     return "".join(lines)
 
 
+def _sniff_dialect(sample: str) -> type[Dialect]:
+    """Find out how the cells of a text file are separated, trying tabs first.
+
+    The sniffer itself prefers commas, and would split a table with tabs at the commas
+    in its cells if every row has the same number of them.
+    """
+    try:
+        return Sniffer().sniff(sample, delimiters="\t")
+    except CsvError:
+        return Sniffer().sniff(sample, delimiters=SNIFF_DELIMITERS)
+
+
 class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
     typed: bool = False
     content_type: KnownContentTypes
@@ -245,13 +284,7 @@ class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
         """Initialize the read-only workbook."""
         self._file_like = file_like
 
-        sample = _sniff_sample(self._file_like)
-        first_line = sample.partition("\n")[0]
-        # The sniffer prefers commas, so a table with tabs and as many commas in every row would be split at these.
-        delimiters = "\t" if "\t" in first_line else SNIFF_DELIMITERS
-        dialect = Sniffer().sniff(sample, delimiters=delimiters)
-        self._file_like.seek(0)
-        self._dialect = dialect
+        self._dialect = _sniff_dialect(_sniff_sample(self._file_like))
         if self._dialect.delimiter == "\t":
             self.content_type = "text/tab-separated-values"
         elif self._dialect.delimiter == ",":
@@ -264,8 +297,27 @@ class CsvReaderReadOnlyWorkbook(ReadOnlyWorkbook):
         """Return the CSV dialect used by this workbook."""
         return CsvDialect.from_csv_dialect(self._dialect)
 
+    @cached_property
+    def _first_row(self) -> tuple[int, list[str]]:
+        for row_number, row in enumerate(self._read_rows(), start=1):
+            if not all(_is_empty_value(cell) for cell in row):
+                return row_number, row
+        return 1, []
+
+    @property
+    def first_row_number(self) -> int:
+        return self._first_row[0]
+
+    def first_row_cells(self, column_count: int) -> list[Any]:
+        cells = self.column_titles()[:column_count]
+        return [*cells, *[None] * (column_count - len(cells))]
+
     def column_titles(self) -> list[str]:
-        return next(self._read_rows())
+        return self._first_row[1]
+
+    def iter_values_from_column(self, column_index: int) -> Iterator[Any]:
+        for row in self._read_rows():
+            yield from row[column_index:]
 
     def iter_numbered_rows(self, column_indexes: Collection[int]) -> Iterator[tuple[int, MappedRow]]:
         """Iterate over every row in the CSV file, blank ones included."""
@@ -505,12 +557,12 @@ def write_instructions_to_sheet(
     return current_row
 
 
-def read_column_header_titles(worksheet: Worksheet) -> list[str]:
-    """Read the first row of the worksheet and return a list of these column titles."""
+def read_column_header_titles(worksheet: Worksheet, row_number: int = 1) -> list[str]:
+    """Read the header row of the worksheet and return a list of these column titles."""
     index = 1
     titles: list[str] = []
     while True:
-        title = cell_value_to_text(worksheet.cell(1, index).value)
+        title = cell_value_to_text(worksheet.cell(row_number, index).value)
         if not title:
             break
         titles.append(title)
@@ -521,10 +573,13 @@ def read_column_header_titles(worksheet: Worksheet) -> list[str]:
 MAX_ROW_NUMBERS_IN_EXCEPTION = 10
 
 
-def _is_empty_cell(row: MappedRow, column_index: int) -> bool:
-    """Whether ``row`` holds nothing at ``column_index``. 0 and False are values, whitespace is not."""
-    value = row.get(column_index)
+def _is_empty_value(value: Any) -> bool:
+    """Whether a cell holds nothing. 0 and False are values, whitespace is not."""
     return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _is_empty_cell(row: MappedRow, column_index: int) -> bool:
+    return _is_empty_value(row.get(column_index))
 
 
 def _is_blank_row(row: MappedRow, column_indexes: Collection[int], ignored_texts: Collection[str]) -> bool:
@@ -546,7 +601,7 @@ def read_data_rows(
 ) -> list[dict[str, Any]]:
     """Return the rows that hold data, each as its values by column name.
 
-    The first row is left out as the header row, unless ``has_header_row`` is false.
+    The first row that isn't blank is left out as the header row, unless ``has_header_row`` is false.
 
     ``column_names_by_index`` names the columns to read by their position counted from 0.
     Only their cells are read and kept, and they must include the identifying and required
@@ -565,7 +620,7 @@ def read_data_rows(
     rows: list[dict[str, Any]] = []
     incomplete_row_numbers: list[int] = []
     for row_number, row in workbook.iter_numbered_rows(column_names_by_index.keys()):
-        if has_header_row and row_number == 1:
+        if has_header_row and row_number == workbook.first_row_number:
             continue
         if not _is_empty_cell(row, required_column_index):
             rows.append({column_names_by_index[column_index]: value for column_index, value in row.items()})

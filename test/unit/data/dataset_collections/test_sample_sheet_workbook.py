@@ -595,11 +595,28 @@ class TestHeaderRow:
         assert not result.missing_header_row.has_unused_cells
 
     def test_reports_unused_cells_without_header_row(self, encode):
-        result = _parse_samples(encode([[*SAMPLE_ROWS[0], ""], [*SAMPLE_ROWS[1], "hg38"]]))
+        result = _parse_samples(encode([[*SAMPLE_ROWS[0], "", ""], [*SAMPLE_ROWS[1], "", "hg38"]]))
         assert result.rows == PARSED_SAMPLE_ROWS
         assert result.extra_columns == []
         assert result.missing_header_row
         assert result.missing_header_row.has_unused_cells
+
+    @pytest.mark.parametrize("header", [[], [[*LINK_COLUMNS, "Condition", "Batch", "dbkey"]]])
+    def test_skips_blank_rows_at_the_top(self, encode, header):
+        samples = [[*row, "hg38"] for row in SAMPLE_ROWS]
+        result = _parse_samples(encode([[""] * 5, *header, *samples]))
+        assert [row["list_identifiers"] for row in result.rows] == ["wt_1", "mut_1"]
+        assert [column.type for column in result.extra_columns] == (["dbkey"] if header else [])
+
+    def test_refuses_pairs_without_second_link_or_header_row(self, encode):
+        payload = ParseWorkbook(
+            collection_type="sample_sheet:paired_or_unpaired",
+            column_definitions=SAMPLE_COLUMNS[:1],
+            content=encode(SAMPLE_ROWS),
+        )
+        with pytest.raises(RequestParameterInvalidException) as exception_info:
+            parse_workbook(payload)
+        assert '"wt_1" in the "URI 2 (optional - reverse if paired)" column' in str(exception_info.value)
 
     def test_refuses_other_columns_for_existing_collection(self, encode):
         table = [["Element Identifier", "Batch", "Condition"], ["wt_1", "monday", "wt"]]
@@ -623,6 +640,12 @@ def test_generated_workbook_without_header_row_has_no_unused_cells():
     assert len(result.rows) == 5
     assert result.missing_header_row
     assert not result.missing_header_row.has_unused_cells
+
+
+def test_comma_separated_file_with_a_tab_in_a_cell():
+    content = 'https://example.org/wt_1.fq,wt_1,"wt\t24h",monday\nhttps://example.org/mut_1.fq,mut_1,mut,friday\n'
+    result = _parse_samples(base64.b64encode(content.encode("utf-8")).decode("utf-8"))
+    assert [row["Condition"] for row in result.rows] == ["wt\t24h", "mut"]
 
 
 def test_text_file_with_byte_order_mark_and_no_header_row():
