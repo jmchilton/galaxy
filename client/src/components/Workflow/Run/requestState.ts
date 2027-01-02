@@ -1,12 +1,32 @@
 import type { WorkflowInvocationRequestInputs } from "@/api/invocations";
 
+import { isWorkflowInput } from "../constants";
+
 interface WorkflowInputStep {
     step_index: number;
     step_label?: string | null;
-    step_type: string;
+    step_type: any;
+    inputs: { value?: unknown }[];
 }
 
 const DATA_STEP_TYPES = ["data_input", "data_collection_input"];
+
+/** Starts the workflow inputs on the values of a landing request, or of the invocation that is run again */
+export function setRequestedValues(
+    steps: WorkflowInputStep[],
+    requestState: WorkflowInvocationRequestInputs,
+    isRerun: boolean,
+) {
+    steps.forEach((step, position) => {
+        const [input] = step.inputs;
+        if (input && isWorkflowInput(step.step_type)) {
+            const value = getRequestedValue(requestState, isRerun, step, position);
+            if (value !== undefined) {
+                input.value = value;
+            }
+        }
+    });
+}
 
 /**
  * The form value that a landing request or the rerun of an invocation asks for.
@@ -14,7 +34,7 @@ const DATA_STEP_TYPES = ["data_input", "data_collection_input"];
  * @param stepPosition - position of the step in the workflow
  * @returns undefined if the request doesn't name the input
  */
-export function getRequestedValue(
+function getRequestedValue(
     requestState: WorkflowInvocationRequestInputs,
     isRerun: boolean,
     step: WorkflowInputStep,

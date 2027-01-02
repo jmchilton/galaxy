@@ -15,6 +15,7 @@ import { useHistoryItemsStore } from "@/stores/historyItemsStore";
 import { useHistoryStore } from "@/stores/historyStore";
 
 import WorkflowRun from "./WorkflowRun.vue";
+import WorkflowRunFormSimple from "./WorkflowRunFormSimple.vue";
 
 vi.mock("@/composables/config");
 vi.mock("@/composables/filter");
@@ -43,6 +44,8 @@ class FakeHistories {
     stepLabel: string | null = "reads";
     invocations: Array<{ inputs: Record<string, { values: Array<{ id: string }> } | null> }> = [];
     lookups = 0;
+    beforeLookupAnswer?: () => void | Promise<void>;
+    lookupsFail = false;
 
     add(...items: Array<Partial<Item> & { hid: number }>) {
         this.histories[this.current]!.push(...items.map((item) => ({ type: "dataset" as const, ...item })));
@@ -140,7 +143,8 @@ class FakeHistories {
                 const items = this.histories[historyId]!.filter((item) =>
                     typeIds.includes(`${item.type}-${historyId}-${item.hid}`),
                 ).map((item) => this.summary(item, historyId));
-                return HttpResponse.json(items);
+                await this.beforeLookupAnswer?.();
+                return this.lookupsFail ? HttpResponse.json({}, { status: 500 }) : HttpResponse.json(items);
             }),
         ];
     }
@@ -220,6 +224,10 @@ describe("choices in the workflow run forms", () => {
         return selected.map((element) => element.text());
     }
 
+    function offered() {
+        return wrapper.findAll(".multiselect__option").wrappers.map((element) => element.text());
+    }
+
     async function choose(hid: number) {
         const option = wrapper
             .findAll(".multiselect__option")
@@ -229,6 +237,14 @@ describe("choices in the workflow run forms", () => {
     }
 
     const errors = () => wrapper.findAll(".ui-form-error-text").wrappers.map((element) => element.text());
+
+    /** Clicks the run button and returns the items that the workflow was invoked with, if the form lets it run */
+    async function run() {
+        histories.invocations = [];
+        await wrapper.find("#run-workflow").trigger("click");
+        await settle();
+        return histories.invocations[0]?.inputs["0"]?.values.map(({ id }) => id);
+    }
 
     it.each([
         ["reruns", "0", { src: "hda", id: "first-1" }, true],
@@ -266,6 +282,51 @@ describe("choices in the workflow run forms", () => {
             expect(shown()).toEqual(["1: item 1"]);
         });
 
+        // The browser tests do the same with datasets.
+        it("keeps a chosen collection that newer ones push off the first page", async () => {
+            const list = { type: "dataset_collection" as const, collection_type: "list" };
+            histories.add({ hid: 1, ...list }, { hid: 2, ...list });
+            await openForm(COLLECTION_INPUT, { preferSimpleForm });
+            await choose(1);
+            histories.add({ hid: 3, ...list }, { hid: 4, ...list }, { hid: 5, ...list });
+            await reload();
+            expect(shown()).toEqual(["1: item 1"]);
+            await reload();
+            expect(shown()).toEqual(["1: item 1"]);
+            expect(errors()).toEqual([]);
+            expect(await run()).toEqual(["first-1"]);
+        });
+
+        it("doesn't run with a deleted dataset, says so and lets the user choose again", async () => {
+            histories.add({ hid: 1 }, { hid: 2 });
+            await openForm({}, { preferSimpleForm });
+            await choose(1);
+            histories.update(1, { deleted: true });
+            await reload();
+            expect(shown()).toEqual(["1: item 1"]);
+            expect(errors()).toEqual(["Dataset 1 has been deleted. Please choose another one."]);
+            expect(await run()).toBeUndefined();
+            await choose(2);
+            expect(errors()).toEqual([]);
+            expect(await run()).toEqual(["first-2"]);
+        });
+
+        it("leaves the input empty and says why once the chosen dataset is in another history", async () => {
+            histories.add({ hid: 1 }, { hid: 2 });
+            histories.histories.other!.push({ hid: 8, type: "dataset" });
+            await openForm({}, { preferSimpleForm });
+            await choose(1);
+            await switchHistory();
+            expect(shown()).toEqual([]);
+            expect(errors()[0]).toContain("isn't in this history");
+            await reload();
+            expect(shown()).toEqual([]);
+            expect(await run()).toBeUndefined();
+            await choose(8);
+            expect(errors()).toEqual([]);
+            expect(await run()).toEqual(["other-8"]);
+        });
+
         it("keeps a chosen dataset that arrived after the form was opened", async () => {
             histories.add({ hid: 1 }, { hid: 2 });
             await openForm({}, { preferSimpleForm });
@@ -294,6 +355,143 @@ describe("choices in the workflow run forms", () => {
             await openForm(COLLECTION_INPUT, { preferSimpleForm });
             expect(shown()).toEqual(["1: item 1"]);
             expect(histories.lookups).toBe(0);
+        });
+    });
+
+    it("blocks the run if the dataset of an optional input was deleted", async () => {
+        histories.add({ hid: 1 }, { hid: 2 });
+        await openForm({ optional: true });
+        expect(shown()).toEqual(["Nothing selected"]);
+        await choose(1);
+        histories.update(1, { deleted: true });
+        await reload();
+        expect(shown()).toEqual(["1: item 1"]);
+        expect(await run()).toBeUndefined();
+        await wrapper.find(".multiselect__option").trigger("click");
+        await settle();
+        expect(shown()).toEqual(["Nothing selected"]);
+        await run();
+        expect(histories.invocations).toMatchObject([{ inputs: {} }]);
+    });
+
+    describe("from a request", () => {
+        const request = (...ids: string[]) => ({
+            requestState: { reads: { values: ids.map((id) => ({ src: "hda", id })) } },
+        });
+
+        beforeEach(() => {
+            histories.add(...[1, 2, 3, 4, 5].map((hid) => ({ hid })));
+        });
+
+        it("opens a landing page with the older dataset that it names for an optional input", async () => {
+            await openForm({ optional: true }, request("first-1"));
+            expect(shown()).toEqual(["1: item 1"]);
+        });
+
+        it("opens the expanded form with the older dataset that it names", async () => {
+            await openForm({}, { ...request("first-1"), preferSimpleForm: false });
+            expect(shown()).toEqual(["1: item 1"]);
+            await choose(4);
+            histories.add({ hid: 6 }, { hid: 7 }, { hid: 8 });
+            await reload();
+            expect(shown()).toEqual(["4: item 4"]);
+        });
+
+        it("starts the expanded form on the requested dataset after another one was chosen in the simple form", async () => {
+            await openForm({}, request("first-1"));
+            await choose(4);
+            await reload();
+            await wrapper.findComponent(WorkflowRunFormSimple).vm.$emit("showAdvanced");
+            await settle();
+            expect(shown()).toEqual(["1: item 1"]);
+            expect(errors()).toEqual([]);
+        });
+
+        it("keeps the dataset if the user switches to another history and right back", async () => {
+            await openForm({}, request("first-1"));
+            histories.beforeLookupAnswer = async () => {
+                histories.beforeLookupAnswer = undefined;
+                histories.current = "first";
+                setCurrentHistory("first");
+            };
+            await switchHistory();
+            await settle();
+            expect(shown()).toEqual(["1: item 1"]);
+            expect(errors()).toEqual([]);
+        });
+
+        it("keeps every one of several datasets", async () => {
+            await openForm({}, request("first-1", "first-2", "first-5"));
+            expect(shown()).toEqual(["1: item 1", "2: item 2", "5: item 5"]);
+            histories.add({ hid: 6 }, { hid: 7 }, { hid: 8 });
+            await reload();
+            expect(shown()).toEqual(["1: item 1", "2: item 2", "5: item 5"]);
+        });
+
+        it("keeps a dataset that was chosen during the lookup of another one", async () => {
+            await openForm({}, request("first-1"));
+            await choose(3);
+            histories.add({ hid: 6 }, { hid: 7 }, { hid: 8 });
+            histories.beforeLookupAnswer = async () => {
+                histories.beforeLookupAnswer = undefined;
+                await choose(4);
+            };
+            await reload();
+            await settle();
+            expect(offered()).toContain("8: item 8");
+            expect(shown()).toEqual(["4: item 4"]);
+        });
+
+        it("keeps the choice if the lookup fails, until the history is switched", async () => {
+            vi.spyOn(console, "warn").mockImplementation(() => {});
+            histories.histories.other!.push({ hid: 8, type: "dataset" });
+            await openForm({}, request("first-1"));
+            histories.lookupsFail = true;
+            await reload();
+            expect(shown()).toEqual(["1: item 1"]);
+            expect(errors()).toEqual([]);
+            await switchHistory();
+            expect(shown()).toEqual([]);
+            expect(await run()).toBeUndefined();
+            await choose(8);
+            expect(await run()).toEqual(["other-8"]);
+        });
+
+        it("opens without the dataset if the first lookup fails", async () => {
+            vi.spyOn(console, "warn").mockImplementation(() => {});
+            histories.lookupsFail = true;
+            await openForm({}, request("first-1"));
+            expect(shown()).toEqual([]);
+            expect(await run()).toBeUndefined();
+            await choose(5);
+            expect(await run()).toEqual(["first-5"]);
+        });
+
+        it("doesn't run with only some of several datasets", async () => {
+            await openForm({}, request("first-1", "first-5", "other-8"));
+            expect(shown()).toEqual([]);
+            expect(errors()[0]).toContain("isn't in this history");
+            expect(await run()).toBeUndefined();
+        });
+
+        it("ignores an older answer that arrives after a newer one", async () => {
+            await openForm({}, request("first-1"));
+            await choose(5);
+            let answerLate = () => {};
+            histories.beforeLookupAnswer = () => {
+                histories.beforeLookupAnswer = undefined;
+                return new Promise<void>((resolve) => (answerLate = resolve));
+            };
+            await choose(3);
+            histories.add({ hid: 6 }, { hid: 7 }, { hid: 8 });
+            await reload();
+            histories.add({ hid: 9 });
+            await reload();
+            expect(offered()).toContain("9: item 9");
+            answerLate();
+            await settle();
+            expect(offered()).toContain("9: item 9");
+            expect(shown()).toEqual(["3: item 3"]);
         });
     });
 });

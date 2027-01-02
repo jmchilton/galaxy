@@ -38,6 +38,11 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    /** A required select without a value starts on its first option unless this is false. */
+    defaultToFirstOption: {
+        type: Boolean,
+        default: true,
+    },
     options: {
         type: Array as PropType<Array<SelectOption>>,
         required: true,
@@ -107,7 +112,7 @@ const hasOptions: ComputedRef<Boolean> = computed(() => {
  * Provides initial value if necessary
  */
 const initialValue: ComputedRef<SelectValue> = computed(() => {
-    if (props.value === null && !props.optional && hasOptions.value) {
+    if (props.value === null && !props.optional && props.defaultToFirstOption && hasOptions.value) {
         const v = props.options[0];
         if (v) {
             return v.value;
@@ -129,19 +134,15 @@ const selectedLabel: ComputedRef<string> = computed(() => {
 const selectedValues = computed(() => (Array.isArray(props.value) ? props.value : [props.value]));
 
 /**
- * Tracks selected keys in case of form data options
+ * Selected values by identity, as a selection can hold many of them
  */
-const selectedKeys = computed(() => {
-    return selectedValues.value
-        .map((v) => (isDataOptionObject(v) ? itemUniqueKey(v) : undefined))
-        .filter((v) => v !== undefined);
-});
+const selectedIdentities = computed(() => new Set(selectedValues.value.map(valueIdentity)));
 
 /**
  * Whether current value(s) will be tracked by key or value
  */
 const trackBy = computed(() => {
-    return selectedKeys.value.length > 0 ? "key" : "value";
+    return selectedValues.value.some(isDataOptionObject) ? "key" : "value";
 });
 
 /**
@@ -149,21 +150,15 @@ const trackBy = computed(() => {
  */
 const currentValue = computed({
     get: () => {
+        const selected = new Map<SelectValue, SelectOption>();
+        props.options.forEach((option) => {
+            const identity = valueIdentity(option.value);
+            if (selectedIdentities.value.has(identity) && !selected.has(identity)) {
+                selected.set(identity, getSelectOption(option));
+            }
+        });
         // Preserve the order of props.value
-        const values = Array.isArray(props.value) ? props.value : [props.value];
-        return values
-            .map((val) => {
-                // Find the matching option in props.options
-                const option = props.options.find(
-                    (opt) =>
-                        isSelected(opt.value) &&
-                        (isDataOptionObject(val)
-                            ? isDataOptionObject(opt.value) && itemUniqueKey(opt.value) === itemUniqueKey(val)
-                            : opt.value === val),
-                );
-                return option ? getSelectOption(option) : undefined;
-            })
-            .filter((v) => v !== undefined);
+        return selectedValues.value.map((v) => selected.get(valueIdentity(v))).filter((v) => v !== undefined);
     },
     set: (val: Array<SelectOption> | SelectOption): void => {
         if (Array.isArray(val)) {
@@ -254,10 +249,12 @@ function onSearchChange(search: string): void {
 }
 
 function isSelected(item: SelectValue): boolean {
-    if (isDataOptionObject(item)) {
-        return selectedKeys.value.includes(itemUniqueKey(item));
-    }
-    return selectedValues.value.includes(item);
+    return selectedIdentities.value.has(valueIdentity(item));
+}
+
+/** What a value is compared by: data options by their key, as they can be copies, any other value by itself */
+function valueIdentity(item: SelectValue): SelectValue {
+    return isDataOptionObject(item) ? itemUniqueKey(item) : item;
 }
 </script>
 

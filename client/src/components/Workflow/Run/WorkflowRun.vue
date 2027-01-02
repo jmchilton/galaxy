@@ -14,7 +14,9 @@ import { useHistoryStore } from "@/stores/historyStore";
 import { useUserStore } from "@/stores/userStore";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { WorkflowRunModel } from "./model";
+import { pinChosenItems } from "./chosenItems";
+import { isDataStep, WorkflowRunModel } from "./model";
+import { setRequestedValues } from "./requestState";
 import { getRunData } from "./services";
 
 import LoadingSpan from "@/components/LoadingSpan.vue";
@@ -110,10 +112,50 @@ function handleSubmissionError(error: string) {
     submissionError.value = errorMessageAsString(error);
 }
 
+/** Values of the workflow inputs in the form by step index, once it is shown */
+let inputValues: Record<string, any> | undefined;
+
+function onInputValues(values: Record<string, any>) {
+    inputValues = values;
+}
+
+/**
+ * The data inputs of a model with the items that the form has, and with those that a form starts on, as the user can
+ * switch between the simple and the expanded one.
+ */
+function getChosenItems(model: WorkflowRunModel) {
+    return model.steps.flatMap((step: any) => {
+        if (!isDataStep(step)) {
+            return [];
+        }
+        const input = step.inputs[0];
+        const values = [input.value, inputValues?.[step.step_index]].flatMap((value) => value?.values ?? []);
+        return [{ input, value: { values } }];
+    });
+}
+
+let startedLoads = 0;
+let shownLoad = 0;
+
 async function loadRun() {
+    const load = ++startedLoads;
     try {
         const runData = await getRunData(props.workflowId, props.version || undefined, props.instance);
         const incomingModel = new WorkflowRunModel(runData);
+        if (props.requestState) {
+            setRequestedValues(incomingModel.steps, props.requestState, props.isRerun);
+        }
+        const isLookedUp = await pinChosenItems(incomingModel.historyId, () => getChosenItems(incomingModel));
+        // If the user has switched histories since, the items of the form can be missing in this one only.
+        const isOtherHistory = !!workflowModel.value && incomingModel.historyId !== currentHistoryId.value;
+        if (load < shownLoad || isOtherHistory) {
+            return;
+        }
+        if (!isLookedUp && workflowModel.value?.historyId === incomingModel.historyId) {
+            // The new options would cost a choice. Stay with the present ones until the next change.
+            return;
+        }
+        shownLoad = load;
 
         simpleForm.value = props.preferSimpleForm;
 
@@ -264,6 +306,7 @@ defineExpose({
                         :landing-uuid="props.landingUuid"
                         @submissionSuccess="handleInvocations"
                         @submissionError="handleSubmissionError"
+                        @update:inputValues="onInputValues"
                         @showAdvanced="showAdvanced" />
                     <WorkflowRunForm
                         v-else
@@ -273,6 +316,7 @@ defineExpose({
                         :disable-simple-form-reason="disableSimpleFormReason"
                         @submissionSuccess="handleInvocations"
                         @submissionError="handleSubmissionError"
+                        @update:inputValues="onInputValues"
                         @showSimple="advancedForm = false" />
                 </div>
             </div>

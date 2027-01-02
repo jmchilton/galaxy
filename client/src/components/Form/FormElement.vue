@@ -249,7 +249,8 @@ const isRequiredType = computed(() => props.type !== "boolean");
 const isOptional = computed(() => !isRequired.value && attrs.value["optional"] !== undefined);
 const formAlert = ref<string>();
 const alerts = computed(() => {
-    return [formAlert.value, props.error, props.warning]
+    // A data input and the validation of its form can report the same problem.
+    return Array.from(new Set([formAlert.value, props.error, props.warning]))
         .filter((v) => v !== undefined && v !== null)
         .map((v) => linkify(purify.sanitize(v!, { USE_PROFILES: { html: true } })));
 });
@@ -440,6 +441,7 @@ const extendedCollectionType = computed<ExtendedCollectionType>(() => {
                     :optional="attrs.optional"
                     :options="attrs.options"
                     :pinned="attrs.pinned"
+                    :missing="attrs.missing"
                     :options-meta="attrs.options_meta"
                     :name="props.id"
                     :tag="attrs.tag"

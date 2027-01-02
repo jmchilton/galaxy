@@ -97,7 +97,12 @@ export type DataOption = {
     src: string;
     tags: Array<string>;
     column_definitions?: SampleSheetColumnDefinition[] | null;
+    /** Why a chosen item can't be used any more; a form with such a choice isn't valid */
+    unavailable?: string;
 };
+
+/** What a data input holds: the chosen items by id and source */
+export type DataValue = { values: Array<DataOption> };
 
 export function isDataOption(item: object): item is DataOption {
     return !!item && "src" in item;

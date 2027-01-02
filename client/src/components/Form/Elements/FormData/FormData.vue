@@ -3,6 +3,7 @@ import { faExclamation, faLink, faUnlink } from "@fortawesome/free-solid-svg-ico
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { useIntersectionObserver } from "@vueuse/core";
 import { BAlert, BFormCheckbox } from "bootstrap-vue";
+import { differenceBy, partition, uniqBy } from "lodash";
 import { computed, onMounted, type Ref, ref, watch } from "vue";
 
 import {
@@ -81,6 +82,8 @@ const props = withDefaults(
         optional?: boolean;
         options: Record<string, Array<DataOption>>;
         pinned?: Record<string, Array<DataOption>>;
+        /** Chosen items that a workflow run form didn't find in the history */
+        missing?: Array<DataOption>;
         optionsMeta?: Record<string, OptionsMetaEntry>;
         name?: string;
         value?: {
@@ -108,6 +111,7 @@ const props = withDefaults(
         userDefinedTitle: undefined,
         extendedCollectionType: () => ({}) as ExtendedCollectionType,
         pinned: () => ({}) as Record<string, Array<DataOption>>,
+        missing: () => [],
         optionsMeta: () => ({}) as Record<string, OptionsMetaEntry>,
         name: undefined,
     },
@@ -177,37 +181,69 @@ const restrictedCollectionTypes = computed(() => (props.collectionTypes?.length 
 const currentSource = computed(() => (currentVariant.value ? currentVariant.value.src : null));
 
 /**
+ * Where the value comes from. A `default` is the first option, which the input took by itself, so it may be replaced.
+ * Once a choice is `lost`, a required input waits for a new one instead of taking its first option.
+ */
+const valueOrigin = ref<"choice" | "default" | "lost">("choice");
+
+/** Finds the shown option of a value */
+const findOption = computed(() => dataOptionFinder(formattedOptions.value.flatMap((entry) => entry.value ?? [])));
+
+/**
+ * The options that match the incoming input value
+ */
+const selectedOptions = computed(() => {
+    const options = (props.value?.values ?? []).flatMap((entry) => findOption.value(entry) ?? []);
+    return currentVariant.value?.multiple ? options : options.slice(0, 1);
+});
+
+/**
+ * Chosen items that a workflow run form can't offer any more, e.g. from another history. All fields of its inputs
+ * have the same source, so looking at the shown options is enough.
+ */
+const lostValues = computed(() => {
+    if (!props.flavor || valueOrigin.value === "default") {
+        return [];
+    }
+    return (props.value?.values ?? []).filter((entry) => !findOption.value(entry));
+});
+
+/**
+ * The option that a required input takes if nothing was chosen yet
+ */
+const defaultOption = computed(() => {
+    if (currentVariant.value?.multiple || props.optional || valueOrigin.value === "lost") {
+        return undefined;
+    }
+    return formattedOptions.value[0]?.value ?? undefined;
+});
+
+/**
  * Interface between incoming input value and select field value
  */
 const currentValue = computed({
     get: () => {
-        const value: Array<DataOption> = [];
-        if (props.value) {
-            for (const v of props.value.values) {
-                const foundEntry = findDataOption(formattedOptions.value, v, (entry) => entry.value);
-                if (foundEntry && foundEntry.value) {
-                    value.push(foundEntry.value);
-                    if (!currentVariant.value?.multiple) {
-                        break;
-                    }
-                }
-            }
-            if (value.length > 0) {
-                return value;
-            }
+        if (selectedOptions.value.length > 0) {
+            return selectedOptions.value;
         }
-        if (!currentVariant.value?.multiple && !props.optional && formattedOptions.value.length > 0) {
-            const firstEntry = formattedOptions.value && formattedOptions.value[0];
-            if (firstEntry && firstEntry.value) {
-                value.push(firstEntry.value);
-                return value;
-            }
-        }
-        return undefined;
+        return defaultOption.value ? [defaultOption.value] : undefined;
     },
     set: (val) => {
+        valueOrigin.value = "choice";
         $emit("input", createValue(val));
     },
+});
+
+/**
+ * Why the choice has to be made again
+ */
+const choiceAlert = computed(() => {
+    if (valueOrigin.value === "lost") {
+        return props.type === "data"
+            ? localize("The chosen item isn't in this history or doesn't fit here. Please choose a dataset.")
+            : localize("The chosen item isn't in this history or doesn't fit here. Please choose a collection.");
+    }
+    return currentValue.value?.find((option) => option.unavailable)?.unavailable;
 });
 
 /**
@@ -267,7 +303,16 @@ const formattedOptions = computed(() => {
         // landed outside the current page window, or rerun inputs that no
         // longer exist in the active history). Treat them as keep-options.
         const pinnedForSource = (props.pinned && props.pinned[currentSource.value]) || [];
-        const options = [...pinnedForSource, ...(props.options[currentSource.value] || [])];
+        // What a workflow run form looked up replaces any other entry of the same item. It goes last, so that it
+        // never becomes the default.
+        const [keptOptions, lookedUpOptions] = partition(pinnedForSource, (option) => option.keep);
+        [...props.missing, ...lookedUpOptions].forEach((option) => delete keepOptions[itemUniqueKey(option)]);
+        const pageOptions = differenceBy(
+            props.options[currentSource.value] || [],
+            lookedUpOptions,
+            itemUniqueKey,
+        ).filter((option) => option.keep || isTagAccepted(option));
+        const options = [...keptOptions, ...pageOptions, ...lookedUpOptions];
         const result: Array<SelectOption> = [];
         options.forEach((option) => {
             const newOption = {
@@ -277,10 +322,7 @@ const formattedOptions = computed(() => {
             if (option.keep) {
                 keepOptions[itemUniqueKey(option)] = newOption;
             } else {
-                const accepted = !props.tag || option.tags?.includes(props.tag);
-                if (accepted) {
-                    result.push(newOption);
-                }
+                result.push(newOption);
             }
         });
         // Add keep-options from other sources (page + pinned).
@@ -463,7 +505,7 @@ const usingSimpleSelect = computed(
  */
 function clearHighlighting(timeout = 1000) {
     setTimeout(() => {
-        $emit("alert", undefined);
+        $emit("alert", choiceAlert.value);
         currentHighlighting.value = null;
     }, timeout);
 }
@@ -473,12 +515,7 @@ function clearHighlighting(timeout = 1000) {
  */
 function createValue(val?: Array<DataOption> | DataOption | null) {
     if (val) {
-        let values = Array.isArray(val) ? val : [val];
-
-        // Remove duplicates
-        values = values.filter(
-            (value, index, self) => index === self.findIndex((v) => itemUniqueKey(v) === itemUniqueKey(value)),
-        );
+        const values = uniqBy(Array.isArray(val) ? val : [val], itemUniqueKey);
 
         if (variant.value && values.length > 0 && values[0]) {
             const isMultiple = values.length > 1;
@@ -1078,11 +1115,11 @@ function onDragLeave(evt: DragEvent) {
         if (props.workflowRun && evt.dataTransfer?.items) {
             setTimeout(() => {
                 currentHighlighting.value = null;
-                $emit("alert", undefined);
+                $emit("alert", choiceAlert.value);
             }, 3000);
         } else {
             currentHighlighting.value = null;
-            $emit("alert", undefined);
+            $emit("alert", choiceAlert.value);
         }
     }
 }
@@ -1103,10 +1140,14 @@ function onDrop(e: DragEvent) {
         dragData.value = [];
         clearHighlighting();
     } else if (props.workflowRun && e.dataTransfer?.files?.length) {
-        $emit("alert", undefined);
+        $emit("alert", choiceAlert.value);
         dragData.value = [];
         clearHighlighting();
     }
+}
+
+function isTagAccepted(option: DataOption) {
+    return !props.tag || option.tags?.includes(props.tag);
 }
 
 /**
@@ -1121,8 +1162,9 @@ const matchedValues = computed(() => {
         const optionsFor = (src: string) => {
             let finder = findersBySrc.get(src);
             if (!finder) {
+                const pageOptions = (props.options[src] || []).filter(isTagAccepted);
                 const pinnedOptions = (props.pinned && props.pinned[src]) || [];
-                finder = dataOptionFinder([...(props.options[src] || []), ...pinnedOptions]);
+                finder = dataOptionFinder([...pageOptions, ...pinnedOptions]);
                 findersBySrc.set(src, finder);
             }
             return finder;
@@ -1131,10 +1173,7 @@ const matchedValues = computed(() => {
             if ("src" in entry && entry.src) {
                 const option = optionsFor(entry.src)(entry);
                 if (option) {
-                    const accepted = !props.tag || option.tags?.includes(props.tag);
-                    if (accepted) {
-                        values.push({ ...option, name: option.name || entry.id });
-                    }
+                    values.push({ ...option, name: option.name || entry.id });
                 }
             }
         });
@@ -1142,11 +1181,26 @@ const matchedValues = computed(() => {
     return values;
 });
 
+/**
+ * Submits the value that fits the present options, without the user having chosen anything
+ */
+function refreshValue(value: Array<DataOption> | undefined) {
+    if (lostValues.value.length > 0) {
+        // Also with several items, so that a run never leaves one out.
+        valueOrigin.value = "lost";
+        $emit("input", null);
+        return;
+    }
+    if (selectedOptions.value.length === 0 && defaultOption.value) {
+        valueOrigin.value = "default";
+    }
+    $emit("input", createValue(value));
+}
+
 onMounted(() => {
-    if (props.value && matchedValues.value.length > 0) {
-        $emit("input", createValue(matchedValues.value));
-    } else {
-        $emit("input", createValue(currentValue.value));
+    refreshValue(matchedValues.value.length > 0 ? matchedValues.value : currentValue.value);
+    if (choiceAlert.value) {
+        $emit("alert", choiceAlert.value);
     }
 });
 
@@ -1156,9 +1210,13 @@ onMounted(() => {
 watch(
     () => [props.options, currentLinked.value, currentVariant.value],
     () => {
-        $emit("input", createValue(currentValue.value));
+        refreshValue(currentValue.value);
     },
 );
+
+watch(choiceAlert, () => {
+    $emit("alert", choiceAlert.value);
+});
 
 const formatsVisible = ref(false);
 const formatsButtonId = useUid("form-data-formats-");
@@ -1227,6 +1285,7 @@ const noOptionsWarningMessage = computed(() => {
                     }"
                     :multiple="currentVariant.multiple"
                     :optional="currentVariant.multiple || optional"
+                    :default-to-first-option="false"
                     :options="formattedOptions"
                     :placeholder="`Select a ${placeholder}`"
                     @search-change="onSearchChange">

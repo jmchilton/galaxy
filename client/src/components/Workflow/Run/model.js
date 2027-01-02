@@ -54,6 +54,11 @@ export class WorkflowRunModel {
         for (const [i, step] of Object.entries(this.steps)) {
             visitInputs(step.inputs, (input, name) => {
                 this.parms[i][name] = input;
+                // The server fills in an item of the history, and for collections it can be one that the input
+                // doesn't offer. It isn't a choice, so leave it to the form to start on an option.
+                if (["data", "data_collection"].includes(input.type) && input.value?.values) {
+                    input.value = null;
+                }
             });
         }
 

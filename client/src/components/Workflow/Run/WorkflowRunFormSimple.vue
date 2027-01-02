@@ -27,7 +27,6 @@ import type { Step } from "@/stores/workflowStepStore";
 import localize from "@/utils/localization";
 import { errorMessageAsString } from "@/utils/simple-error";
 
-import { getRequestedValue } from "./requestState";
 import { invokeWorkflow, searchHistoryContents } from "./services";
 
 import WorkflowAnnotation from "../WorkflowAnnotation.vue";
@@ -71,6 +70,7 @@ const emit = defineEmits<{
     (e: "showAdvanced"): void;
     (e: "submissionSuccess", invocations: any): void;
     (e: "submissionError", error: string): void;
+    (e: "update:inputValues", values: Record<string, any>): void;
 }>();
 
 const { currentUser } = storeToRefs(useUserStore());
@@ -155,7 +155,7 @@ function buildFormInputs() {
         inputTypes.value[inputCopy.name] = "replacement_parameter";
     });
     // Add actual input modules.
-    props.model.steps.forEach((step: any, i: number) => {
+    props.model.steps.forEach((step: any) => {
         if (isWorkflowInput(step.step_type)) {
             const stepName = new String(step.step_index) as any;
             const stepLabel = step.step_label || new String(step.step_index + 1);
@@ -168,13 +168,6 @@ function buildFormInputs() {
                 help: help,
                 label: stepLabel,
             });
-
-            if (props.requestState) {
-                const requestedValue = getRequestedValue(props.requestState, props.isRerun, step, i);
-                if (requestedValue !== undefined) {
-                    stepAsInput.value = requestedValue;
-                }
-            }
 
             // disable collection mapping...
             stepAsInput.flavor = "module";
@@ -273,6 +266,7 @@ function onValidation(validation: [string, string] | null) {
 
 function onChange(data: any) {
     formData.value = data;
+    emit("update:inputValues", data);
 }
 
 function shapeContentsRow(row: any): PaginatedDataOption {

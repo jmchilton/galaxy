@@ -247,6 +247,7 @@ export default {
         },
         onDefaultStepInputs(stepId, data) {
             this.inputs[stepId] = data.input;
+            this.$emit("update:inputValues", this.inputs);
         },
         onToolStepInputs(stepId, data) {
             this.stepData[stepId] = data;

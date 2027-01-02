@@ -1,3 +1,4 @@
+import { sameItemKey } from "@/components/Form/Elements/FormData/types";
 import { isDefined, isValidNumber } from "@/utils/validation";
 
 /** Find a data/data_collection parameter in a tool form ``inputs`` tree by
@@ -387,6 +388,18 @@ function runValidator(validator, value) {
     return { isValid: true, message: null };
 }
 
+/** Finds a chosen item of a data input that can't be used any more, e.g. a deleted dataset. */
+function findUnavailableItem(inputDef, inputValue) {
+    const pinned = (inputDef.attributes || inputDef).pinned;
+    if (!pinned || !Array.isArray(inputValue?.values)) {
+        return undefined;
+    }
+    const chosen = new Set(inputValue.values.filter(Boolean).map(sameItemKey));
+    return Object.values(pinned)
+        .flat()
+        .find((option) => option.unavailable && chosen.has(sameItemKey(option)));
+}
+
 /** Validates input parameters to identify issues before submitting a server request, where comprehensive validation is performed.
  * @param{dict}   index     - Index of input elements
  * @param{dict}   values    - Dictionary of parameter values
@@ -413,6 +426,10 @@ export function validateInputs(index, values, rejectEmptyRequiredInputs = false)
         }
         if (inputValue && Array.isArray(inputValue.values) && inputValue.values.length == 0 && isRequired) {
             return [inputId, "Please provide data for this input."];
+        }
+        const unavailable = findUnavailableItem(inputDef, inputValue);
+        if (unavailable) {
+            return [inputId, unavailable.unavailable];
         }
         if (inputValue) {
             if (inputValue.rules && inputValue.rules.length == 0) {

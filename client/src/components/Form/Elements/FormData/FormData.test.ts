@@ -217,6 +217,28 @@ describe("FormData", () => {
         expect(wrapper.emitted()!.input![2]![0]).toEqual(null);
     });
 
+    it("scales linearly with the number of chosen datasets", async () => {
+        async function countIdReads(size: number) {
+            let reads = 0;
+            const items = Array.from({ length: size }, (_, hid) => ({
+                get id() {
+                    reads++;
+                    return `hda${hid}`;
+                },
+                hid,
+                name: `hdaName${hid}`,
+                src: "hda",
+                tags: [],
+            }));
+            const wrapper = createTarget({ value: { values: items }, multiple: true, options: { hda: items } });
+            await wrapper.setProps({ options: { hda: [...items] } });
+            expect(wrapper.findAll(SELECTED_VALUE).length).toBe(size);
+            return reads;
+        }
+        // Twice the datasets take about twice the reads. With 15 or more, the column select would be shown.
+        expect((await countIdReads(14)) / (await countIdReads(7))).toBeLessThan(2.5);
+    });
+
     it("properly sorts multiple datasets", async () => {
         const wrapper = createTarget({
             value: {
@@ -721,6 +743,37 @@ describe("FormData", () => {
         const selectedValues = wrapper.findAll(SELECTED_VALUE);
         expect(selectedValues.length).toBe(1);
         expect(selectedValues.at(0).text()).toContain("999: OldDataset");
+    });
+
+    it("still says why the chosen item can't be used once the server lists it among searched options", async () => {
+        const unavailable = "Dataset 900 has been deleted. Please choose another one.";
+        const item = { id: "deleted", hid: 900, src: "hda", tags: [] };
+        const wrapper = createTarget({
+            value: { values: [{ id: "deleted", src: "hda" }] },
+            options: { hda: defaultOptions.hda },
+            pinned: { hda: [{ ...item, name: "deleted", unavailable }] },
+        });
+        await wrapper.setProps({
+            options: { hda: [...defaultOptions.hda, { ...item, name: "(deleted) deleted", keep: true }] },
+        });
+        expect(wrapper.find(SELECTED_VALUE).text()).toBe("900: deleted");
+        expect(wrapper.emitted().alert?.at(-1)?.[0]).toBe(unavailable);
+    });
+
+    it("still says why the chosen item can't be used after another item was dragged over it", async () => {
+        const unavailable = "Dataset 900 has been deleted. Please choose another one.";
+        const wrapper = createTarget({
+            value: { values: [{ id: "deleted", src: "hda" }] },
+            options: { hda: defaultOptions.hda },
+            pinned: { hda: [{ id: "deleted", hid: 900, name: "deleted", src: "hda", tags: [], unavailable }] },
+        });
+        const currentAlert = () => wrapper.emitted().alert?.at(-1)?.[0];
+        expect(currentAlert()).toBe(unavailable);
+        eventStore.setDragData({ id: "deleted", name: "deleted", history_content_type: "dataset" });
+        dispatchEvent(wrapper, "dragenter");
+        expect(currentAlert()).toBe("deleted is already selected.");
+        dispatchEvent(wrapper, "dragleave");
+        expect(currentAlert()).toBe(unavailable);
     });
 
     describe("collection listed directly and mapped over", () => {
