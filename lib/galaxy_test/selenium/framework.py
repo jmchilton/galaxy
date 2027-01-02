@@ -51,6 +51,7 @@ from galaxy.tool_util.verify import (
     verify_job_metadata,
 )
 from galaxy.tool_util.verify.interactor import prepare_request_params
+from galaxy.tools.parameters.pagination import DEFAULT_OPTIONS_PAGE_SIZE
 from galaxy.util import (
     asbool,
     classproperty,
@@ -1451,6 +1452,31 @@ class RunsWorkflows(GalaxyTestSeleniumContext):
         else:
             inputs = {}
         return history_id, inputs
+
+    def workflow_run_setup_older_dataset(self) -> dict[str, Any]:
+        """Create a dataset and enough newer ones to keep it off the first page of options of a data input."""
+        history_id = self.current_history_id()
+        older = self.dataset_populator.fetch_hda(
+            history_id, {"src": "pasted", "paste_content": "older", "name": "older dataset"}
+        )
+        self.dataset_populator.fetch_hdas(
+            history_id, [{"src": "pasted", "paste_content": "x"}] * (DEFAULT_OPTIONS_PAGE_SIZE + 1)
+        )
+        return older
+
+    def workflow_run_choose_dataset(self, parameter: str, hda: dict[str, Any]):
+        """Search a data input for a dataset and choose it, also beyond the first page of options."""
+        tool_form = self.components.tool_form
+        tool_form.parameter_data_select(parameter=parameter).wait_for_and_click()
+        tool_form.parameter_data_search(parameter=parameter).wait_for_and_send_keys(hda["name"])
+        tool_form.parameter_data_option(parameter=parameter, src="hda", id=hda["id"]).wait_for_and_click()
+        tool_form.parameter_data_selected_option(parameter=parameter, src="hda", id=hda["id"]).wait_for_visible()
+
+    def workflow_run_switch_to_simple_form(self):
+        """Go from the expanded form to the simple one; the opposite of workflow_run_ensure_expanded."""
+        workflow_run = self.components.workflow_run
+        workflow_run.simple_form_button.wait_for_and_click()
+        workflow_run.expanded_form.wait_for_absent()
 
     def workflow_run_open_workflow(self, yaml_content: str):
         name = self.workflow_upload_yaml_with_random_name(yaml_content)
