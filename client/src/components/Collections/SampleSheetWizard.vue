@@ -257,8 +257,8 @@ const initialElements = computed<InitialElements>(() => {
     if (parsedWorkbook.value) {
         // just short cut all the rest - we have an upload with actual sample sheet data...
         return parsedWorkbook.value;
-    } else if (sheetTableElements.value) {
-        return sheetTableElements.value;
+    } else if (sheetTableWorkbook.value) {
+        return sheetTableWorkbook.value;
     } else {
         if (pairs.value) {
             // if we have pairs, we return them as initial elements.
@@ -280,6 +280,8 @@ const initialElements = computed<InitialElements>(() => {
                 rows.push([uri.uri]);
             }
             return withAutoListIdentifiers(rows);
+        } else if (sheetTableRows.value) {
+            return withAutoListIdentifiers(sheetTableRows.value);
         } else if (sourceFrom.value == "collection") {
             if (!targetCollection.value) {
                 console.log("LOGIC ERROR: calling initial element for collection without collection contents fetched");
@@ -293,7 +295,8 @@ const initialElements = computed<InitialElements>(() => {
 
 const pasteHeader = computed(() => sampleSheetPasteHeader(props.collectionType, columnDefinitions.value));
 const {
-    elements: sheetTableElements,
+    workbook: sheetTableWorkbook,
+    rows: sheetTableRows,
     linksToPair,
     isRead: sheetTableIsRead,
     error: sheetTableError,

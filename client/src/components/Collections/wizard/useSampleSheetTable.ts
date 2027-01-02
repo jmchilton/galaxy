@@ -3,11 +3,11 @@ import { computed, ref, watch } from "vue";
 
 import type { SampleSheetColumnDefinition } from "@/api";
 import type { SampleSheetCollectionType } from "@/api/datasetCollections";
-import { parseWorkbook, withAutoListIdentifiers } from "@/components/Collections/sheet/workbooks";
+import { parseWorkbook } from "@/components/Collections/sheet/workbooks";
 import { errorMessageAsString } from "@/utils/simple-error";
 
 import { readSampleSheetTable } from "./sampleSheetTable";
-import type { InitialElements, ParsedSampleSheetWorkbook } from "./types";
+import type { ParsedSampleSheetWorkbook } from "./types";
 
 interface SampleSheet {
     collectionType: SampleSheetCollectionType;
@@ -15,8 +15,8 @@ interface SampleSheet {
 }
 
 /**
- * Fills a sheet from the text of a pasted table or a dataset. The parser of uploaded workbooks reads it
- * if it holds more than links and names.
+ * Reads the text of a pasted table or a dataset for a sheet. The result is one of `workbook`, from the parser
+ * of uploaded workbooks, `rows` and `linksToPair`, see `SampleSheetTable`.
  */
 export function useSampleSheetTable(source: () => string | undefined, sheet: () => SampleSheet) {
     // The definitions are often replaced by equal ones, which must not read the table again and reset the sheet.
@@ -60,12 +60,9 @@ export function useSampleSheetTable(source: () => string | undefined, sheet: () 
         }
     });
 
-    /** What fills the sheet, undefined as long as the table isn't read or its links aren't paired. */
-    const elements = computed<InitialElements | undefined>(() =>
-        table.value?.kind === "rows" ? withAutoListIdentifiers(table.value.rows) : workbook.value,
-    );
+    const rows = computed(() => (table.value?.kind === "rows" ? table.value.rows : undefined));
     const linksToPair = computed(() => (table.value?.kind === "files" ? table.value.links : undefined));
-    const isRead = computed(() => Boolean(elements.value ?? linksToPair.value));
+    const isRead = computed(() => Boolean(workbook.value ?? rows.value ?? linksToPair.value));
 
-    return { elements, linksToPair, isRead, error, isParsing };
+    return { workbook, rows, linksToPair, isRead, error, isParsing };
 }
