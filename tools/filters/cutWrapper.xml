@@ -171,6 +171,9 @@ ${delimiter}
           <has_line line="chr1&#009;500"/>
         </assert_contents>
       </output>
+      <assert_stdout>
+        <has_line line="Skipped 4 line(s) starting with #"/>
+      </assert_stdout>
     </test>
   </tests>
   <help><![CDATA[
@@ -201,6 +204,8 @@ This tool selects (cuts out) specified columns from the dataset.
 - Columns are specified as **c1**, **c2**, and so on. Column count begins with **1**
 - Columns can be specified in any order (e.g., **c2,c1,c6**)
 - If you specify more columns than actually present - empty spaces will be filled with dots
+- Lines that start with **#** are left out, even if they hold the column names. To see how many lines were skipped, expand the output dataset in the history
+- Quotation marks have no special meaning: quoted text is split wherever it contains the delimiter. To cut columns from a CSV file with quoted text, first convert it from **csv** to **tabular** (pencil icon, **Datatypes** tab, **Convert to Datatype**), then cut the new dataset with the delimiter **Tab**
 
 -----
 
