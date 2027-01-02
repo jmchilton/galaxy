@@ -29,6 +29,7 @@ from galaxy.model.dataset_collections.rule_target_columns import (
 )
 from galaxy.model.dataset_collections.rule_target_models import (
     ColumnTarget,
+    COMMON_COLUMN_TARGET_TYPES,
     COMMON_COLUMN_TARGETS,
     RuleBuilderMappingTargetKey,
     target_model_by_type,
@@ -340,7 +341,10 @@ def _read_extra_column_headers(
     num_required_columns = len(required_column_names)
     column_titles = workbook.column_titles()
     extra_headers = column_titles[num_required_columns:]
-    return column_titles_to_headers(extra_headers, column_offset=num_required_columns)
+    # Extra columns hold the metadata that the help sheet lists. Others, such as "Download URL",
+    # must not replace the columns that the sheet already has.
+    allowed_types = set(COMMON_COLUMN_TARGET_TYPES).difference(required_column_names)
+    return column_titles_to_headers(extra_headers, column_offset=num_required_columns, allowed_types=allowed_types)
 
 
 def parse_workbook_for_collection(payload: ParseWorkbookForCollection) -> ParsedWorkbook:

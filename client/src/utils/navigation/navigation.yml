@@ -1159,6 +1159,7 @@ workflow_run:
       selectors:
         _: '.sample-sheet-collection-creator'
         data_import_source_from: '[data-import-source-from="${source}"]'
+        workbook_file_input: '[data-description="sample sheet workbook file input"]'
         paste_table_textarea: '.paste-data textarea'
         wizard_next_button: '.wizard-actions .go-next-btn'
         grid_cell: '[row-index="${row_index}"] .ag-cell-value[col-id="${column_name}"]'
